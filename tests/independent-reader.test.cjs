@@ -1310,3 +1310,14 @@ test('explicitly selected message wins over unread replies and leaving cancels u
  f.loaded(f.browsers[0]);assert.equal(f.browsers.length,1,'secondary start waits for a separate animation frame');
  f.reader.hide();f.flush();assert.equal(f.browsers.length,1,'leaving cancels secondary creation');assert.equal(f.timers.size,0);f.reader.close();
 });
+
+
+test('opening metadata pause ends only after the priority body is styled and sized, or when leaving',async()=>{
+ const f=readerFixture();let starts=0,ends=0;
+ f.scope.beginMessageOpening=()=>{starts++;return ()=>ends++};
+ await f.reader.open(f.anchor);assert.equal(starts,1);assert.equal(ends,0);
+ const frame=f.browsers[0];frame.emit('load',{target:frame.contentDocument});frame.emit('MsgLoaded');
+ assert.equal(ends,0,'native load alone does not release background processing before layout');
+ f.flush();assert.equal(ends,1);f.reader.hide();assert.equal(ends,1);
+ await f.reader.open(f.anchor);assert.equal(starts,2);f.reader.hide();assert.equal(ends,2);f.reader.close();
+});

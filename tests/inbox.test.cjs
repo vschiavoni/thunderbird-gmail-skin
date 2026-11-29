@@ -1172,3 +1172,44 @@ test('participant parsing scales with distinct authors and bounded caches keep r
   options.meLabel='myself';options.isMe=()=>true;
   assert.equal(scope.gmailConversationParticipants([messages[0]],options).items[0].label,'myself','cached addresses do not cache identity or localization decisions');
 });
+
+
+test('background metadata pause is window scoped, ends on readiness and expires after a failed opening',async()=>{
+ const local=require('./localization-context.cjs').createContext({});let now=0;
+ local.Date=class extends Date{static now(){return now}};
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),local);
+ const timers=new Map();let sequence=0;
+ const win={setTimeout(fn){timers.set(++sequence,fn);return sequence}},other={};
+ const next=()=>{const [id,fn]=timers.entries().next().value;timers.delete(id);fn()};
+ const old=local.beginMessageOpening(win),finish=local.beginMessageOpening(win);old();
+ assert.equal(local.metadataOpeningPaused(win),true,'old navigation cannot release the new opening');assert.equal(local.metadataOpeningPaused(other),false);
+ let resumed=false;const waiting=local.yieldMessageMetadata(win).then(()=>{resumed=true});next();await Promise.resolve();assert.equal(resumed,false);
+ finish();next();await waiting;assert.equal(resumed,true);assert.equal(timers.size,0);
+ local.beginMessageOpening(win);now=2001;assert.equal(local.metadataOpeningPaused(win),false,'missing ready events cannot starve background work');
+ const end=local.beginMessageOpening(win);let current=true;
+ const cancelled=local.yieldMessageMetadata(win,()=>current);current=false;next();await cancelled;assert.equal(timers.size,0);end();
+});
+
+test('conversation count jobs resume after the opening pause and closing cancels the wakeup',async()=>{
+ const timers=new Map();let serial=0,paused=true;const started=[];
+ const background={paused:()=>paused,later(fn){timers.set(++serial,fn);return serial},cancel:id=>timers.delete(id)};
+ const cache=scope.createConversationCountCache(header=>{started.push(header);return {promise:Promise.resolve({messages:[header]})}},()=>{},Date.now,500,Infinity,background);
+ const header={messageId:'one',folder:{URI:'inbox'}};cache.get(header);assert.equal(started.length,0);assert.equal(timers.size,1);
+ paused=false;const next=timers.values().next().value;timers.clear();next();await Promise.resolve();assert.equal(started[0],header);
+ paused=true;cache.get({messageId:'two',folder:header.folder});assert.equal(timers.size,1);cache.close();assert.equal(timers.size,0);
+});
+
+
+test('preview work yields while a message opens, resumes afterward and cancels on close',()=>{
+ const local=require('./localization-context.cjs').createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),local);
+ const timers=new Map();let serial=0,reads=0,ready=0;
+ const win={setTimeout(fn){timers.set(++serial,fn);return serial},clearTimeout:id=>timers.delete(id)};
+ const next=()=>{const [id,fn]=timers.entries().next().value;timers.delete(id);fn()};
+ local.cachedMessagePreview=()=>'';local.localMessagePreview=()=>{reads++;return 'body'};
+ const queue=local.createPreviewQueue(win),finish=local.beginMessageOpening(win);
+ const header={folder:{URI:'inbox'},messageKey:1};queue.get(header,()=>true,()=>ready++);
+ next();assert.equal(reads,0);assert.equal(ready,0);assert.equal(timers.size,1);
+ finish();next();assert.equal(reads,1);assert.equal(ready,1);
+ const end=local.beginMessageOpening(win);queue.get({...header,messageKey:2},()=>true,()=>ready++);next();queue.close();assert.equal(timers.size,0);end();
+});

@@ -134,3 +134,19 @@ test('label unread counts reuse unchanged folders and rescan only the folder tha
  await local.countUnreadLabelConversations([inbox],keys,pause,current,expiring);
  reads=0;now=2000;await local.countUnreadLabelConversations([inbox],keys,pause,current,expiring);assert.equal(reads,301);
 });
+
+
+test('cached label joins yield in short batches and cancelled counts never publish a partial result',async()=>{
+ const local=require('./localization-context.cjs').createContext({Ci:{nsMsgFolderFlags:{Virtual:1,Trash:2,Junk:4}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/independent-reader.js'),'utf8').match(/function independentReferenceIds[\s\S]*?\n}\n/)[0],local);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/nested-labels.js'),'utf8'),local);
+ const items=Array.from({length:600},(_,i)=>({messageId:'m'+i,isRead:false,numReferences:0,getStringProperty:()=> 'work'}));
+ let reads=0,pauses=0,current=true;
+ const folder={URI:'inbox',isSpecialFolder:()=>false,getTotalMessages:()=>600,getNumUnread:()=>600,get messages(){reads++;return items}};
+ const cache=local.createLabelCountCache(),pause=async()=>{pauses++};
+ const count=()=>local.countUnreadLabelConversations([folder],new Set(['work']),pause,()=>current,cache);
+ assert.equal((await count()).get('work'),600);const firstReads=reads;pauses=0;
+ assert.equal((await count()).get('work'),600);assert.equal(reads,firstReads);assert.ok(pauses>20,'cached join and unread aggregation also yield');
+ pauses=0;const result=await local.countUnreadLabelConversations([folder],new Set(['work']),async()=>{if(++pauses===3)current=false},()=>current,cache);
+ assert.equal(result,null,'a superseded count cannot replace current label counts');
+});

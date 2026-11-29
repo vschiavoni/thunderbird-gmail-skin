@@ -1,3 +1,22 @@
+// Per-window scheduling hint only. No viewer lifetime or read-state changes.
+var openingMetadataWindows=new WeakMap();
+function beginMessageOpening(win){
+  const state={until:Date.now()+2000};openingMetadataWindows.set(win,state);
+  return ()=>{if(openingMetadataWindows.get(win)===state)openingMetadataWindows.delete(win);};
+}
+function metadataOpeningPaused(win){
+  const state=openingMetadataWindows.get(win);
+  if(!state)return false;
+  if(Date.now()<state.until)return true;
+  openingMetadataWindows.delete(win);return false;
+}
+function yieldMessageMetadata(win,isCurrent=()=>true){
+  return new Promise(resolve=>{
+    const resume=()=>{if(!isCurrent() || !metadataOpeningPaused(win))resolve();else win.setTimeout(resume,50);};
+    win.setTimeout(resume,0);
+  });
+}
+
 function threadPreviewHeader(view,index,header) {
   try {
     const thread=view?.getThreadContainingIndex?.(index);
@@ -221,7 +240,9 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     return Array.from(mail.accounts.allFolders).filter(isDraft);
   }
   async function rebuild() {
-    timer=null;const revision=++generation,next=new Map();let visited=0;
+    timer=null;const revision=++generation,next=new Map();let visited=0,sliceStart=Date.now();
+    if(metadataOpeningPaused(win))await yieldMessageMetadata(win,()=>!closed && revision===generation);
+    if(closed || revision!==generation)return;
     try {
       folders=new Set(Array.from(mail.accounts.allIdentities,identity=>identity.draftFolder).filter(Boolean));
       for(const folder of draftFolders()) {
@@ -232,7 +253,7 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
               const key=normalize(id),previous=next.get(key);
               if(!previous || header.dateInSeconds>previous.dateInSeconds)next.set(key,header);
             }
-            if(++visited%200===0)await new Promise(resolve=>win.setTimeout(resolve,0));
+            if(++visited%50===0 || Date.now()-sliceStart>=4){await yieldMessageMetadata(win,()=>!closed && revision===generation);sliceStart=Date.now();}
             if(closed || revision!==generation)return;
           }
         }catch(_){/* Read local metadata only; no server fetch or body access. */}
@@ -355,12 +376,13 @@ function createPreviewQueue(win) {
     cache.delete(key);cache.set(key,entry);return entry;
   }
   let timer = null, closed = false, fetching = false;
-  function schedule() {
-    if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, 16);
+  function schedule(delay=16) {
+    if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, delay);
   }
   function drain() {
     timer = null;
     if (closed) return;
+    if(metadataOpeningPaused(win)){schedule(50);return;}
     const [key, job] = jobs.entries().next().value || [];
     if (!key) return;
     jobs.delete(key);
@@ -375,6 +397,8 @@ function createPreviewQueue(win) {
         cache.get(key).fetched=true;
         fetching=true;
         const finish=()=>{
+          if(closed)return;
+          if(metadataOpeningPaused(win)){timer=win.setTimeout(()=>{timer=null;finish();},50);return;}
           fetching=false;
           // Some folders populate only the local store, not the preview property.
           if(!closed){

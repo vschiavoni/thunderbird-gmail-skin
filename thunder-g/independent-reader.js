@@ -98,23 +98,28 @@ function independentSentFolders() {
       (folder.isSpecialFolder(Ci.nsMsgFolderFlags.SentMail,false) || configured.has(folder.URI)));
   }catch(_){return []}
 }
-async function independentSentCandidates(win,folders,cancelled) {
-  const candidates=[];let visited=0;
+async function independentSentCandidates(win,folders,cancelled,background=false) {
+  const candidates=[];let visited=0,sliceStart=Date.now();
   for(const folder of folders) {
+    if(background && typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win))await yieldMessageMetadata(win,()=>!cancelled());
     if(cancelled())break;
     try {
       // Local summary headers only: no message-body or server searches.
       for(const header of folder.messages) {
         if(cancelled())return candidates;
         candidates.push({header,ids:independentReferenceIds(header)});
-        if(++visited%200===0)await new Promise(resolve=>win.setTimeout(resolve,0));
+        if(++visited%50===0 || Date.now()-sliceStart>=4){
+          if(background && typeof yieldMessageMetadata==='function')await yieldMessageMetadata(win,()=>!cancelled());
+          else await new Promise(resolve=>win.setTimeout(resolve,0));
+          sliceStart=Date.now();
+        }
       }
     }catch(_){/* An unavailable summary must not prevent reading the conversation. */}
   }
   return candidates;
 }
 // Only local summary metadata is retained; message bodies remain native.
-function createSentCandidateCache(win,now=()=>Date.now(),limit=10000,ttl=30000) {
+function createSentCandidateCache(win,now=()=>Date.now(),limit=10000,ttl=30000,background=false) {
   let entry=null,pending=null,generation=0,closed=false,folderURIs=new Set();
   function invalidate(){generation++;entry=null;pending=null;}
   return {
@@ -128,7 +133,7 @@ function createSentCandidateCache(win,now=()=>Date.now(),limit=10000,ttl=30000) 
       if(entry?.key===key && entry.expires>now())return Promise.resolve(entry.items);
       if(pending?.key===key)return pending.promise;
       const revision=generation,job={key};
-      job.promise=independentSentCandidates(win,folders,()=>closed || revision!==generation).then(items=>{
+      job.promise=independentSentCandidates(win,folders,()=>closed || revision!==generation,background).then(items=>{
         if(!closed && revision===generation && items.length<=limit)entry={key,items,expires:now()+ttl};
         return items;
       }).finally(()=>{if(pending===job)pending=null});
@@ -397,7 +402,7 @@ function foldableQuotedHistory(content,quotes) {
 
 // Start the reading target first; other expanded bodies wait until near the viewport.
 // This schedules creation only: native viewers keep their existing lifetime and read behavior.
-function createReaderBodyQueue(win,host){
+function createReaderBodyQueue(win,host,onPriorityReady=()=>{}){
   const pending=new Map();let active=null,scheduled=null,closed=false;
   const observer=typeof win.IntersectionObserver==='function'?new win.IntersectionObserver(entries=>{
     for(const entry of entries){const job=pending.get(entry.target);if(job)job.visible=entry.isIntersecting;}
@@ -411,7 +416,7 @@ function createReaderBodyQueue(win,host){
     if(closed || active || !pending.has(job.card))return;
     pending.delete(job.card);observer?.unobserve(job.card);active=job;
     let finished=false;
-    const done=()=>{if(finished)return;finished=true;if(active===job)active=null;schedule();};
+    const done=()=>{if(finished)return;finished=true;if(active===job)active=null;if(!closed && job.priority)onPriorityReady();schedule();};
     try{job.start(done);}catch(error){done();throw error;}
   }
   return {
@@ -885,8 +890,10 @@ function installIndependentReader(win) {
     hideCleanupFrame=null;
     hideCleanupTimer=null;
   }
-  let bodyQueue=createReaderBodyQueue(win,host);
-  function clearCards(){bodyQueue.close();bodyQueue=createReaderBodyQueue(win,host);titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
+  let finishOpening=null;
+  const newBodyQueue=()=>createReaderBodyQueue(win,host,()=>{finishOpening?.();finishOpening=null;});
+  let bodyQueue=newBodyQueue();
+  function clearCards(){bodyQueue.close();bodyQueue=newBodyQueue();titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
   function text(tag,className,value){const node=doc.createElement(tag);node.className=className;node.textContent=value;return node}
   function buildCard(header,expand,token,before=null,hydration=null,deferBody=false) {
     const permanent=!!hydration && typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled;
@@ -1393,6 +1400,7 @@ function installIndependentReader(win) {
     async open(header,options={}){
       const {focusMessage=false}=options || {},draft=options?.folder?options:options?.draft || null;
       if(closed)return;if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}const token=++ticket;query?.cancel();
+      finishOpening?.();finishOpening=typeof beginMessageOpening==='function'?beginMessageOpening(win):null;
       historyExpanded=false;resolving=true;host.hidden=false;layout.classList.add('gm-independent-open');host.scrollTop=0;
       gmBindValue(title, "textContent", () => header.mime2DecodedSubject || gmText("(No subject)"));title.append(titleTags);status.hidden=false;gmBindValue(status, "textContent", () => gmText("Loading conversation…"));
       // Start the native viewer immediately. Index/Sent lookups enrich the
@@ -1423,6 +1431,7 @@ function installIndependentReader(win) {
     },
     hide(immediate=true){
       if(typeof inlineComposeControllers!=='undefined')inlineComposeControllers.get(win)?.float();
+      finishOpening?.();finishOpening=null;
       ++ticket;query?.cancel();query=null;resolving=false;
       stopConversationReadTimers(frames);
       host.hidden=true;layout.classList.remove('gm-independent-open');
@@ -1467,11 +1476,16 @@ function installIndependentReader(win) {
 
 // Resolve only visible list rows. Bound lookups and cached counts independently
 // of mailbox size; reuse the reader's Sent metadata index and grouping rules.
-function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=500,ttl=Infinity){
-  const entries=new Map(),queue=[];let running=0,generation=0,closed=false;
+function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=500,ttl=Infinity,background=null){
+  const entries=new Map(),queue=[];let running=0,generation=0,closed=false,wake=null;
   const key=header=>header.messageId || JSON.stringify([header.folder?.URI,header.messageKey]);
   function discard(id,entry){entry.stale=true;entries.delete(id);entry.cancel?.()}
   function pump(){
+    if(closed)return;
+    if(background?.paused()){
+      if(wake===null)wake=background.later(()=>{wake=null;pump();});
+      return;
+    }
     while(!closed && running<2 && queue.length){
       const entry=queue.shift();if(entry.stale || entry.generation!==generation)continue;
       running++;entry.active=true;
@@ -1527,7 +1541,7 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
       for(const [id,entry] of entries)if(entry.folders.has(folder.URI))discard(id,entry);
     },
     invalidate(){generation++;queue.length=0;for(const [id,entry] of entries)discard(id,entry)},
-    close(){closed=true;this.invalidate()},
+    close(){closed=true;if(wake!==null)background.cancel(wake);wake=null;this.invalidate()},
   };
 }
 function installConversationCounts(win,mail=globalThis.MailServices,interfaces=typeof Ci==='undefined'?null:Ci){
@@ -1556,8 +1570,8 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   let gloda=null,closed=false,frame=null,invalidation=null;
   try{if(Services.prefs.getBoolPref('mailnews.database.global.indexer.enabled',true))
     gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
-  const sentCache=createSentCandidateCache(win);
-  const cache=createConversationCountCache(header=>independentConversation(win,header,gloda,independentSentFolders(),sentCache),schedule);
+  const sentCache=createSentCandidateCache(win,Date.now,10000,30000,true);
+  const cache=createConversationCountCache(header=>independentConversation(win,header,gloda,independentSentFolders(),sentCache),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
   function render(row){
     let count,messages=null;
     try{

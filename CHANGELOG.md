@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Experiment: yield background label counts, draft metadata, previews and conversation lookups while the reading target opens; split label-count scans and cached joins into shorter batches.
+
 - Experiment: load the selected or first unread message before other expanded replies, and defer other bodies until near the viewport.
 
 - Experiment: reserve message-body space and reveal the native viewer after styling and sizing, while preserving reading position during metadata updates.
