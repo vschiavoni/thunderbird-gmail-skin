@@ -13,6 +13,40 @@ function independentRecipientSummary(value,parser){
   return independentAddressList(value,parser).map(item=>item.name || item.email).join(', ');
 }
 
+// Deliberately strict: a plain alternative of HTML is not a plain-text message.
+function independentPlainBody(message){
+  let result=null,count=0,invalid=false;
+  function visit(part,root=false){
+    if(!part || ++count>100){invalid=true;return;}
+    const type=String(part.contentType || '').toLowerCase();
+    const contentType=String(part.headers?.['content-type'] || '');
+    if(part.isEncrypted || part.isSigned || /format\s*=\s*"?flowed/i.test(contentType)){invalid=true;return;}
+    if((root && type==='message/rfc822') || type==='multipart/mixed'){
+      if(!part.parts?.length){invalid=true;return;}
+      for(const child of part.parts)visit(child);return;
+    }
+    if(type!=='text/plain' || typeof part.body!=='string' || result!==null || part.parts?.length){invalid=true;return;}
+    result=part.body;
+  }
+  if(!message || message.allAttachments?.length)return null;
+  visit(message,true);
+  if(invalid || result===null || result.length>262144 || /-----BEGIN PGP (?:MESSAGE|SIGNED MESSAGE|SIGNATURE)-----/.test(result))return null;
+  return result;
+}
+function loadIndependentPlainBody(header){
+  // Probe only locally available, bounded messages. Native loading handles the rest.
+  if(!header.messageSize || header.messageSize>262144)return Promise.resolve(null);
+  try{
+    if(!Services.prefs.getBoolPref('extensions.thunder-g.experimentalPlainText',true))return Promise.resolve(null);
+    const {MsgHdrToMimeMessage}=ChromeUtils.importESModule('resource:///modules/gloda/MimeMessage.sys.mjs');
+    return new Promise(resolve=>{
+      try{MsgHdrToMimeMessage(header,null,(_header,message)=>{
+        try{resolve(independentPlainBody(message));}catch(_){resolve(null);}
+      },false,{saneBodySize:false,examineEncryptedParts:false});}catch(_){resolve(null);}
+    });
+  }catch(_){return Promise.resolve(null);}
+}
+
 function stopConversationReadTimers(frames) {
   for (const frame of frames.values()) {
     try { frame.contentWindow?.ClearPendingReadTimer?.(); }
@@ -495,6 +529,7 @@ function installIndependentReader(win) {
     .message-header-reply > span { mask:var(--gm-default-reply-icon) center/contain no-repeat; }
     .message-header-star > span { mask:var(--gm-header-star) center/contain no-repeat; }
     .message-header-star[aria-pressed="true"] { color:#e8a317; }
+    .direct-plain-body { margin:0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-family:monospace; user-select:text; }
     .message-header-more { font-size:24px; line-height:1; }
     .gm-permanent-sent-card .gm-pending-recipients { display:none; }
 
@@ -1069,11 +1104,12 @@ function installIndependentReader(win) {
     }
     securityRenderers.add(renderHeaderStar);renderHeaderStar();
     headerStar.addEventListener('click',event=>{event.stopPropagation();if(!isCurrent() || !ready)return;activateMessage(header);
-      const native=browser.contentDocument.getElementById('starMessageButton');
+      const native=browser?.contentDocument.getElementById('starMessageButton');
       if(native?.click)native.click();else header.folder?.markMessagesFlagged?.([header],!header.isFlagged);renderHeaderStar();
     });
     const compactReply=installDefaultReplyControl(headerReply,command=>runCommand(command,header),()=>isCurrent() && ready,'click');
     headerMore.addEventListener('click',event=>{event.stopPropagation();if(!isCurrent() || !ready)return;activateMessage(header);
+      if(directBody){upgradePlain(()=>headerMore.click());return;}
       const popup=browser.contentDocument.getElementById('otherActionsPopup'),rect=headerMore.getBoundingClientRect();
       popup?.openPopupAtScreen?.((win.mozInnerScreenX || 0)+rect.left,(win.mozInnerScreenY || 0)+rect.bottom,false);
     });
@@ -1182,8 +1218,43 @@ function installIndependentReader(win) {
         });
       }
     }
+    let directBody=null,plainProbe=0,plainReadTimer=null,plainFallbackTimer=null,afterNative=null;
+    function clearPlainRead(){if(plainReadTimer!==null)win.clearTimeout(plainReadTimer);plainReadTimer=null;}
+    function upgradePlain(callback){
+      afterNative=callback;release();expandCard(null,true);
+    }
+    function renderPlain(value){
+      directBody=text('pre','direct-plain-body','');
+      // Build text nodes and explicit HTTP(S) links; email text never becomes HTML.
+      let cursor=0;
+      for(const match of value.matchAll(/https?:\/\/[^\s<>"]+/g)){
+        const url=match[0].replace(/[.,;!?)]*$/,'');
+        directBody.append(doc.createTextNode(value.slice(cursor,match.index)));
+        const link=text('a','',url);link.setAttribute('href',url);
+        link.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(isCurrent())ChromeUtils.importESModule('resource:///modules/LinkHelper.sys.mjs').openLinkExternally(url);});
+        directBody.append(link);cursor=match.index+url.length;
+      }
+      directBody.append(doc.createTextNode(value.slice(cursor)));directBody.style.zoom=String(messageZoom || 1);permanentBodies.add(directBody);
+      // A context-free frame descriptor keeps commands and warm-cache accounting
+      // shared with native cards. Native-only commands upgrade this one card lazily.
+      const descriptor={contentDocument:{getElementById:()=>null},contentWindow:{ClearPendingReadTimer:clearPlainRead,
+        commandController:{isCommandEnabled:()=>true,doCommand:command=>upgradePlain(()=>runCommand(command,header))}}};
+      frames.set(independentMessageKey(header),descriptor);ready=true;
+      body.replaceChildren(directBody);body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
+      for(const button of [headerStar,headerReply,headerMore])button.disabled=false;
+      renderRecipientDetails();updateActions();revealSavedBody();finishBodyLoad?.();finishBodyLoad=null;
+      armPlainRead();
+    }
+    function armPlainRead(){
+      clearPlainRead();
+      if(directBody && !header.isRead && Services.prefs.getBoolPref('mailnews.mark_message_read.auto',true)){
+        const delay=Services.prefs.getBoolPref('mailnews.mark_message_read.delay',false)?Services.prefs.getIntPref('mailnews.mark_message_read.delay.interval',5)*1000:0;
+        plainReadTimer=win.setTimeout(()=>{plainReadTimer=null;if(isCurrent() && !host.hidden && !body.hidden)header.folder?.markMessagesRead?.([header],true);},delay);
+      }
+    }
     let finishBodyLoad=null;
     function release(){
+      plainProbe++;if(plainFallbackTimer!==null)win.clearTimeout(plainFallbackTimer);plainFallbackTimer=null;clearPlainRead();if(directBody){permanentBodies.delete(directBody);directBody=null;}
       for(const button of [headerStar,headerReply,headerMore])button.disabled=true;
       finishBodyLoad?.();finishBodyLoad=null;
       attachmentListenerCleanup?.();attachmentListenerCleanup=null;
@@ -1209,8 +1280,17 @@ function installIndependentReader(win) {
     function showExpanded(){
       body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');error.hidden=true;
     }
-    function expandCard(done=null){
+    function expandCard(done=null,nativeOnly=false){
       bodyQueue.remove(article);finishBodyLoad=done;showExpanded();
+      if(!nativeOnly && !permanent && header.messageSize>0 && header.messageSize<=262144){
+        const probe=++plainProbe;body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');
+        let settled=false;
+        plainFallbackTimer=win.setTimeout(()=>{if(!settled && isCurrent() && probe===plainProbe){settled=true;expandCard(done,true);}},1500);
+        loadIndependentPlainBody(header).then(value=>{
+          if(settled || !isCurrent() || probe!==plainProbe)return;settled=true;win.clearTimeout(plainFallbackTimer);plainFallbackTimer=null;
+          if(value===null)expandCard(done,true);else renderPlain(value);
+        });return;
+      }
       browser=doc.createXULElement('browser');
       const frame=browser;
       if(!permanent){body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');frame.style.blockSize='12em';}
@@ -1249,7 +1329,7 @@ function installIndependentReader(win) {
       browser.addEventListener('MsgLoaded',()=>{
         if(closed || token!==ticket || browser!==frame)return;
         if(timeout!==null)win.clearTimeout(timeout);timeout=null;ready=true;error.hidden=true;if(permanent && hydration.savedButton)hydration.savedButton.disabled=false;
-        frames.set(independentMessageKey(header),frame);for(const button of [headerStar,headerReply,headerMore])button.disabled=false;renderRecipientDetails();updateActions();renderAttachments();
+        frames.set(independentMessageKey(header),frame);if(afterNative){const callback=afterNative;afterNative=null;win.setTimeout(()=>{if(isCurrent() && ready)callback();},0);}for(const button of [headerStar,headerReply,headerMore])button.disabled=false;renderRecipientDetails();updateActions();renderAttachments();
         // Keep visual and keyboard order aligned, retaining native star behavior.
         const star=frame.contentDocument.getElementById('starMessageButton');
         const replyControl=frame.contentDocument.getElementById('hdrReplyToSenderButton');
@@ -1419,12 +1499,12 @@ function installIndependentReader(win) {
       activateMessage(header);
       if(header===actionHeader)return;
       if(body.hidden) {
-        if(browser) {body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');zoomResizers.get(browser)?.();}
+        if(browser || directBody) {body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');if(directBody)armPlainRead();zoomResizers.get(browser)?.();}
         else expandCard();
       } else {
         // Retain a loaded frame while folded so footer Reply/Print still target
         // the latest message. A small, settled conversation may stay warm briefly.
-        bodyQueue.remove(article);finishBodyLoad?.();finishBodyLoad=null;body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
+        bodyQueue.remove(article);finishBodyLoad?.();finishBodyLoad=null;clearPlainRead();body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
       }
     });
     cleanups.add(()=>{bodyQueue.remove(article);if(permanent){permanentBodies.delete(pendingBody);hydration.showSaved=null;}release();});if(!hydration){if(before)cards.insertBefore(article,before);else cards.append(article);}if(expand){

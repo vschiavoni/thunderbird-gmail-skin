@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Experiment: render small, locally available plain-text-only messages without a browser context; retain native viewing for HTML, encrypted/signed content, flowed text, attachments, and native-only actions.
+
 - Place recipients beneath conversation senders with an expandable message-details panel, and move message actions into each card’s top-right header.
 
 - Experiment: share asynchronous Inbox row discovery, update conversation-count results only on their affected rows, and retain unchanged count and draft badges.

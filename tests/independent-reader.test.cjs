@@ -1413,3 +1413,40 @@ test('count invalidation reports only related row anchors for a newly arrived re
   actions.children[2].getBoundingClientRect=()=>({left:100,bottom:60});actions.children[2].emit('click',{stopPropagation(){}});assert.deepEqual(opened,[[100,60,false]]);
   f.reader.hide();assert.equal(details.open,false);f.reader.close();
  });
+
+ test('plain-text classification rejects HTML alternatives, attachments, cryptography and flowed text',()=>{
+ const scope=context(),plain=body=>({contentType:'message/rfc822',parts:[{contentType:'text/plain',body}]});
+ assert.equal(scope.independentPlainBody(plain('Hello <script>literal</script>')),'Hello <script>literal</script>');
+ for(const value of [
+  {contentType:'message/rfc822',parts:[{contentType:'multipart/alternative',parts:[{contentType:'text/plain',body:'hi'},{contentType:'text/html',body:'<b>hi</b>'}]}]},
+  {...plain('hi'),allAttachments:[{}]}, {...plain('hi'),isEncrypted:true},
+  plain('-----BEGIN PGP SIGNED MESSAGE-----'),
+  {contentType:'message/rfc822',parts:[{contentType:'text/plain',headers:{'content-type':['text/plain; format=flowed']},body:'hi'}]},
+  plain('x'.repeat(262145))])assert.equal(scope.independentPlainBody(value),null);
+ });
+ function directPlainFixture(){
+  const f=readerFixture(),original=f.scope.ChromeUtils.importESModule;f.anchor.messageSize=200;f.scope.Services.prefs.getBoolPref=key=>key==='extensions.thunder-g.experimentalPlainText';let callback;
+  f.scope.ChromeUtils.importESModule=uri=>uri.includes('gloda/MimeMessage')?{MsgHdrToMimeMessage(header,context,done,download,options){assert.equal(download,false);assert.equal(options.examineEncryptedParts,false);callback=done;}}:original(uri);
+  f.deliver=value=>callback(f.anchor,value);return f;
+ }
+ test('eligible plain text creates no browser, preserves literal text, zooms and lazily upgrades for native actions',async()=>{
+  const f=directPlainFixture();await f.reader.open(f.anchor);assert.equal(f.browsers.length,0);
+  f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'Hello <img src=x> https://example.org/path.'}]});await Promise.resolve();
+  const body=f.cards.children[0].children[1],plain=body.children[0];assert.equal(plain.tag,'pre');
+  assert.equal(plain.children.map(n=>n.textContent).join(''),'Hello <img src=x> https://example.org/path.');
+  assert.equal(plain.children.filter(n=>n.tag==='a').length,1);assert.equal(f.browsers.length,0);
+  f.reader.zoom('increaseSize');assert.ok(Number(plain.style.zoom)>1);
+  f.reader.print();assert.equal(f.browsers.length,1);f.loaded();f.reader.close();
+ });
+ test('HTML falls back to native and stale MIME results cannot resurrect a closed reader',async()=>{
+  const f=directPlainFixture();await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/html',body:'<b>Hello</b>'}]});await Promise.resolve();assert.equal(f.browsers.length,1);f.reader.close();
+  const other=directPlainFixture();await other.reader.open(other.anchor);other.reader.close();other.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'late'}]});await Promise.resolve();assert.equal(other.browsers.length,0);assert.equal(other.cards.children.length,0);
+ });
+
+test('direct plain-text read timer honors delay and is cancelled when leaving',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=key=>key!=='mailnews.database.global.indexer.enabled';f.scope.Services.prefs.getIntPref=()=>3;
+ const scheduled=[];const setTimer=f.win.setTimeout;f.win.setTimeout=(fn,delay)=>{scheduled.push({fn,delay});return setTimer(fn,delay)};
+ let reads=0;f.anchor.folder.markMessagesRead=(headers,value)=>{assert.equal(headers[0],f.anchor);assert.equal(value,true);reads++};
+ await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'Hello'}]});await Promise.resolve();
+ const entry=scheduled.find(timer=>timer.delay===3000);assert.ok(entry);f.reader.hide();entry.fn();assert.equal(reads,0);f.reader.close();
+});
