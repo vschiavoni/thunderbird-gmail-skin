@@ -71,7 +71,9 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
     applyConversationLabel(headers,key,add){removals.push({headers,key,add});for(const header of headers)header.tagged=add},
     createPreviewQueue:()=>({get:()=>'<img src=x onerror=bad()>',close(){}}),
     cachedMessagePreview:()=>'<img src=x onerror=bad()>',installMailZoom:()=>({close(){zoomClosed++}}),ChromeUtils:{importESModule:()=>({UIFontSize:{}})}});
-  const win={document:doc,
+  const windowEvents=new Map(),pressureObservers=new Set();
+  scope.Services.obs={addObserver(observer){pressureObservers.add(observer)},removeObserver(observer){pressureObservers.delete(observer)}};
+  const win={document:doc,addEventListener(name,fn){windowEvents.set(name,fn)},removeEventListener(name){windowEvents.delete(name)},
     ResizeObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;resizes.push(this)}observe(){}disconnect(){this.disconnected=true}},
     MutationObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;mutations.push(this)}observe(){}disconnect(){this.disconnected=true}},
     requestAnimationFrame(fn){animationFrames.set(++seq,fn);return seq},cancelAnimationFrame:id=>animationFrames.delete(id),
@@ -81,7 +83,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
   const conversation=layout.children[0].shadow.children[1],cards=conversation.children.find(node=>node.className==='cards'),actions=conversation.children.find(node=>node.className==='actions');
   const flush=()=>{const pending=[...animationFrames.values()];animationFrames.clear();for(const fn of pending)fn()};
   function loaded(browser=browsers.at(-1)){browser.emit('load',{target:browser.contentDocument});browser.emit('MsgLoaded');flush()}
-  return {scope,win,reader,anchor,prepare,layout,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,
+  return {scope,win,reader,anchor,prepare,layout,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,windowEvents,pressureObservers,
     get tagListener(){return tagListener},get removedListener(){return removedListener},get zoomClosed(){return zoomClosed}};
 }
 test('reader keeps one footer after all cards, restores print, and delegates commands to native message',async()=>{
@@ -1320,4 +1322,65 @@ test('opening metadata pause ends only after the priority body is styled and siz
  assert.equal(ends,0,'native load alone does not release background processing before layout');
  f.flush();assert.equal(ends,1);f.reader.hide();assert.equal(ends,1);
  await f.reader.open(f.anchor);assert.equal(starts,2);f.reader.hide();assert.equal(ends,2);f.reader.close();
+});
+
+
+test('warm reopening reuses the attached native viewer and reading position without loading again',async()=>{
+ const f=readerFixture();f.anchor.isRead=true;f.anchor.messageSize=2000;
+ await f.reader.open(f.anchor);f.loaded();const browser=f.browsers[0],card=f.cards.children[0],host=f.layout.children[0];
+ let stopped=0;browser.contentWindow.ClearPendingReadTimer=()=>stopped++;
+ host.scrollTop=350;f.reader.hide(false);f.reader.hide(false);assert.equal(stopped,1);assert.equal(host.hidden,true);
+ assert.equal(f.reader.getMessages().length,0,'cached headers must not become a label target from the inbox');
+ const expire=[...f.timers.values()].at(-1);
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,1);assert.equal(f.loads.length,1);assert.equal(f.cards.children[0],card);
+ assert.equal(browser.removed,undefined);assert.equal(host.scrollTop,350);assert.equal(host.hidden,false);
+ expire();assert.equal(browser.removed,undefined,'cancelled old expiry cannot remove a reused viewer');
+ f.reader.hide(false);expire();assert.equal(browser.removed,undefined,'old expiry also cannot evict the next warm period');
+ [...f.timers.values()].at(-1)();assert.equal(browser.removed,true,'the bounded retention expires');
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,2);f.reader.close();assert.equal(f.pressureObservers.size,0);assert.equal(f.timers.size,0);
+});
+
+test('warm cache is evicted by mailbox notifications, folder changes and memory pressure',async()=>{
+ for(const invalidate of [f=>f.tagListener.msgAdded(message(77,'new')),f=>f.tagListener.msgsDeleted([f.anchor]),
+   f=>f.tagListener.msgPropertyChanged(f.anchor,'keywords'),f=>f.windowEvents.get('folderURIChanged')(),
+   f=>[...f.pressureObservers][0].observe()]){
+   const f=readerFixture();f.anchor.isRead=true;await f.reader.open(f.anchor);f.loaded();const old=f.browsers[0];
+   f.reader.hide(false);invalidate(f);assert.equal(old.removed,true);assert.equal(f.timers.size,0);
+   await f.reader.open(f.anchor);assert.equal(f.browsers.length,2);f.reader.close();
+ }
+});
+
+test('different conversation, changed metadata and explicit-message navigation bypass the warm view',async()=>{
+ for(const change of ['different','metadata','focus']){
+   const f=readerFixture();f.anchor.isRead=true;await f.reader.open(f.anchor);f.loaded();f.reader.hide(false);
+   let target=f.anchor,options={};
+   if(change==='different')target=f.prepare(message(3,'different'));
+   if(change==='metadata')f.anchor.messageSize=999;
+   if(change==='focus')options={focusMessage:true};
+   await f.reader.open(target,options);assert.equal(f.browsers[0].removed,true);assert.equal(f.browsers.length,2);f.reader.close();
+ }
+});
+
+test('unread, still-loading and oversized conversations keep the normal deferred disposal path',async()=>{
+ for(const condition of ['unread','loading','large','many']){
+   const f=readerFixture();f.anchor.isRead=condition!=='unread';f.anchor.messageSize=condition==='large'?3*1024*1024:100;
+   if(condition==='many'){
+     const messages=[f.anchor,...Array.from({length:20},(_,i)=>f.prepare(message(i+2,'old'+i)))];
+     f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:messages.length,getChildHdrAt:i=>messages[i]})};
+   }
+   await f.reader.open(f.anchor);if(condition!=='loading')f.loaded();
+   f.reader.hide(false);f.flush();for(const fn of [...f.timers.values()])fn();
+   assert.ok(f.browsers.every(browser=>browser.removed));assert.equal(f.cards.children.length,0);f.reader.close();
+ }
+});
+
+
+test('four loaded viewers exceed the warm-cache budget and still dispose normally',async()=>{
+ const f=readerFixture(),messages=[f.anchor,...Array.from({length:3},(_,i)=>f.prepare(message(i+2,'reply'+i)))];
+ for(const header of messages)header.isRead=true;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:4,getChildHdrAt:i=>messages[i]})};
+ await f.reader.open(f.anchor);f.loaded();
+ for(const card of f.cards.children.slice(0,3)){card.children[0].children[0].emit('click');f.loaded();}
+ assert.equal(f.browsers.length,4);f.reader.hide(false);f.flush();[...f.timers.values()].at(-1)();
+ assert.ok(f.browsers.every(browser=>browser.removed));f.reader.close();
 });

@@ -429,6 +429,7 @@ function createReaderBodyQueue(win,host,onPriorityReady=()=>{}){
 function installIndependentReader(win) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
+  let warm=null,warmTimer=null,openedKey=null,openedFocus=false;
   const host=doc.createElement('section');host.className='gm-independent-reader';host.hidden=true;
   gmBindAttribute(host, 'aria-label', () => gmText("Thunder-G conversation"));layout.append(host);
   const root=host.attachShadow({mode:'open'});
@@ -806,6 +807,7 @@ function installIndependentReader(win) {
     }
   }
   const tagListener={msgPropertyChanged(header,property){
+    if(warm){dropWarm();return;}
     // Keyword and verification notifications are global. Other conversations
     // cannot change these cards; avoid rebuilding every chip and security badge.
     if(header && !currentHeaders.some(message=>independentMessageKey(message)===independentMessageKey(header) ||
@@ -815,10 +817,11 @@ function installIndependentReader(win) {
   }};
   let notifications=Ci.nsIMsgFolderNotificationService.msgPropertyChanged;
   for(const name of ['msgAdded','msgsDeleted','msgsMoveCopyCompleted','folderDeleted','folderRenamed','msgKeyChanged']){
-    tagListener[name]=()=>sentCache.invalidate();notifications|=Ci.nsIMsgFolderNotificationService[name] || 0;
+    tagListener[name]=()=>{dropWarm();sentCache.invalidate();};notifications|=Ci.nsIMsgFolderNotificationService[name] || 0;
   }
-  tagListener.msgsDeleted=headers=>sentCache.invalidateFolders(headers?Array.from(headers,header=>header.folder):null);
+  tagListener.msgsDeleted=headers=>{dropWarm();sentCache.invalidateFolders(headers?Array.from(headers,header=>header.folder):null);};
   tagListener.msgsMoveCopyCompleted=(move,headers,destination)=>{
+    dropWarm();
     sentCache.invalidateFolders(headers?[...Array.from(headers,header=>header.folder),destination]:null);
     if(!move || !headers || destination?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false))return;
     for(const header of headers){
@@ -827,8 +830,9 @@ function installIndependentReader(win) {
     }
     if(!closed && currentHeaders.length)refreshTags();
   };
-  tagListener.msgKeyChanged=(_oldKey,header)=>sentCache.invalidateFolders([header?.folder]);
+  tagListener.msgKeyChanged=(_oldKey,header)=>{dropWarm();sentCache.invalidateFolders([header?.folder]);};
   tagListener.msgAdded=header=>{
+    dropWarm();
     sentCache.invalidateFolders([header?.folder]);
     if(closed || host.hidden || (!currentHeaders.length && !pendingReplies.size) || !header?.folder)return;
     // Draft saves also emit msgAdded. Only actual Sent copies can become a
@@ -893,7 +897,34 @@ function installIndependentReader(win) {
   let finishOpening=null;
   const newBodyQueue=()=>createReaderBodyQueue(win,host,()=>{finishOpening?.();finishOpening=null;});
   let bodyQueue=newBodyQueue();
-  function clearCards(){bodyQueue.close();bodyQueue=newBodyQueue();titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
+  function cancelWarmTimer(){if(warmTimer!==null)win.clearTimeout(warmTimer);warmTimer=null;}
+  function warmSignature(){
+    try{return JSON.stringify(currentHeaders.map(header=>[independentMessageKey(header),header.messageId,
+      header.mime2DecodedSubject,header.mime2DecodedAuthor,header.dateInSeconds,header.messageSize,
+      header.flags,header.isRead,header.label,header.getStringProperty?.('keywords')]));}catch(_){return null;}
+  }
+  function canKeepWarm(){
+    if(typeof inlineComposeControllers!=='undefined' && inlineComposeControllers.get(win)?.active)return false;
+    if(resolving || !frames.size || frames.size>3 || currentHeaders.length>20 || pendingReplies.size || pendingSentCopies.size)return false;
+    let bytes=0;
+    try{for(const header of currentHeaders){
+      if(header.isRead!==true)return false;
+      bytes+=Math.max(0,Number(header.messageSize)||0);
+      if(bytes>2*1024*1024)return false;
+      const card=messageCards.get(header),body=card?.children[1];
+      if(body?.getAttribute('data-gm-loading')==='')return false;
+      if(card?.getAttribute('data-expanded')!==null && card?.getAttribute('data-expanded')!==undefined && !frames.has(independentMessageKey(header)))return false;
+    }
+    return warmSignature()!==null;}catch(_){return false;}
+  }
+  function dropWarm(){
+    if(!warm)return;
+    warm=null;cancelWarmTimer();++ticket;clearCards();
+  }
+  const pressureObserver={observe:dropWarm};
+  try{Services.obs?.addObserver(pressureObserver,'memory-pressure');}catch(_){}
+  win.addEventListener?.('folderURIChanged',dropWarm);
+  function clearCards(){warm=null;cancelWarmTimer();bodyQueue.close();bodyQueue=newBodyQueue();titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
   function text(tag,className,value){const node=doc.createElement(tag);node.className=className;node.textContent=value;return node}
   function buildCard(header,expand,token,before=null,hydration=null,deferBody=false) {
     const permanent=!!hydration && typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled;
@@ -1236,7 +1267,7 @@ function installIndependentReader(win) {
               revealBody();
             });
           };
-          const scheduleResize=()=>{if(resizeFrame===null)resizeFrame=win.requestAnimationFrame(resizeBody)};
+          const scheduleResize=()=>{if(!host.hidden && resizeFrame===null)resizeFrame=win.requestAnimationFrame(resizeBody)};
           zoomResizers.set(frame,scheduleResize);
           // Presentation only, in the disposable native viewer. Stored MIME and
           // message text are untouched, and the user can reveal every quote.
@@ -1284,7 +1315,7 @@ function installIndependentReader(win) {
         else expandCard();
       } else {
         // Retain a loaded frame while folded so footer Reply/Print still target
-        // the latest message. All frames are released when leaving the reader.
+        // the latest message. A small, settled conversation may stay warm briefly.
         bodyQueue.remove(article);finishBodyLoad?.();finishBodyLoad=null;body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
       }
     });
@@ -1399,7 +1430,22 @@ function installIndependentReader(win) {
     },
     async open(header,options={}){
       const {focusMessage=false}=options || {},draft=options?.folder?options:options?.draft || null;
-      if(closed)return;if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}const token=++ticket;query?.cancel();
+      if(closed)return;
+      if(warm){
+        const reuse=!draft && warm.key===independentMessageKey(header) && warm.focus===focusMessage &&
+          warm.folder===win.gFolder?.URI && warm.expires>Date.now() && warm.signature===warmSignature();
+        const scroll=warm.scroll;
+        if(reuse){
+          if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}
+          warm=null;cancelWarmTimer();cancelHideCleanup();host.hidden=false;layout.classList.add('gm-independent-open');
+          host.scrollTop=scroll;refreshTags();updateActions();notifyLabelScope();
+          for(const resize of zoomResizers.values())resize();
+          return;
+        }
+        dropWarm();
+      }
+      openedKey=independentMessageKey(header);openedFocus=focusMessage;
+      if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}const token=++ticket;query?.cancel();
       finishOpening?.();finishOpening=typeof beginMessageOpening==='function'?beginMessageOpening(win):null;
       historyExpanded=false;resolving=true;host.hidden=false;layout.classList.add('gm-independent-open');host.scrollTop=0;
       gmBindValue(title, "textContent", () => header.mime2DecodedSubject || gmText("(No subject)"));title.append(titleTags);status.hidden=false;gmBindValue(status, "textContent", () => gmText("Loading conversation…"));
@@ -1430,13 +1476,21 @@ function installIndependentReader(win) {
       }
     },
     hide(immediate=true){
+      if(!immediate && host.hidden && warm)return;
       if(typeof inlineComposeControllers!=='undefined')inlineComposeControllers.get(win)?.float();
       finishOpening?.();finishOpening=null;
-      ++ticket;query?.cancel();query=null;resolving=false;
+      const keep=!immediate && !host.hidden && canKeepWarm();
+      if(!keep)++ticket;
+      query?.cancel();query=null;resolving=false;
       stopConversationReadTimers(frames);
       host.hidden=true;layout.classList.remove('gm-independent-open');
       cancelHideCleanup();
       if(immediate){clearCards();return;}
+      if(keep){
+        warm={key:openedKey,focus:openedFocus,folder:win.gFolder?.URI,signature:warmSignature(),scroll:host.scrollTop,expires:Date.now()+8000};
+        const retained=warm;warmTimer=win.setTimeout(()=>{if(warm===retained)dropWarm();},8000);
+        return;
+      }
       // Paint the inbox before unloading potentially many native message viewers.
       hideCleanupFrame=win.requestAnimationFrame(()=>{
         hideCleanupFrame=null;
@@ -1446,7 +1500,7 @@ function installIndependentReader(win) {
         },0);
       });
     },
-    close(){this.hide(true);bodyQueue.close();closed=true;stopSnooze?.();contextMenu.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
+    close(){this.hide(true);bodyQueue.close();closed=true;win.removeEventListener?.('folderURIChanged',dropWarm);try{Services.obs?.removeObserver(pressureObserver,'memory-pressure');}catch(_){}stopSnooze?.();contextMenu.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
     refresh:refreshTags,
     navigateMessage(direction){
       if(resolving || !currentHeaders.length)return;
@@ -1470,7 +1524,7 @@ function installIndependentReader(win) {
       else runCommand(command,target);
     },
     print(){runCommand('cmd_print')},
-    getMessages(){return resolving?[]:currentHeaders.slice()}
+    getMessages(){return resolving || host.hidden?[]:currentHeaders.slice()}
   };
 }
 

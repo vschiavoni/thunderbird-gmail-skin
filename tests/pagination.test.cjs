@@ -289,3 +289,19 @@ test('interface zoom scales existing embedded editors and initializes future fra
   assert.equal(editor.docShell.contentViewer.fullZoom,1);
   assert.equal(scope.mailZoomAction({ctrlKey:true,key:'+',target:{isContentEditable:true}},true),'increaseSize');
 });
+
+
+test('interface zoom retains original viewer scales through weak references and prunes expired viewers',()=>{
+ const refs=[],events={};
+ const local=require('./localization-context.cjs').createContext({WeakRef:class{constructor(value){this.value=value;refs.push(this)}deref(){return this.value}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/pagination.js'),'utf8'),local);
+ const child={docShell:{contentViewer:{fullZoom:.9}},frames:[]};
+ const root={docShell:{contentViewer:{fullZoom:1}},frames:[child],document:{getElementById:()=>null},
+  addEventListener(name,fn){events[name]=fn},removeEventListener(name){delete events[name]},dispatchEvent(){},Event:class{}};
+ const controller=local.installMailZoom(root,{});local.zoomMailInterface(root,'increaseSize');
+ local.root=root;const state=vm.runInContext('mailWindowZoom.get(root)',local);
+ assert.equal(Object.prototype.toString.call(state.viewers),'[object WeakMap]');assert.equal(state.viewerRefs.size,2);
+ root.frames=[];const expired=refs.find(ref=>ref.value===child.docShell.contentViewer);expired.value=undefined;
+ local.zoomMailInterface(root,'reduceSize');assert.equal(state.viewerRefs.size,1,'dead viewer bookkeeping is pruned');
+ controller.close();assert.equal(root.docShell.contentViewer.fullZoom,1);assert.equal(state.viewerRefs.size,0);assert.equal(events.load,undefined);
+});
