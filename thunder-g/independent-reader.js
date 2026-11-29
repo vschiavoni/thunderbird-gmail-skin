@@ -395,6 +395,32 @@ function foldableQuotedHistory(content,quotes) {
   return before;
 }
 
+// Start the reading target first; other expanded bodies wait until near the viewport.
+// This schedules creation only: native viewers keep their existing lifetime and read behavior.
+function createReaderBodyQueue(win,host){
+  const pending=new Map();let active=null,scheduled=null,closed=false;
+  const observer=typeof win.IntersectionObserver==='function'?new win.IntersectionObserver(entries=>{
+    for(const entry of entries){const job=pending.get(entry.target);if(job)job.visible=entry.isIntersecting;}
+    schedule();
+  },{root:host,rootMargin:'400px 0px'}):null;
+  function schedule(){
+    if(closed || active || scheduled!==null)return;
+    scheduled=win.requestAnimationFrame(()=>{scheduled=null;const jobs=[...pending.values()],job=jobs.find(job=>job.priority) || jobs.find(job=>job.visible);if(job)start(job);});
+  }
+  function start(job){
+    if(closed || active || !pending.has(job.card))return;
+    pending.delete(job.card);observer?.unobserve(job.card);active=job;
+    let finished=false;
+    const done=()=>{if(finished)return;finished=true;if(active===job)active=null;schedule();};
+    try{job.start(done);}catch(error){done();throw error;}
+  }
+  return {
+    add(card,startBody){const job={card,start:startBody,visible:!observer};pending.set(card,job);observer?.observe(card);},
+    prioritize(card){const job=pending.get(card);if(job){job.priority=true;start(job);}schedule();},
+    remove(card){pending.delete(card);observer?.unobserve(card);},
+    close(){closed=true;pending.clear();observer?.disconnect();if(scheduled!==null)win.cancelAnimationFrame(scheduled);scheduled=null;}
+  };
+}
 function installIndependentReader(win) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
@@ -412,6 +438,8 @@ function installIndependentReader(win) {
     h1 { margin:0 0 16px var(--message-inset); font-size:1.6em; line-height:1.4; font-weight:400; overflow-wrap:anywhere; user-select:text; cursor:text; }
     .snooze-notice{margin:-14px -16px 20px;padding:18px 16px 18px 72px;background:var(--layout-background-1,#f5f5f5);color:var(--layout-color-1,#5f6368);font-size:.95em;}
     .snooze-notice[hidden]{display:none}
+    .status { min-block-size:1.4em; }
+    .status[hidden] { display:block !important; visibility:hidden; }
     .scope,.status { font-size:.85em; opacity:.75; margin:0 0 8px var(--message-inset); }
     .title-tags { display:inline-flex; flex-wrap:wrap; gap:4px; margin-inline-start:10px; vertical-align:middle; font-size:.6em; font-weight:400; }
     .cards { display:flex; flex-direction:column; }
@@ -509,6 +537,12 @@ function installIndependentReader(win) {
     :is(.actions button)::before { transition:transform 180ms cubic-bezier(.2,0,0,1), opacity 120ms ease-out; }
     }
     .body { display:flex; min-height:0; flex-direction:column; margin-inline-start:var(--message-inset); }
+    /* Keep the native browser laid out while its first styled size is measured. */
+    .body[data-gm-loading] { position:relative; min-block-size:12em; }
+    .body[data-gm-loading] > browser { opacity:0; pointer-events:none; }
+    .body[data-gm-loading]::before { content:''; position:absolute; inset:1em 1em auto 0;
+      block-size:4.5em; max-inline-size:36em; opacity:.12; pointer-events:none;
+      background:repeating-linear-gradient(to bottom,currentColor 0,currentColor .5em,transparent .5em,transparent 1.5em); }
     .quote-toggle { align-self:flex-start; min-inline-size:22px; block-size:16px;
       padding:0 5px; margin:4px 0 8px; border:0; border-radius:3px;
       background:var(--treeitem-background-hover,#e8eaed); color:inherit; font:bold 14px/12px var(--gm-ui-font, sans-serif); cursor:pointer; }
@@ -542,6 +576,16 @@ function installIndependentReader(win) {
   const removedInboxMessages=new Set();
   const titleTags=doc.createElement('span');titleTags.className='title-tags';gmBindAttribute(titleTags, 'aria-label', () => gmText("Labels in this conversation"));
   const cleanups=new Set(),tagRenderers=new Set(),securityRenderers=new Set(),frames=new Map(),messageDocs=new Map(),messageCards=new Map();let currentHeaders=[],actionHeader=null,activeHeader=null,activeCard=null,historyExpanded=false;
+  function preserveVisibleMessage(update){
+    if(host.hidden)return update();
+    let anchor=activeCard;
+    const viewport=host.getBoundingClientRect?.();
+    if(viewport)for(const header of currentHeaders){
+      const card=messageCards.get(header),bounds=!card?.hidden && card?.getBoundingClientRect?.();
+      if(bounds && bounds.bottom>viewport.top && bounds.top<viewport.bottom){anchor=card;break;}
+    }
+    return anchor?preserveReaderPosition(host,anchor,update):update();
+  }
   const snoozeService=typeof thunderGSnooze!=='undefined'?thunderGSnooze:null;
   function refreshSnooze(){
     const reminder=typeof snoozeDisplayReminder==='function'?snoozeDisplayReminder(snoozeService,currentHeaders):null;
@@ -684,7 +728,8 @@ function installIndependentReader(win) {
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
   const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '']);
-  function refreshTags(){
+  function refreshTags(){return preserveVisibleMessage(drawTags);}
+  function drawTags(){
     refreshSnooze();
     for(const render of securityRenderers)render();
     // Snapshot label metadata once for this refresh, never cache assignments
@@ -840,9 +885,10 @@ function installIndependentReader(win) {
     hideCleanupFrame=null;
     hideCleanupTimer=null;
   }
-  function clearCards(){titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
+  let bodyQueue=createReaderBodyQueue(win,host);
+  function clearCards(){bodyQueue.close();bodyQueue=createReaderBodyQueue(win,host);titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
   function text(tag,className,value){const node=doc.createElement(tag);node.className=className;node.textContent=value;return node}
-  function buildCard(header,expand,token,before=null,hydration=null) {
+  function buildCard(header,expand,token,before=null,hydration=null,deferBody=false) {
     const permanent=!!hydration && typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled;
     const article=hydration?.card || doc.createElement('article');
     if(hydration){
@@ -960,6 +1006,9 @@ function installIndependentReader(win) {
     }
     function renderAttachments(){
       if(!attachmentRegion || !ready || !browser || !isCurrent())return;
+      preserveVisibleMessage(drawAttachments);
+    }
+    function drawAttachments(){
       const frame=browser,native=frame.contentWindow,attachments=Array.from(native.currentAttachments || []),region=attachmentRegion;
       region.replaceChildren();region.hidden=!attachments.length;
       if(!attachmentHeading){attachmentHeading=text('div','gm-attachment-heading','');article.insertBefore(attachmentHeading,region);}
@@ -996,7 +1045,9 @@ function installIndependentReader(win) {
         });
       }
     }
+    let finishBodyLoad=null;
     function release(){
+      finishBodyLoad?.();finishBodyLoad=null;
       attachmentListenerCleanup?.();attachmentListenerCleanup=null;
       if(attachmentRegion)for(const row of attachmentRegion.children)for(const child of row.children)if(child.tagName==='BUTTON' || child.tag==='button')child.disabled=true;
       if(permanentReplyButton)permanentReplyButton.disabled=true;
@@ -1016,12 +1067,21 @@ function installIndependentReader(win) {
       zoom?.close();zoom=null;
       zoomResizers.delete(browser);
       browser?.remove();browser=null;ready=false;
-
+      body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
     }
-    function expandCard(){
-      activateMessage(header);body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');error.hidden=true;
+    function showExpanded(){
+      body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');error.hidden=true;
+    }
+    function expandCard(done=null){
+      bodyQueue.remove(article);finishBodyLoad=done;showExpanded();
       browser=doc.createXULElement('browser');
       const frame=browser;
+      if(!permanent){body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');frame.style.blockSize='12em';}
+      const revealBody=()=>{
+        if(closed || token!==ticket || browser!==frame)return;
+        body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
+        finishBodyLoad?.();finishBodyLoad=null;
+      };
       browser.addEventListener('load',event=>{
         if(closed || token!==ticket || browser!==frame || event.target!==browser.contentDocument || browser.contentDocument.documentURI!=='about:message')return;
         try {
@@ -1163,8 +1223,11 @@ function installIndependentReader(win) {
             // Content rectangles use the message document's CSS pixels;
             // the enclosing browser height uses the unzoomed chrome's pixels.
             const height=Math.ceil(contentHeight*(pane.fullZoom || 1)+chrome);
-            if(pendingBody && !permanent)preserveReaderPosition(host,article,()=>{frame.style.blockSize=height+'px';revealSavedBody();});
-            else if(Math.abs(frame.clientHeight-height)>1)frame.style.blockSize=height+'px';
+            preserveVisibleMessage(()=>{
+              if(pendingBody && !permanent){frame.style.blockSize=height+'px';revealSavedBody();}
+              else if(Math.abs(frame.clientHeight-height)>1)frame.style.blockSize=height+'px';
+              revealBody();
+            });
           };
           const scheduleResize=()=>{if(resizeFrame===null)resizeFrame=win.requestAnimationFrame(resizeBody)};
           zoomResizers.set(frame,scheduleResize);
@@ -1197,7 +1260,7 @@ function installIndependentReader(win) {
           content.addEventListener('load',scheduleResize,true);
           contentLoad=()=>content.removeEventListener('load',scheduleResize,true);
           scheduleResize();
-        }else revealSavedBody();
+        }else {revealSavedBody();revealBody();}
       },true);
       browser.setAttribute('src','about:message');
       body.replaceChildren(error,browser,quoteButton);
@@ -1215,20 +1278,23 @@ function installIndependentReader(win) {
       } else {
         // Retain a loaded frame while folded so footer Reply/Print still target
         // the latest message. All frames are released when leaving the reader.
-        body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
+        bodyQueue.remove(article);finishBodyLoad?.();finishBodyLoad=null;body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
       }
     });
-    cleanups.add(()=>{if(permanent){permanentBodies.delete(pendingBody);hydration.showSaved=null;}permanentReplyControl?.close();permanentReplyControl=null;release();});if(!hydration){if(before)cards.insertBefore(article,before);else cards.append(article);}if(expand)expandCard();
+    cleanups.add(()=>{bodyQueue.remove(article);if(permanent){permanentBodies.delete(pendingBody);hydration.showSaved=null;}permanentReplyControl?.close();permanentReplyControl=null;release();});if(!hydration){if(before)cards.insertBefore(article,before);else cards.append(article);}if(expand){
+      if(deferBody){showExpanded();body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');bodyQueue.add(article,done=>{if(!closed && token===ticket && !body.hidden)expandCard(done);else done();});}
+      else expandCard();
+    }
     return article;
   }
   function render(headers,anchor,token,focusMessage=false){
     const pending=[...pendingReplies],savedCopies=[...pendingSentCopies];
     clearCards();currentHeaders=headers;refreshSnooze();
     actionHeader=headers.at(-1) || anchor;
-    const selected=(focusMessage && headers.find(header=>independentMessageKey(header)===independentMessageKey(anchor))) || actionHeader;
+    const selected=(focusMessage && headers.find(header=>independentMessageKey(header)===independentMessageKey(anchor))) || headers.find(header=>header.isRead===false) || actionHeader;
     let selectedCard;
     for(const header of headers) {
-      const card=buildCard(header,header===selected || header===actionHeader || header.isRead===false,token);
+      const card=buildCard(header,header===selected || header===actionHeader || header.isRead===false,token,null,null,true);
       if(header===selected)selectedCard=card;
     }
     if((typeof compactConversationsEnabled==='undefined' || compactConversationsEnabled) && headers.length>=6 && !historyExpanded){
@@ -1249,6 +1315,7 @@ function installIndependentReader(win) {
         });
       }
     }
+    bodyQueue.prioritize(selectedCard);
     activateMessage(selected);
     for(const [id,entry] of pending){cards.append(entry.card);pendingReplies.set(id,entry);if(typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled)permanentBodies.add(entry.body);}
     for(const [id,header] of savedCopies)pendingSentCopies.set(id,header);
@@ -1265,6 +1332,7 @@ function installIndependentReader(win) {
       render(headers,anchor,token,focusMessage);
       return;
     }
+    preserveVisibleMessage(()=>{
     // Keep the headers captured by existing viewers and their event handlers.
     currentHeaders=headers.map(header=>existing.get(independentMessageKey(header)) || header);
     const previous=messageCards.get(actionHeader);
@@ -1274,12 +1342,12 @@ function installIndependentReader(win) {
     if(previousToggle)previousToggle.title='';
     actionHeader=currentHeaders.at(-1) || anchor;
     const selected=(focusMessage && currentHeaders.find(header=>
-      independentMessageKey(header)===independentMessageKey(anchor))) || actionHeader;
+      independentMessageKey(header)===independentMessageKey(anchor))) || currentHeaders.find(header=>header.isRead===false) || actionHeader;
     for(let index=currentHeaders.length-1;index>=0;index--){
       const header=currentHeaders[index];
       let card=messageCards.get(header);
       if(!card)card=buildCard(header,header===selected || header===actionHeader || header.isRead===false,
-        token,messageCards.get(currentHeaders[index+1]));
+        token,messageCards.get(currentHeaders[index+1]),null,true);
       if(header===actionHeader){
         card.setAttribute('data-latest','');
         const toggle=card.children[0]?.children[0];
@@ -1287,9 +1355,11 @@ function installIndependentReader(win) {
         if(card.getAttribute('data-expanded')===null)toggle?.click();
       }
     }
+    bodyQueue.prioritize(messageCards.get(selected));
     updateActions();
     refreshTags();
     reconcilePendingReplies();
+    });
   }
   function setMessageTag(header,key,add) {
     if(closed || !currentHeaders.includes(header))return;
@@ -1367,7 +1437,7 @@ function installIndependentReader(win) {
         },0);
       });
     },
-    close(){this.hide(true);closed=true;stopSnooze?.();contextMenu.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
+    close(){this.hide(true);bodyQueue.close();closed=true;stopSnooze?.();contextMenu.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
     refresh:refreshTags,
     navigateMessage(direction){
       if(resolving || !currentHeaders.length)return;

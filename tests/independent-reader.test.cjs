@@ -117,7 +117,8 @@ test('opening a specific conversation message expands and reveals that message w
   f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[latest,f.anchor,middle][i]})};
   await f.reader.open(f.anchor,{focusMessage:true});f.flush();
   assert.equal(f.cards.children.length,3);assert.equal(f.conversation.children.find(node=>node.className==='status').textContent,'3 messages');
-  assert.equal(f.browsers.length,2,'the selected message and latest reply are available');
+  assert.equal(f.browsers.length,1,'only the selected message loads before it is sized');
+  f.loaded(f.browsers[0]);f.flush();assert.equal(f.browsers.length,2,'latest reply starts after the selected body is ready');
   assert.equal(f.cards.children[0].children[1].hidden,false);assert.equal(f.cards.children[1].children[1].hidden,true);
   assert.equal(f.cards.children[2].children[1].hidden,false);
   assert.equal(f.cards.children[0].scrolled.block,'nearest','the selected message is brought into view');
@@ -685,7 +686,10 @@ test('unread messages load expanded and are never hidden inside compact conversa
  const cards=f.cards.children.filter(card=>card.tag==='article');
  for(const index of [1,3]){assert.equal(cards[index].hidden,false);assert.equal(cards[index].getAttribute('data-expanded'),'');}
  assert.equal(cards[2].hidden,true,'read intermediate history still compacts');
- assert.equal(f.browsers.length,3,'unread bodies and latest message load through native viewers');
+ assert.equal(f.browsers.length,1,'the first unread body loads ahead of the latest reply');
+ assert.equal(f.cards.children.filter(card=>card.tag==='article')[1].children[1].children.includes(f.browsers[0]),true);
+ f.loaded(f.browsers[0]);f.flush();f.loaded(f.browsers[1]);f.flush();f.loaded(f.browsers[2]);
+ assert.equal(f.browsers.length,3,'remaining expanded bodies load sequentially after the first unread body');
  assert.equal(messages[1].isRead,false,'rendering does not override native read-marking preferences');
  f.reader.close();
 });
@@ -1224,4 +1228,85 @@ test('opening a conversation supplies its existing native view to the embedded m
  await f.reader.open(f.anchor);
  f.browsers[0].contentWindow.displayMessage=(_uri,wrapper)=>supplied=wrapper;
  f.loaded();assert.equal(supplied,f.win.gViewWrapper);f.reader.close();
+});
+
+test('body stays reserved until native styles and its first measured height are ready',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);
+ const frame=f.browsers[0],body=f.cards.children[0].children[1];
+ assert.equal(body.getAttribute('data-gm-loading'),'');assert.equal(body.getAttribute('aria-busy'),'true');assert.equal(frame.style.blockSize,'12em');
+ frame.emit('load',{target:frame.contentDocument});frame.emit('MsgLoaded');
+ assert.ok(frame.contentDocument.documentElement.children.some(node=>node.tag==='style'),'native envelope styling is installed before reveal');
+ assert.equal(body.getAttribute('aria-busy'),'true','MsgLoaded alone must not reveal the unmeasured body');
+ f.flush();assert.equal(frame.style.blockSize,'1316px');assert.equal(body.getAttribute('data-gm-loading'),undefined);assert.equal(body.getAttribute('aria-busy'),undefined);
+ f.reader.print();assert.deepEqual(f.commands.at(-1),['cmd_print','mailbox://inbox/1']);f.reader.close();
+});
+
+test('loading reservation is removed when the native message fails or sizing support is unavailable',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);const frame=f.browsers[0],body=f.cards.children[0].children[1];
+ frame.contentWindow.displayMessage=()=>{throw new Error('unavailable message')};frame.emit('load',{target:frame.contentDocument});
+ assert.equal(frame.removed,true);assert.equal(body.getAttribute('aria-busy'),undefined);assert.equal(body.getAttribute('data-gm-loading'),undefined);
+ assert.equal(body.children[0].hidden,false,'native failure remains actionable instead of leaving a permanent loading placeholder');f.reader.close();
+ const fallback=readerFixture();fallback.win.ResizeObserver=null;await fallback.reader.open(fallback.anchor);fallback.loaded();
+ assert.equal(fallback.cards.children[0].children[1].getAttribute('aria-busy'),undefined);fallback.reader.close();
+});
+
+test('inserting indexed history above a visible message preserves its viewport position',async()=>{
+ const f=readerFixture();let lookup,conversation;
+ f.scope.Services.prefs.getBoolPref=()=>true;
+ f.scope.ChromeUtils.importESModule=()=>({UIFontSize:{},Gloda:{getMessageCollectionForHeader(_header,listener){lookup=listener;return {}}}});
+ const opening=f.reader.open(f.anchor);f.loaded();
+ const card=f.cards.children[0],host=f.layout.children[0];host.scrollTop=20;
+ host.getBoundingClientRect=()=>({top:0,bottom:500});
+ card.getBoundingClientRect=()=>({top:f.cards.children.indexOf(card)*40-host.scrollTop,bottom:f.cards.children.indexOf(card)*40-host.scrollTop+100});
+ lookup.onQueryCompleted({items:[{conversation:{getMessagesCollection(listener){conversation=listener;return {}}}}]});
+ const older=f.prepare(message(9,'older','sent',0));
+ conversation.onQueryCompleted({items:[{folderMessage:older},{folderMessage:f.anchor}]});await opening;
+ assert.equal(host.scrollTop,60);assert.equal(f.cards.children[1],card);f.reader.close();
+});
+
+test('label metadata updates above the current message compensate scroll without rebuilding the viewer',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
+ const host=f.layout.children[0],card=f.cards.children[0],viewer=f.browsers[0],title=f.conversation.children.find(node=>node.tag==='h1');
+ host.scrollTop=100;host.getBoundingClientRect=()=>({top:0,bottom:500});
+ card.getBoundingClientRect=()=>({top:100+title.children[0].children.length*30-host.scrollTop,bottom:400+title.children[0].children.length*30-host.scrollTop});
+ f.anchor.tagged=true;f.tagListener.msgPropertyChanged(f.anchor,'keywords');
+ assert.equal(host.scrollTop,130);assert.equal(f.browsers[0],viewer);assert.notEqual(viewer.removed,true);f.reader.close();
+});
+
+
+test('priority body queue waits for sizing, skips offscreen bodies and cancels stale work',()=>{
+ const scope=context(),frames=new Map(),started=[],done=[],observed=new Set();let serial=0,notify,disconnected=false;
+ const win={requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame:id=>frames.delete(id),
+   IntersectionObserver:class{constructor(fn,options){notify=fn;assert.equal(options.root,host);}observe(card){observed.add(card)}unobserve(card){observed.delete(card)}disconnect(){disconnected=true}}};
+ const host={},first={},second={},third={};
+ const queue=scope.createReaderBodyQueue(win,host),flush=()=>{const callbacks=[...frames.values()];frames.clear();for(const fn of callbacks)fn()};
+ for(const card of [first,second,third])queue.add(card,finish=>{started.push(card);done.push(finish)});
+ queue.prioritize(third);assert.deepEqual(started,[third],'target bypasses chronological order and visibility');
+ notify([{target:first,isIntersecting:false},{target:second,isIntersecting:true}]);flush();
+ assert.deepEqual(started,[third],'other visible bodies wait for the target to finish styling and sizing');
+ done[0]();flush();assert.deepEqual(started,[third,second]);
+ done[1]();flush();assert.equal(started.length,2,'offscreen expanded history remains unloaded');
+ notify([{target:first,isIntersecting:true}]);flush();assert.deepEqual(started,[third,second,first]);
+ done[2]();queue.close();flush();assert.equal(disconnected,true);assert.equal(frames.size,0);
+});
+
+test('leaving during priority loading cancels queued viewers and failures release the next body',async()=>{
+ const f=readerFixture(),reply=f.prepare(message(2,'reply','sent',2));f.anchor.isRead=false;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:2,getChildHdrAt:i=>[f.anchor,reply][i]})};
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,1);
+ f.browsers[0].contentWindow.displayMessage=()=>{throw Error('unavailable')};
+ f.browsers[0].emit('load',{target:f.browsers[0].contentDocument});f.flush();
+ assert.equal(f.browsers.length,2,'native load failure does not strand other visible replies');
+ f.reader.hide();f.flush();assert.ok(f.browsers.every(browser=>browser.removed));assert.equal(f.timers.size,0);f.reader.close();
+});
+
+
+test('explicitly selected message wins over unread replies and leaving cancels unopened bodies',async()=>{
+ const f=readerFixture(),middle=f.prepare(message(2,'middle','sent',2)),latest=f.prepare(message(3,'latest','sent',3));
+ middle.isRead=false;latest.isRead=false;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[f.anchor,middle,latest][i]})};
+ await f.reader.open(f.anchor,{focusMessage:true});
+ assert.equal(f.browsers.length,1);assert.ok(f.cards.children[0].children[1].children.includes(f.browsers[0]));
+ f.loaded(f.browsers[0]);assert.equal(f.browsers.length,1,'secondary start waits for a separate animation frame');
+ f.reader.hide();f.flush();assert.equal(f.browsers.length,1,'leaving cancels secondary creation');assert.equal(f.timers.size,0);f.reader.close();
 });

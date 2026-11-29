@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Experiment: load the selected or first unread message before other expanded replies, and defer other bodies until near the viewport.
+
+- Experiment: reserve message-body space and reveal the native viewer after styling and sizing, while preserving reading position during metadata updates.
+
 ## 0.34.0
 
 - Publish the conversation-opening, Inbox performance and Thunderbird 161 layout improvements as the 0.34 minor release. Runtime changes match 0.33.2.
