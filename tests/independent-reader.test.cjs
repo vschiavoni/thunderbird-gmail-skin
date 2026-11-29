@@ -85,7 +85,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
   const conversation=layout.children[0].shadow.children[1],cards=conversation.children.find(node=>node.className==='cards'),actions=conversation.children.find(node=>node.className==='actions');
   const flush=()=>{const pending=[...animationFrames.values()];animationFrames.clear();for(const fn of pending)fn()};
   function loaded(browser=browsers.at(-1)){browser.emit('load',{target:browser.contentDocument});browser.emit('MsgLoaded');flush()}
-  return {scope,win,reader,anchor,prepare,layout,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,windowEvents,pressureObservers,
+  return {scope,win,reader,anchor,prepare,layout,doc,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,windowEvents,pressureObservers,
     get tagListener(){return tagListener},get removedListener(){return removedListener},get zoomClosed(){return zoomClosed}};
 }
 test('reader keeps one footer after all cards, restores print, and delegates commands to native message',async()=>{
@@ -1449,4 +1449,39 @@ test('direct plain-text read timer honors delay and is cancelled when leaving',a
  let reads=0;f.anchor.folder.markMessagesRead=(headers,value)=>{assert.equal(headers[0],f.anchor);assert.equal(value,true);reads++};
  await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'Hello'}]});await Promise.resolve();
  const entry=scheduled.find(timer=>timer.delay===3000);assert.ok(entry);f.reader.hide();entry.fn();assert.equal(reads,0);f.reader.close();
+});
+
+function htmlMime(body){return {contentType:'message/rfc822',parts:[{contentType:'multipart/alternative',parts:[{contentType:'text/plain',body:'Hello'},{contentType:'text/html',body}]}]}}
+function inertHtmlNode(tag,attrs={},children=[]){return {nodeType:1,localName:tag,namespaceURI:'http://www.w3.org/1999/xhtml',getAttribute:name=>attrs[name] ?? null,childNodes:children}}
+const htmlText=value=>({nodeType:3,textContent:value});
+test('simple HTML classification accepts semantic alternatives but leaves images, CSS and crypto native',()=>{
+ const scope=context();assert.equal(scope.independentSimpleHtmlBody(htmlMime('<p>Hello <b>world</b></p>')),'<p>Hello <b>world</b></p>');
+ for(const value of [htmlMime('<img src="cid:logo">'),htmlMime('<p style="color:red">Hi</p>'),htmlMime('<style>p{color:red}</style>'),htmlMime('<form>Hi</form>'),htmlMime('<svg>Hi</svg>'),{...htmlMime('<p>Hi</p>'),isEncrypted:true},{...htmlMime('<p>Hi</p>'),allAttachments:[{}]},{contentType:'message/rfc822',parts:[{contentType:'multipart/signed',parts:htmlMime('<p>Hi</p>').parts}]}])assert.equal(scope.independentSimpleHtmlBody(value),null);
+ for(const value of ['javascript:alert(1)','data:text/html,test','file:///tmp/test','https://example.org/\npath','//example.org'])assert.equal(scope.independentSafeHtmlLink(value),null);
+ assert.equal(scope.independentSafeHtmlLink('https://example.org/'),'https://example.org/');
+});
+test('HTML DOM is rebuilt without source CSS, IDs, handlers or unsafe links and has bounded depth',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerDropNonCSSPresentation:8};
+ f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');let flags;
+ const source=inertHtmlNode('p',{id:'spoof',style:'position:fixed',onclick:'attack()'},[inertHtmlNode('strong',{},[htmlText('Hi')]),inertHtmlNode('a',{href:'javascript:attack()'},[htmlText('unsafe')]),inertHtmlNode('a',{href:'https://example.org/'},[htmlText('safe')])]);
+ const parser={parseFragment(_html,value){flags=value;return {childNodes:[source]}}};
+ const fragment=f.scope.independentHtmlFragment(f.doc,'<p>Hi</p>',parser);assert.equal(flags,56);
+ const p=fragment.children[0];assert.notEqual(p,source);for(const name of ['id','style','onclick'])assert.equal(p.getAttribute(name),undefined);
+ assert.equal(p.children[0].tag,'strong');assert.equal(p.children[1].getAttribute('href'),undefined);assert.equal(p.children[2].getAttribute('href'),'https://example.org/');
+ parser.parseFragment=()=>({childNodes:[inertHtmlNode('iframe')]});assert.throws(()=>f.scope.independentHtmlFragment(f.doc,'',parser),/Unsupported/);
+ let deep=htmlText('nested');for(let i=0;i<42;i++)deep=inertHtmlNode('div',{},[deep]);parser.parseFragment=()=>({childNodes:[deep]});assert.throws(()=>f.scope.independentHtmlFragment(f.doc,'',parser),/limits/);f.reader.close();
+});
+test('simple HTML renders in an isolated shadow without creating a browser and parser failure falls back',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=key=>['extensions.thunder-g.experimentalPlainText','extensions.thunder-g.experimentalSimpleHtml'].includes(key);
+ f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerDropNonCSSPresentation:8};
+ f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ f.scope.Cc={'@mozilla.org/parserutils;1':{getService:()=>({parseFragment:()=>({childNodes:[inertHtmlNode('p',{},[inertHtmlNode('strong',{},[htmlText('Hello')])])]})})}};
+ await f.reader.open(f.anchor);f.deliver(htmlMime('<p><strong>Hello</strong></p>'));await Promise.resolve();
+ assert.equal(f.browsers.length,0);const direct=f.cards.children[0].children[1].children[0];assert.equal(direct.className,'direct-html-body');assert.equal(direct.shadow.children[1].children[0].children[0].tag,'p');f.reader.close();
+ const other=directPlainFixture();other.scope.Services.prefs.getBoolPref=()=>true;await other.reader.open(other.anchor);other.deliver(htmlMime('<p>Hi</p>'));await Promise.resolve();assert.equal(other.browsers.length,1);other.reader.close();
+});
+
+test('HTML display preferences retain the native viewer even for simple markup',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=()=>true;f.scope.Services.prefs.getIntPref=key=>key==='mailnews.display.html_as'?1:0;
+ await f.reader.open(f.anchor);f.deliver(htmlMime('<p>Hi</p>'));await Promise.resolve();assert.equal(f.browsers.length,1);f.reader.close();
 });

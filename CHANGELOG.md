@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Experiment: display bounded simple HTML with native sanitization and freshly rebuilt, isolated semantic elements; keep complex HTML, images, CSS, attachments, and cryptographic content in native viewers.
+
 - Experiment: render small, locally available plain-text-only messages without a browser context; retain native viewing for HTML, encrypted/signed content, flowed text, attachments, and native-only actions.
 
 - Place recipients beneath conversation senders with an expandable message-details panel, and move message actions into each card’s top-right header.

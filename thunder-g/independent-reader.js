@@ -33,6 +33,63 @@ function independentPlainBody(message){
   if(invalid || result===null || result.length>262144 || /-----BEGIN PGP (?:MESSAGE|SIGNED MESSAGE|SIGNATURE)-----/.test(result))return null;
   return result;
 }
+// Only simple HTML enters the shared conversation document. Complex mail keeps
+// the native viewer, including all remote-image and cryptographic UI.
+function independentSimpleHtmlBody(message){
+  let html=null,plainCount=0,count=0,invalid=false;
+  function visit(part,root=false){
+    if(!part || ++count>100 || part.isEncrypted || part.isSigned){invalid=true;return;}
+    const type=String(part.contentType || '').toLowerCase();
+    if((root && type==='message/rfc822') || type==='multipart/mixed' || type==='multipart/alternative'){
+      if(!part.parts?.length){invalid=true;return;}
+      for(const child of part.parts)visit(child);return;
+    }
+    if(part.parts?.length || typeof part.body!=='string'){invalid=true;return;}
+    if(type==='text/html' && html===null)html=part.body;
+    else if(type==='text/plain' && ++plainCount===1){}
+    else invalid=true;
+  }
+  if(!message || message.allAttachments?.length)return null;
+  visit(message,true);
+  if(invalid || !html || html.length>262144 || /-----BEGIN PGP /.test(html))return null;
+  // This preflight preserves native presentation of unsupported mail; it is not
+  // the security boundary. Sanitization and a fresh allowlisted DOM follow.
+  if(/<\s*(?:img|picture|video|audio|source|svg|math|iframe|object|embed|script|style|link|form|input|button|textarea|select|base|font|center|marquee)\b|\b(?:style|background|src|srcset)\s*=/i.test(html))return null;
+  return html;
+}
+function independentSafeHtmlLink(value){
+  const url=String(value || '').trim();
+  return /^(?:https?:\/\/|mailto:)/i.test(url) && !/[\x00-\x20\x7f]/.test(url)?url:null;
+}
+function independentHtmlFragment(doc,html,parser){
+  const flags=Ci.nsIParserUtils.SanitizerDropMedia | Ci.nsIParserUtils.SanitizerDropForms | Ci.nsIParserUtils.SanitizerDropNonCSSPresentation;
+  const source=parser.parseFragment(html,flags,false,null,doc.createElement('div'));
+  const result=doc.createDocumentFragment(),allowed=new Set('div p span br hr b strong i em u s strike del small sub sup pre code blockquote ul ol li dl dt dd table caption thead tbody tfoot tr th td h1 h2 h3 h4 h5 h6 a'.split(' '));
+  let count=0;
+  function copy(node,parent,depth){
+    if(++count>4000 || depth>40)throw new Error('HTML exceeds shared-renderer limits');
+    if(node.nodeType===3){parent.append(doc.createTextNode(node.textContent));return;}
+    if(node.nodeType!==1)return;
+    const tag=node.localName?.toLowerCase();
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !allowed.has(tag))throw new Error('Unsupported HTML element');
+    const target=doc.createElement(tag);
+    // Never adopt source nodes, IDs, classes, handlers, CSS or loading attributes.
+    if(tag==='a'){
+      const url=independentSafeHtmlLink(node.getAttribute('href'));
+      if(url){target.setAttribute('href',url);target.setAttribute('rel','noreferrer noopener');}
+    }
+    if(['td','th'].includes(tag))for(const attr of ['colspan','rowspan']){
+      const n=Number(node.getAttribute(attr));if(Number.isInteger(n) && n>0 && n<=100)target.setAttribute(attr,String(n));
+    }
+    if(['div','p','span','blockquote','table','td','th'].includes(tag)){
+      const dir=node.getAttribute('dir');if(['ltr','rtl','auto'].includes(dir))target.setAttribute('dir',dir);
+    }
+    parent.append(target);for(const child of node.childNodes)copy(child,target,depth+1);
+  }
+  for(const child of source.childNodes)copy(child,result,0);
+  return result;
+}
+
 function loadIndependentPlainBody(header){
   // Probe only locally available, bounded messages. Native loading handles the rest.
   if(!header.messageSize || header.messageSize>262144)return Promise.resolve(null);
@@ -41,7 +98,13 @@ function loadIndependentPlainBody(header){
     const {MsgHdrToMimeMessage}=ChromeUtils.importESModule('resource:///modules/gloda/MimeMessage.sys.mjs');
     return new Promise(resolve=>{
       try{MsgHdrToMimeMessage(header,null,(_header,message)=>{
-        try{resolve(independentPlainBody(message));}catch(_){resolve(null);}
+        try{
+          const plain=independentPlainBody(message);
+          if(plain!==null){resolve(plain);return;}
+          const allowHtml=Services.prefs.getBoolPref('extensions.thunder-g.experimentalSimpleHtml',true) && !(Services.prefs.getIntPref?.('mailnews.display.html_as',0) || 0);
+          const html=allowHtml?independentSimpleHtmlBody(message):null;
+          resolve(html===null?null:{kind:'html',body:html});
+        }catch(_){resolve(null);}
       },false,{saneBodySize:false,examineEncryptedParts:false});}catch(_){resolve(null);}
     });
   }catch(_){return Promise.resolve(null);}
@@ -54,8 +117,8 @@ function stopConversationReadTimers(frames) {
   }
 }
 
-/* Independent conversation chrome; MIME, remote-content policy and attachments
- * remain in Thunderbird's about:message, never in privileged innerHTML. */
+/* Independent conversation chrome. Native MIME parsing is shared by both paths;
+ * complex messages and remote content stay in Thunderbird's about:message. */
 function independentMessageKey(message) {
   return JSON.stringify([message.folder?.URI,message.messageKey]);
 }
@@ -529,6 +592,7 @@ function installIndependentReader(win) {
     .message-header-reply > span { mask:var(--gm-default-reply-icon) center/contain no-repeat; }
     .message-header-star > span { mask:var(--gm-header-star) center/contain no-repeat; }
     .message-header-star[aria-pressed="true"] { color:#e8a317; }
+    .direct-html-body { padding:8px; overflow-wrap:anywhere; min-inline-size:0; }
     .direct-plain-body { margin:0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-family:monospace; user-select:text; }
     .message-header-more { font-size:24px; line-height:1; }
     .gm-permanent-sent-card .gm-pending-recipients { display:none; }
@@ -1224,6 +1288,21 @@ function installIndependentReader(win) {
       afterNative=callback;release();expandCard(null,true);
     }
     function renderPlain(value){
+      if(value?.kind==='html'){
+        // Native sanitization first; only rebuilt semantic HTML reaches this shadow.
+        let fragment;
+        try{fragment=independentHtmlFragment(doc,value.body,Cc['@mozilla.org/parserutils;1'].getService(Ci.nsIParserUtils));}
+        catch(_){expandCard(finishBodyLoad,true);return;}
+        directBody=text('div','direct-html-body','');
+        const shadow=directBody.attachShadow({mode:'closed'}),content=text('div','','');content.append(fragment);
+        const css=text('style','',':host{display:block;font:inherit;color:inherit} div{font:inherit} a{color:light-dark(#1a73e8,#8ab4f8);text-decoration:underline} pre{white-space:pre-wrap;overflow-wrap:anywhere} table{border-collapse:collapse;max-width:100%} td,th{padding:.2em .4em} blockquote{margin-inline:.8em;border-inline-start:2px solid #bdc1c6;padding-inline-start:.8em}');
+        shadow.append(css,content);
+        content.addEventListener('click',event=>{
+          const link=event.target.closest?.('a');if(!link)return;event.preventDefault();event.stopPropagation();
+          const url=independentSafeHtmlLink(link.getAttribute('href'));
+          if(url && isCurrent())ChromeUtils.importESModule('resource:///modules/LinkHelper.sys.mjs').openLinkExternally(url);
+        });
+      }else{
       directBody=text('pre','direct-plain-body','');
       // Build text nodes and explicit HTTP(S) links; email text never becomes HTML.
       let cursor=0;
@@ -1234,7 +1313,9 @@ function installIndependentReader(win) {
         link.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(isCurrent())ChromeUtils.importESModule('resource:///modules/LinkHelper.sys.mjs').openLinkExternally(url);});
         directBody.append(link);cursor=match.index+url.length;
       }
-      directBody.append(doc.createTextNode(value.slice(cursor)));directBody.style.zoom=String(messageZoom || 1);permanentBodies.add(directBody);
+      directBody.append(doc.createTextNode(value.slice(cursor)));
+      }
+      directBody.style.zoom=String(messageZoom || 1);permanentBodies.add(directBody);
       // A context-free frame descriptor keeps commands and warm-cache accounting
       // shared with native cards. Native-only commands upgrade this one card lazily.
       const descriptor={contentDocument:{getElementById:()=>null},contentWindow:{ClearPendingReadTimer:clearPlainRead,
