@@ -531,7 +531,7 @@ test('sender draft labels follow local save/delete notifications, locale, row re
   listener.msgsMoveCopyCompleted(true,[{folder:incoming}],draftFolder);
   assert.equal(timers.size,1,'moving into Drafts must refresh the index');await flush();
 
-  controller.render(row);assert.equal(cell.children.length,1,'refresh wraps the sender only once');
+  const originalDraft=row.querySelector('.gm-sender-draft');controller.render(row);assert.equal(row.querySelector('.gm-sender-draft'),originalDraft,'unchanged draft marker retains its element');assert.equal(cell.children.length,1,'refresh wraps the sender only once');
   assert.deepEqual(row.querySelector('.gm-sender-draft').events,{},'draft label is plain text');
   const click=()=>controller.openRow(row);
   assert.equal(click(),true);assert.equal(opened.length,1);assert.equal(opened[0][1],draftFolder.messages[0]);assert.equal(opened[0][2],'drafts#draft');assert.equal(opened[0][3],9);
@@ -1171,4 +1171,92 @@ test('participant parsing scales with distinct authors and bounded caches keep r
   assert.ok(options.addressCache.size<=256,'cache cannot grow with mailbox size');
   options.meLabel='myself';options.isMe=()=>true;
   assert.equal(scope.gmailConversationParticipants([messages[0]],options).items[0].label,'myself','cached addresses do not cache identity or localization decisions');
+});
+
+
+test('background metadata pause is window scoped, ends on readiness and expires after a failed opening',async()=>{
+ const local=require('./localization-context.cjs').createContext({});let now=0;
+ local.Date=class extends Date{static now(){return now}};
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),local);
+ const timers=new Map();let sequence=0;
+ const win={setTimeout(fn){timers.set(++sequence,fn);return sequence}},other={};
+ const next=()=>{const [id,fn]=timers.entries().next().value;timers.delete(id);fn()};
+ const old=local.beginMessageOpening(win),finish=local.beginMessageOpening(win);old();
+ assert.equal(local.metadataOpeningPaused(win),true,'old navigation cannot release the new opening');assert.equal(local.metadataOpeningPaused(other),false);
+ let resumed=false;const waiting=local.yieldMessageMetadata(win).then(()=>{resumed=true});next();await Promise.resolve();assert.equal(resumed,false);
+ finish();next();await waiting;assert.equal(resumed,true);assert.equal(timers.size,0);
+ local.beginMessageOpening(win);now=2001;assert.equal(local.metadataOpeningPaused(win),false,'missing ready events cannot starve background work');
+ const end=local.beginMessageOpening(win);let current=true;
+ const cancelled=local.yieldMessageMetadata(win,()=>current);current=false;next();await cancelled;assert.equal(timers.size,0);end();
+});
+
+test('conversation count jobs resume after the opening pause and closing cancels the wakeup',async()=>{
+ const timers=new Map();let serial=0,paused=true;const started=[];
+ const background={paused:()=>paused,later(fn){timers.set(++serial,fn);return serial},cancel:id=>timers.delete(id)};
+ const cache=scope.createConversationCountCache(header=>{started.push(header);return {promise:Promise.resolve({messages:[header]})}},()=>{},Date.now,500,Infinity,background);
+ const header={messageId:'one',folder:{URI:'inbox'}};cache.get(header);assert.equal(started.length,0);assert.equal(timers.size,1);
+ paused=false;const next=timers.values().next().value;timers.clear();next();await Promise.resolve();assert.equal(started[0],header);
+ paused=true;cache.get({messageId:'two',folder:header.folder});assert.equal(timers.size,1);cache.close();assert.equal(timers.size,0);
+});
+
+
+test('preview work yields while a message opens, resumes afterward and cancels on close',()=>{
+ const local=require('./localization-context.cjs').createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),local);
+ const timers=new Map();let serial=0,reads=0,ready=0;
+ const win={setTimeout(fn){timers.set(++serial,fn);return serial},clearTimeout:id=>timers.delete(id)};
+ const next=()=>{const [id,fn]=timers.entries().next().value;timers.delete(id);fn()};
+ local.cachedMessagePreview=()=>'';local.localMessagePreview=()=>{reads++;return 'body'};
+ const queue=local.createPreviewQueue(win),finish=local.beginMessageOpening(win);
+ const header={folder:{URI:'inbox'},messageKey:1};queue.get(header,()=>true,()=>ready++);
+ next();assert.equal(reads,0);assert.equal(ready,0);assert.equal(timers.size,1);
+ finish();next();assert.equal(reads,1);assert.equal(ready,1);
+ const end=local.beginMessageOpening(win);queue.get({...header,messageKey:2},()=>true,()=>ready++);next();queue.close();assert.equal(timers.size,0);end();
+});
+
+test('row updates share one discovery pass, coalesce duplicates and skip disconnected rows',()=>{
+ const frames=new Map();let seq=0,scans=0;const calls=[];
+ const a={index:0},b={index:1},gone={isConnected:false};
+ const win={document:{querySelectorAll(){scans++;return [a,b,gone]}},requestAnimationFrame(fn){frames.set(++seq,fn);return seq},cancelAnimationFrame:id=>frames.delete(id)};
+ const first=scope.registerInboxRowUpdates(win,row=>calls.push(['one',row.index]));
+ const second=scope.registerInboxRowUpdates(win,row=>calls.push(['two',row.index]));
+ const filter=row=>row.index===1;
+ for(let i=0;i<20;i++){first.where(filter);second.all();}first.row(b);
+ assert.equal(frames.size,1);const flush=()=>{const pending=[...frames.values()];frames.clear();for(const fn of pending)fn()};flush();
+ assert.equal(scans,1);assert.deepEqual(calls,[['one',1],['two',0],['two',1]]);
+ assert.equal(scope.inboxRowUpdateStats(win).handlerCalls,3);assert.equal(scope.inboxRowUpdateStats(win).requests,41);
+ calls.length=0;first.row(a);a.index=7;flush();assert.deepEqual(calls,[['one',7]],'queued work reads the row after recycling');assert.equal(scans,1,'explicit row updates need no scan');
+ first.all();first.close();second.close();assert.equal(frames.size,0);assert.equal(scope.inboxRowUpdateStats(win),null);
+});
+
+test('unchanged thread-count badges cause no element creation or text write after the first render',()=>{
+ let badge=null,creates=0,writes=0,count=5;const frames=new Map();
+ const sender={append(node){badge=node;node.parentNode=this}},row={dataset:{},index:0,querySelector:selector=>selector==='.gm-thread-count'?badge:sender};
+ const win={document:{querySelectorAll:()=>[row],createElement(){creates++;let value='';return {get textContent(){return value},set textContent(next){writes++;value=next},remove(){badge=null}}}},
+   requestAnimationFrame(fn){frames.set(1,fn);return 1},cancelAnimationFrame:id=>frames.delete(id),gDBView:{isContainer:()=>true,isContainerOpen:()=>false,getThreadContainingIndex:()=>({numChildren:count})}};
+ const updates=scope.registerInboxRowUpdates(win,row=>scope.renderThreadCount(win,row));
+ for(let i=0;i<100;i++)scope.renderThreadCount(win,row);
+ const original=badge;assert.equal(creates,1);assert.equal(writes,1);
+ count=6;scope.renderThreadCount(win,row);assert.equal(badge,original);assert.equal(creates,1);assert.equal(writes,2);
+ assert.equal(scope.inboxRowUpdateStats(win).badgeCreates,1);assert.equal(scope.inboxRowUpdateStats(win).badgeWrites,2);
+ count=1;scope.renderThreadCount(win,row);assert.equal(badge,null);updates.close();
+});
+
+test('asynchronous conversation count results update only matching rows, including another physical copy',()=>{
+ const local=require('./localization-context.cjs').createContext({});
+ for(const file of ['inbox.js','independent-reader.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/'+file),'utf8'),local);
+ const headers=Array.from({length:50},(_,i)=>({messageId:'m'+i,messageKey:i,folder:{URI:'inbox'}}));
+ const rows=headers.map((_,index)=>({index,dataset:{}})),frames=new Map(),rendered=[];let seq=0,completed,scans=0;
+ local.createSentCandidateCache=()=>({close(){}});
+ local.createConversationCountCache=(_resolve,changed)=>{completed=changed;return {get:()=>2,messages:header=>[header],close(){}}};
+ local.renderConversationParticipants=(_win,row)=>rendered.push(row.index);local.renderThreadCount=()=>{};
+ const win={document:{querySelectorAll(selector){if(selector.startsWith('#threadTree')){scans++;return rows;}return [];}},gDBView:{getMsgHdrAt:index=>headers[index]},
+  requestAnimationFrame(fn){frames.set(++seq,fn);return seq},cancelAnimationFrame:id=>frames.delete(id)};
+ const ui=local.installConversationCounts(win,{accounts:{},mfn:{addListener(){},removeListener(){}}},{nsIMsgFolderNotificationService:{}});
+ for(let i=0;i<20;i++)completed(headers[7]);
+ assert.equal(frames.size,1);for(const fn of frames.values())fn();frames.clear();assert.deepEqual(rendered,[7]);assert.equal(scans,1);
+ rendered.length=0;completed({...headers[7],folder:{URI:'allmail'}});for(const fn of frames.values())fn();frames.clear();assert.deepEqual(rendered,[7]);
+ rendered.length=0;completed(headers[7]);headers[7]={...headers[7],messageId:'replacement',messageKey:100};
+ for(const fn of frames.values())fn();frames.clear();assert.deepEqual(rendered,[],'a recycled row is not updated for its previous message');
+ ui.close();assert.equal(local.inboxRowUpdateStats(win),null);
 });

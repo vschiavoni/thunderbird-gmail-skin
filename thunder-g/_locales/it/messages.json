@@ -2284,5 +2284,73 @@
   "me_b1c1d87": {
     "message": "io",
     "description": "Your own name in a conversation participant list, as Gmail shows it"
+  },
+  "compact_header_0": {
+    "message": "A $1",
+    "description": "To $1"
+  },
+  "compact_header_1": {
+    "message": "destinatari non dichiarati",
+    "description": "undisclosed recipients"
+  },
+  "compact_header_2": {
+    "message": "Mostra dettagli del messaggio",
+    "description": "Show message details"
+  },
+  "compact_header_3": {
+    "message": "Da",
+    "description": "From"
+  },
+  "compact_header_4": {
+    "message": "A",
+    "description": "To"
+  },
+  "compact_header_5": {
+    "message": "Cc",
+    "description": "Cc"
+  },
+  "compact_header_6": {
+    "message": "Ccn",
+    "description": "Bcc"
+  },
+  "compact_header_7": {
+    "message": "Rispondi a",
+    "description": "Reply-To"
+  },
+  "compact_header_9": {
+    "message": "Autenticazione",
+    "description": "Authentication"
+  },
+  "compact_header_10": {
+    "message": "Azioni del messaggio",
+    "description": "Message actions"
+  },
+  "compact_header_11": {
+    "message": "Aggiungi stella",
+    "description": "Star message"
+  },
+  "compact_header_12": {
+    "message": "Rimuovi stella",
+    "description": "Unstar message"
+  },
+  "compact_header_13": {
+    "message": "Altre azioni",
+    "description": "More actions"
+  },
+  "mailed_by": {
+    "message": "Inviato da",
+    "description": "Mailed-by"
+  },
+  "signed_by_header": {
+    "message": "Firmato da (intestazione)",
+    "description": "Signed-by (header)"
+  },
+  "security": {
+    "message": "Sicurezza",
+    "description": "Security"
+  },
+  "tls_reported_in_delivery_headers": {
+    "message": "TLS indicato nelle intestazioni di consegna",
+    "description": "TLS reported in delivery headers"
   }
 }

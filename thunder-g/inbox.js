@@ -1,3 +1,64 @@
+// Per-window scheduling hint only. No viewer lifetime or read-state changes.
+var openingMetadataWindows=new WeakMap();
+function beginMessageOpening(win){
+  const state={until:Date.now()+2000};openingMetadataWindows.set(win,state);
+  return ()=>{if(openingMetadataWindows.get(win)===state)openingMetadataWindows.delete(win);};
+}
+function metadataOpeningPaused(win){
+  const state=openingMetadataWindows.get(win);
+  if(!state)return false;
+  if(Date.now()<state.until)return true;
+  openingMetadataWindows.delete(win);return false;
+}
+function yieldMessageMetadata(win,isCurrent=()=>true){
+  return new Promise(resolve=>{
+    const resume=()=>{if(!isCurrent() || !metadataOpeningPaused(win))resolve();else win.setTimeout(resume,50);};
+    win.setTimeout(resume,0);
+  });
+}
+
+// Share visible-row discovery across asynchronous decorators. Native fillRow
+// remains synchronous; pending jobs always inspect the current recycled row.
+var inboxRowUpdates=new WeakMap();
+function inboxRowUpdateStats(win){const state=inboxRowUpdates.get(win);return state?{...state.stats}:null;}
+function recordInboxRowUpdate(win,name){const stats=inboxRowUpdates.get(win)?.stats;if(stats)stats[name]=(stats[name]||0)+1;}
+function registerInboxRowUpdates(win,render,afterFlush=()=>{}){
+  let state=inboxRowUpdates.get(win);
+  if(!state){
+    state={users:0,pending:new Map(),frame:null,stats:{requests:0,frames:0,scans:0,rowVisits:0,handlerCalls:0,badgeCreates:0,badgeWrites:0,errors:0}};
+    inboxRowUpdates.set(win,state);
+  }
+  state.users++;let closed=false;
+  function flush(){
+    state.frame=null;const pending=state.pending;state.pending=new Map();state.stats.frames++;
+    // Explicit rows need no selector scan. Filters and full refreshes share one.
+    let visible=null;
+    if([...pending.values()].some(job=>job.all || job.filters.size)){
+      state.stats.scans++;visible=Array.from(win.document.querySelectorAll('#threadTree tr.table-layout, #threadTree tr.card-layout'));
+      state.stats.rowVisits+=visible.length;
+    }
+    for(const [client,job] of pending){
+      if(client.closed())continue;
+      const rows=new Set(job.rows);
+      for(const row of visible || []){try{if(job.all || [...job.filters].some(filter=>filter(row)))rows.add(row);}catch(_){state.stats.errors++;}}
+      for(const row of rows){if(client.closed())break;if(row.isConnected===false)continue;state.stats.handlerCalls++;try{client.render(row);}catch(_){state.stats.errors++;}}
+      client.afterFlush();
+    }
+  }
+  const client={render,afterFlush,closed:()=>closed};
+  function request(row,filter,all=false){
+    if(closed)return;state.stats.requests++;
+    let job=state.pending.get(client);
+    if(!job){job={rows:new Set(),filters:new Set(),all:false};state.pending.set(client,job);}
+    if(row)job.rows.add(row);if(filter)job.filters.add(filter);job.all ||= all;
+    if(state.frame===null)state.frame=win.requestAnimationFrame(flush);
+  }
+  return {
+    row:row=>request(row),where:filter=>request(null,filter),all:()=>request(null,null,true),
+    close(){if(closed)return;closed=true;state.pending.delete(client);if(!state.pending.size && state.frame!==null){win.cancelAnimationFrame(state.frame);state.frame=null;}if(--state.users===0){if(state.frame!==null)win.cancelAnimationFrame(state.frame);state.pending.clear();inboxRowUpdates.delete(win);}}
+  };
+}
+
 function threadPreviewHeader(view,index,header) {
   try {
     const thread=view?.getThreadContainingIndex?.(index);
@@ -115,22 +176,20 @@ function nativeThreadMessages(view,index) {
 }
 
 function renderThreadCount(win,row,total) {
-  row.querySelector('.gm-thread-count')?.remove();
+  let badge=row.querySelector('.gm-thread-count');
   try {
     const view=win.gDBView;
     const sender=row.querySelector('.sendercol-column, .correspondentcol-column');
+    let count=1;
     if(sender && view && !(view.isContainer?.(row.index) && view.isContainerOpen(row.index)) &&
-        !(view.getLevel?.(row.index)>0) &&
-        !(row.dataset.properties || '').split(' ').includes('dummy')){
-      const count=total ?? (view.isContainer?.(row.index)?view.getThreadContainingIndex(row.index)?.numChildren:1);
-      if(count>1){
-        const badge=win.document.createElement('span');
-        badge.className='gm-thread-count';
-        badge.textContent=count.toLocaleString();
-        sender.append(badge);
-      }
-    }
-  }catch(_){/* The view can change while a row is being recycled. */}
+        !(view.getLevel?.(row.index)>0) && !(row.dataset.properties || '').split(' ').includes('dummy'))
+      count=total ?? (view.isContainer?.(row.index)?view.getThreadContainingIndex(row.index)?.numChildren:1);
+    if(!(count>1)){badge?.remove();return;}
+    if(badge?.parentNode && badge.parentNode!==sender){badge.remove();badge=null;}
+    if(!badge){badge=win.document.createElement('span');badge.className='gm-thread-count';sender.append(badge);recordInboxRowUpdate(win,'badgeCreates');}
+    const value=count.toLocaleString();
+    if(badge.textContent!==value){badge.textContent=value;recordInboxRowUpdate(win,'badgeWrites');}
+  }catch(_){badge?.remove();/* The view can change while a row is being recycled. */}
 }
 
 // Index local draft summary headers, including replies stored outside the inbox.
@@ -171,18 +230,21 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     if(name)content.replaceWith(...name.childNodes);
   }
   function render(row) {
+    if(closed || (row.dataset.properties || '').split(' ').includes('dummy')){clear(row);return;}
+    let header;try{header=win.gDBView?.getMsgHdrAt(row.index)}catch(_){clear(row);return;}
+    if(!header || !draftRowTarget(header,win.gDBView,row.index,drafts,isDraft)){clear(row);return;}
+    const locale=win.Services?.locale?.appLocaleAsBCP47 || win.navigator?.language || 'en';
+    const labelText=String(locale).toLowerCase().startsWith('it')?'Bozza':'Draft';
+    const existing=row.querySelector('.gm-sender-draft');
+    if(existing){if(existing.textContent!==labelText)existing.textContent=labelText;return;}
     clear(row);
-    if(closed || (row.dataset.properties || '').split(' ').includes('dummy'))return;
-    let header;try{header=win.gDBView?.getMsgHdrAt(row.index)}catch(_){return}
-    if(!header || !draftRowTarget(header,win.gDBView,row.index,drafts,isDraft))return;
     const cell=row.querySelector('.sendercol-column') || row.querySelector('.correspondentcol-column');
     if(!cell)return;
     const name=doc.createElement('span');name.className='gm-draft-sender-name';
     const content=doc.createElement('span');content.className='gm-draft-sender-content';
     name.append(...cell.childNodes);content.append(name);cell.append(content);
     const label=doc.createElement('span');label.className='gm-sender-draft';
-    const locale=win.Services?.locale?.appLocaleAsBCP47 || win.navigator?.language || 'en';
-    label.textContent=String(locale).toLowerCase().startsWith('it')?'Bozza':'Draft';
+    label.textContent=labelText;
     content.append(label);
   }
   function getRowDraft(row) {
@@ -203,7 +265,8 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
       return true;
     }catch(error){console.warn('Thunder-G: could not open saved draft.',error);refresh();return false;}
   }
-  function renderAll(){if(!closed)for(const row of doc.querySelectorAll('#threadTree tr.table-layout'))render(row)}
+  const rowUpdates=win.requestAnimationFrame?registerInboxRowUpdates(win,render):null;
+  function renderAll(){if(closed)return;if(rowUpdates)rowUpdates.all();else for(const row of doc.querySelectorAll('#threadTree tr.table-layout'))render(row)}
   // Ask each account for its Drafts-flagged folders and resolve identity draft
   // URIs directly, instead of walking every folder of every account.
   function draftFolders() {
@@ -221,7 +284,9 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     return Array.from(mail.accounts.allFolders).filter(isDraft);
   }
   async function rebuild() {
-    timer=null;const revision=++generation,next=new Map();let visited=0;
+    timer=null;const revision=++generation,next=new Map();let visited=0,sliceStart=Date.now();
+    if(metadataOpeningPaused(win))await yieldMessageMetadata(win,()=>!closed && revision===generation);
+    if(closed || revision!==generation)return;
     try {
       folders=new Set(Array.from(mail.accounts.allIdentities,identity=>identity.draftFolder).filter(Boolean));
       for(const folder of draftFolders()) {
@@ -232,7 +297,7 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
               const key=normalize(id),previous=next.get(key);
               if(!previous || header.dateInSeconds>previous.dateInSeconds)next.set(key,header);
             }
-            if(++visited%200===0)await new Promise(resolve=>win.setTimeout(resolve,0));
+            if(++visited%50===0 || Date.now()-sliceStart>=4){await yieldMessageMetadata(win,()=>!closed && revision===generation);sliceStart=Date.now();}
             if(closed || revision!==generation)return;
           }
         }catch(_){/* Read local metadata only; no server fetch or body access. */}
@@ -274,7 +339,7 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
   try{prefs?.addObserver('mail.identity.',draftLocation);}catch(_){}
   refresh();
   return {render,refresh,openRow,getRowDraft,close(){
-    closed=true;generation++;if(timer!==null)win.clearTimeout(timer);
+    closed=true;rowUpdates?.close();generation++;if(timer!==null)win.clearTimeout(timer);
     mail.mfn?.removeListener(listener);try{prefs?.removeObserver('mail.identity.',draftLocation);}catch(_){}
     for(const row of doc.querySelectorAll('#threadTree tr.table-layout'))clear(row);
     style.remove();drafts.clear();folders.clear();
@@ -355,12 +420,13 @@ function createPreviewQueue(win) {
     cache.delete(key);cache.set(key,entry);return entry;
   }
   let timer = null, closed = false, fetching = false;
-  function schedule() {
-    if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, 16);
+  function schedule(delay=16) {
+    if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, delay);
   }
   function drain() {
     timer = null;
     if (closed) return;
+    if(metadataOpeningPaused(win)){schedule(50);return;}
     const [key, job] = jobs.entries().next().value || [];
     if (!key) return;
     jobs.delete(key);
@@ -375,6 +441,8 @@ function createPreviewQueue(win) {
         cache.get(key).fetched=true;
         fetching=true;
         const finish=()=>{
+          if(closed)return;
+          if(metadataOpeningPaused(win)){timer=win.setTimeout(()=>{timer=null;finish();},50);return;}
           fetching=false;
           // Some folders populate only the local store, not the preview property.
           if(!closed){

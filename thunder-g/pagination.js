@@ -49,24 +49,25 @@ function zoomMailInterface(win,action){
   if(!viewer)return false;
   let state=mailWindowZoom.get(root);
   if(!state){
-    state={base:viewer.fullZoom || 1,value:viewer.fullZoom || 1,viewers:new Map()};
+    state={base:viewer.fullZoom || 1,value:viewer.fullZoom || 1,viewers:new WeakMap(),viewerRefs:new Set()};
     mailWindowZoom.set(root,state);
     state.onLoad=event=>{
       const child=event.target?.defaultView;
       const childViewer=child?.docShell?.contentViewer;
       if(childViewer){
-        if(!state.viewers.has(childViewer))state.viewers.set(childViewer,childViewer.fullZoom);
+        if(!state.viewers.has(childViewer)){state.viewers.set(childViewer,childViewer.fullZoom);state.viewerRefs.add(new WeakRef(childViewer));}
         childViewer.fullZoom=state.value;
       }
     };
     root.addEventListener('load',state.onLoad,true);
   }
+  for(const ref of state.viewerRefs)if(!ref.deref())state.viewerRefs.delete(ref);
   state.value=action==='resetSize'?state.base:
     Math.max(.5,Math.min(2.5,state.value*(action==='increaseSize'?1.1:1/1.1)));
   function apply(window){
     try{
       const contentViewer=window.docShell.contentViewer;
-      if(!state.viewers.has(contentViewer))state.viewers.set(contentViewer,contentViewer.fullZoom);
+      if(!state.viewers.has(contentViewer)){state.viewers.set(contentViewer,contentViewer.fullZoom);state.viewerRefs.add(new WeakRef(contentViewer));}
       contentViewer.fullZoom=state.value;
       for(let index=0;index<window.frames.length;index++)apply(window.frames[index]);
     }catch(_){/* A frame may be closing or changing process. */}
@@ -115,8 +116,8 @@ function installMailZoom(win, fontSize, zoomContent = null) {
       const state=mailWindowZoom.get(win);
       if(state){
         win.removeEventListener('load',state.onLoad,true);
-        for(const [viewer,value] of state.viewers){try{viewer.fullZoom=value;}catch(_){}}
-        state.viewers.clear();mailWindowZoom.delete(win);
+        for(const ref of state.viewerRefs){const viewer=ref.deref();if(viewer)try{viewer.fullZoom=state.viewers.get(viewer);}catch(_){}}
+        state.viewerRefs.clear();mailWindowZoom.delete(win);
       }
     }
   }};

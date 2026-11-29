@@ -40,6 +40,8 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
       insertBefore(item,before){item.parentNode=this;this.children.splice(this.children.indexOf(before),0,item)},
       replaceChildren(...items){this.children=[];this.append(...items)},remove(){this.removed=true;if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(item=>item!==this)},
       setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key),removeAttribute:key=>attrs.delete(key),
+      contains(target){return this===target || this.children.some(child=>child.contains?.(target))},
+      focus(){this.focused=true},
       scrollIntoView(options){this.scrolled=options},
       attachShadow(){this.shadow=node('shadow');return this.shadow},
       addEventListener(name,fn){(this.events[name]??=[]).push(fn)},removeEventListener(name,fn){this.events[name]=(this.events[name] || []).filter(item=>item!==fn)},
@@ -71,7 +73,9 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
     applyConversationLabel(headers,key,add){removals.push({headers,key,add});for(const header of headers)header.tagged=add},
     createPreviewQueue:()=>({get:()=>'<img src=x onerror=bad()>',close(){}}),
     cachedMessagePreview:()=>'<img src=x onerror=bad()>',installMailZoom:()=>({close(){zoomClosed++}}),ChromeUtils:{importESModule:()=>({UIFontSize:{}})}});
-  const win={document:doc,
+  const windowEvents=new Map(),pressureObservers=new Set();
+  scope.Services.obs={addObserver(observer){pressureObservers.add(observer)},removeObserver(observer){pressureObservers.delete(observer)}};
+  const win={document:doc,addEventListener(name,fn){windowEvents.set(name,fn)},removeEventListener(name){windowEvents.delete(name)},
     ResizeObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;resizes.push(this)}observe(){}disconnect(){this.disconnected=true}},
     MutationObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;mutations.push(this)}observe(){}disconnect(){this.disconnected=true}},
     requestAnimationFrame(fn){animationFrames.set(++seq,fn);return seq},cancelAnimationFrame:id=>animationFrames.delete(id),
@@ -81,7 +85,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
   const conversation=layout.children[0].shadow.children[1],cards=conversation.children.find(node=>node.className==='cards'),actions=conversation.children.find(node=>node.className==='actions');
   const flush=()=>{const pending=[...animationFrames.values()];animationFrames.clear();for(const fn of pending)fn()};
   function loaded(browser=browsers.at(-1)){browser.emit('load',{target:browser.contentDocument});browser.emit('MsgLoaded');flush()}
-  return {scope,win,reader,anchor,prepare,layout,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,
+  return {scope,win,reader,anchor,prepare,layout,doc,browsers,loads,commands,removals,timers,animationFrames,resizes,mutations,conversation,cards,actions,flush,loaded,windowEvents,pressureObservers,
     get tagListener(){return tagListener},get removedListener(){return removedListener},get zoomClosed(){return zoomClosed}};
 }
 test('reader keeps one footer after all cards, restores print, and delegates commands to native message',async()=>{
@@ -117,7 +121,8 @@ test('opening a specific conversation message expands and reveals that message w
   f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[latest,f.anchor,middle][i]})};
   await f.reader.open(f.anchor,{focusMessage:true});f.flush();
   assert.equal(f.cards.children.length,3);assert.equal(f.conversation.children.find(node=>node.className==='status').textContent,'3 messages');
-  assert.equal(f.browsers.length,2,'the selected message and latest reply are available');
+  assert.equal(f.browsers.length,1,'only the selected message loads before it is sized');
+  f.loaded(f.browsers[0]);f.flush();assert.equal(f.browsers.length,2,'latest reply starts after the selected body is ready');
   assert.equal(f.cards.children[0].children[1].hidden,false);assert.equal(f.cards.children[1].children[1].hidden,true);
   assert.equal(f.cards.children[2].children[1].hidden,false);
   assert.equal(f.cards.children[0].scrolled.block,'nearest','the selected message is brought into view');
@@ -685,7 +690,10 @@ test('unread messages load expanded and are never hidden inside compact conversa
  const cards=f.cards.children.filter(card=>card.tag==='article');
  for(const index of [1,3]){assert.equal(cards[index].hidden,false);assert.equal(cards[index].getAttribute('data-expanded'),'');}
  assert.equal(cards[2].hidden,true,'read intermediate history still compacts');
- assert.equal(f.browsers.length,3,'unread bodies and latest message load through native viewers');
+ assert.equal(f.browsers.length,1,'the first unread body loads ahead of the latest reply');
+ assert.equal(f.cards.children.filter(card=>card.tag==='article')[1].children[1].children.includes(f.browsers[0]),true);
+ f.loaded(f.browsers[0]);f.flush();f.loaded(f.browsers[1]);f.flush();f.loaded(f.browsers[2]);
+ assert.equal(f.browsers.length,3,'remaining expanded bodies load sequentially after the first unread body');
  assert.equal(messages[1].isRead,false,'rendering does not override native read-marking preferences');
  f.reader.close();
 });
@@ -809,7 +817,7 @@ test('pending unrelated counts survive targeted invalidation and stale results c
 test('mail notifications batch exact changed messages and folders instead of clearing every count',()=>{
   const scope=context();let listener,timer;const changed=[],sent=[];
   scope.createSentCandidateCache=()=>({invalidateFolders:folders=>sent.push(folders),close(){}});
-  scope.createConversationCountCache=()=>({invalidateMessages:headers=>changed.push(headers),invalidate(){throw Error('full invalidation')},invalidateFolder(){},close(){}});
+  scope.createConversationCountCache=()=>({invalidateMessages:headers=>{changed.push(headers);return headers;},invalidate(){throw Error('full invalidation')},invalidateFolder(){},close(){}});
   const win={document:{querySelectorAll:()=>[]},setTimeout:fn=>{timer=fn;return 1},clearTimeout(){},requestAnimationFrame:()=>1,cancelAnimationFrame(){}};
   const mail={accounts:{},mfn:{addListener:value=>listener=value,removeListener(){}}};
   const ui=scope.installConversationCounts(win,mail,{nsIMsgFolderNotificationService:{}});
@@ -980,7 +988,7 @@ test('experimental permanent card toggles the saved message inline and retains d
  const backend=f.card.children.find(node=>node.className==='body');
  open.emit('click');assert.equal(shown.length,0);assert.equal(f.snapshot.hidden,true);assert.equal(backend.style.visibility,'');assert.equal(backend.inert,false);assert.equal(open.getAttribute('aria-expanded'),'true');assert.equal(open.textContent,'Back to sent view');
  f.flush();assert.equal(f.snapshot.removed,undefined);open.emit('click');assert.equal(f.snapshot.hidden,false);assert.equal(backend.style.visibility,'hidden');assert.equal(backend.inert,true);assert.equal(open.getAttribute('aria-expanded'),'false');
- const action=f.card.children[0].children[1].children.find(node=>node.className==='gm-permanent-reply');assert.equal(action.disabled,false);f.scope.setThunderGDefaultReplyBehavior('reply-all');assert.equal(action.getAttribute('aria-label'),'Reply all');
+ const action=f.card.children[0].children[1].children.find(node=>node.className==='message-header-actions').children.find(node=>node.className==='message-header-reply');assert.equal(action.disabled,false);f.scope.setThunderGDefaultReplyBehavior('reply-all');assert.equal(action.getAttribute('aria-label'),'Reply all');
  f.scope.inlineReplyEnabled=false;action.emit('click',{preventDefault(){},stopImmediatePropagation(){}});assert.deepEqual(f.commands.at(-1),['cmd_replyall','mailbox://sent/2']);f.reader.close();assert.equal(action.events.click.length,0);
 });
 test('native viewport changes and font-size changes do not replace the permanent snapshot',async()=>{
@@ -1224,4 +1232,372 @@ test('opening a conversation supplies its existing native view to the embedded m
  await f.reader.open(f.anchor);
  f.browsers[0].contentWindow.displayMessage=(_uri,wrapper)=>supplied=wrapper;
  f.loaded();assert.equal(supplied,f.win.gViewWrapper);f.reader.close();
+});
+
+test('body stays reserved until native styles and its first measured height are ready',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);
+ const frame=f.browsers[0],body=f.cards.children[0].children[1];
+ assert.equal(body.getAttribute('data-gm-loading'),'');assert.equal(body.getAttribute('aria-busy'),'true');assert.equal(frame.style.blockSize,'12em');
+ frame.emit('load',{target:frame.contentDocument});frame.emit('MsgLoaded');
+ assert.ok(frame.contentDocument.documentElement.children.some(node=>node.tag==='style'),'native envelope styling is installed before reveal');
+ assert.equal(body.getAttribute('aria-busy'),'true','MsgLoaded alone must not reveal the unmeasured body');
+ f.flush();assert.equal(frame.style.blockSize,'1316px');assert.equal(body.getAttribute('data-gm-loading'),undefined);assert.equal(body.getAttribute('aria-busy'),undefined);
+ f.reader.print();assert.deepEqual(f.commands.at(-1),['cmd_print','mailbox://inbox/1']);f.reader.close();
+});
+
+test('loading reservation is removed when the native message fails or sizing support is unavailable',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);const frame=f.browsers[0],body=f.cards.children[0].children[1];
+ frame.contentWindow.displayMessage=()=>{throw new Error('unavailable message')};frame.emit('load',{target:frame.contentDocument});
+ assert.equal(frame.removed,true);assert.equal(body.getAttribute('aria-busy'),undefined);assert.equal(body.getAttribute('data-gm-loading'),undefined);
+ assert.equal(body.children[0].hidden,false,'native failure remains actionable instead of leaving a permanent loading placeholder');f.reader.close();
+ const fallback=readerFixture();fallback.win.ResizeObserver=null;await fallback.reader.open(fallback.anchor);fallback.loaded();
+ assert.equal(fallback.cards.children[0].children[1].getAttribute('aria-busy'),undefined);fallback.reader.close();
+});
+
+test('inserting indexed history above a visible message preserves its viewport position',async()=>{
+ const f=readerFixture();let lookup,conversation;
+ f.scope.Services.prefs.getBoolPref=()=>true;
+ f.scope.ChromeUtils.importESModule=()=>({UIFontSize:{},Gloda:{getMessageCollectionForHeader(_header,listener){lookup=listener;return {}}}});
+ const opening=f.reader.open(f.anchor);f.loaded();
+ const card=f.cards.children[0],host=f.layout.children[0];host.scrollTop=20;
+ host.getBoundingClientRect=()=>({top:0,bottom:500});
+ card.getBoundingClientRect=()=>({top:f.cards.children.indexOf(card)*40-host.scrollTop,bottom:f.cards.children.indexOf(card)*40-host.scrollTop+100});
+ lookup.onQueryCompleted({items:[{conversation:{getMessagesCollection(listener){conversation=listener;return {}}}}]});
+ const older=f.prepare(message(9,'older','sent',0));
+ conversation.onQueryCompleted({items:[{folderMessage:older},{folderMessage:f.anchor}]});await opening;
+ assert.equal(host.scrollTop,60);assert.equal(f.cards.children[1],card);f.reader.close();
+});
+
+test('label metadata updates above the current message compensate scroll without rebuilding the viewer',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
+ const host=f.layout.children[0],card=f.cards.children[0],viewer=f.browsers[0],title=f.conversation.children.find(node=>node.tag==='h1');
+ host.scrollTop=100;host.getBoundingClientRect=()=>({top:0,bottom:500});
+ card.getBoundingClientRect=()=>({top:100+title.children[0].children.length*30-host.scrollTop,bottom:400+title.children[0].children.length*30-host.scrollTop});
+ f.anchor.tagged=true;f.tagListener.msgPropertyChanged(f.anchor,'keywords');
+ assert.equal(host.scrollTop,130);assert.equal(f.browsers[0],viewer);assert.notEqual(viewer.removed,true);f.reader.close();
+});
+
+
+test('priority body queue waits for sizing, skips offscreen bodies and cancels stale work',()=>{
+ const scope=context(),frames=new Map(),started=[],done=[],observed=new Set();let serial=0,notify,disconnected=false;
+ const win={requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame:id=>frames.delete(id),
+   IntersectionObserver:class{constructor(fn,options){notify=fn;assert.equal(options.root,host);}observe(card){observed.add(card)}unobserve(card){observed.delete(card)}disconnect(){disconnected=true}}};
+ const host={},first={},second={},third={};
+ const queue=scope.createReaderBodyQueue(win,host),flush=()=>{const callbacks=[...frames.values()];frames.clear();for(const fn of callbacks)fn()};
+ for(const card of [first,second,third])queue.add(card,finish=>{started.push(card);done.push(finish)});
+ queue.prioritize(third);assert.deepEqual(started,[third],'target bypasses chronological order and visibility');
+ notify([{target:first,isIntersecting:false},{target:second,isIntersecting:true}]);flush();
+ assert.deepEqual(started,[third],'other visible bodies wait for the target to finish styling and sizing');
+ done[0]();flush();assert.deepEqual(started,[third,second]);
+ done[1]();flush();assert.equal(started.length,2,'offscreen expanded history remains unloaded');
+ notify([{target:first,isIntersecting:true}]);flush();assert.deepEqual(started,[third,second,first]);
+ done[2]();queue.close();flush();assert.equal(disconnected,true);assert.equal(frames.size,0);
+});
+
+test('leaving during priority loading cancels queued viewers and failures release the next body',async()=>{
+ const f=readerFixture(),reply=f.prepare(message(2,'reply','sent',2));f.anchor.isRead=false;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:2,getChildHdrAt:i=>[f.anchor,reply][i]})};
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,1);
+ f.browsers[0].contentWindow.displayMessage=()=>{throw Error('unavailable')};
+ f.browsers[0].emit('load',{target:f.browsers[0].contentDocument});f.flush();
+ assert.equal(f.browsers.length,2,'native load failure does not strand other visible replies');
+ f.reader.hide();f.flush();assert.ok(f.browsers.every(browser=>browser.removed));assert.equal(f.timers.size,0);f.reader.close();
+});
+
+
+test('explicitly selected message wins over unread replies and leaving cancels unopened bodies',async()=>{
+ const f=readerFixture(),middle=f.prepare(message(2,'middle','sent',2)),latest=f.prepare(message(3,'latest','sent',3));
+ middle.isRead=false;latest.isRead=false;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[f.anchor,middle,latest][i]})};
+ await f.reader.open(f.anchor,{focusMessage:true});
+ assert.equal(f.browsers.length,1);assert.ok(f.cards.children[0].children[1].children.includes(f.browsers[0]));
+ f.loaded(f.browsers[0]);assert.equal(f.browsers.length,1,'secondary start waits for a separate animation frame');
+ f.reader.hide();f.flush();assert.equal(f.browsers.length,1,'leaving cancels secondary creation');assert.equal(f.timers.size,0);f.reader.close();
+});
+
+
+test('opening metadata pause ends only after the priority body is styled and sized, or when leaving',async()=>{
+ const f=readerFixture();let starts=0,ends=0;
+ f.scope.beginMessageOpening=()=>{starts++;return ()=>ends++};
+ await f.reader.open(f.anchor);assert.equal(starts,1);assert.equal(ends,0);
+ const frame=f.browsers[0];frame.emit('load',{target:frame.contentDocument});frame.emit('MsgLoaded');
+ assert.equal(ends,0,'native load alone does not release background processing before layout');
+ f.flush();assert.equal(ends,1);f.reader.hide();assert.equal(ends,1);
+ await f.reader.open(f.anchor);assert.equal(starts,2);f.reader.hide();assert.equal(ends,2);f.reader.close();
+});
+
+
+test('warm reopening reuses the attached native viewer and reading position without loading again',async()=>{
+ const f=readerFixture();f.anchor.isRead=true;f.anchor.messageSize=2000;
+ await f.reader.open(f.anchor);f.loaded();const browser=f.browsers[0],card=f.cards.children[0],host=f.layout.children[0];
+ let stopped=0;browser.contentWindow.ClearPendingReadTimer=()=>stopped++;
+ host.scrollTop=350;f.reader.hide(false);f.reader.hide(false);assert.equal(stopped,1);assert.equal(host.hidden,true);
+ assert.equal(f.reader.getMessages().length,0,'cached headers must not become a label target from the inbox');
+ const expire=[...f.timers.values()].at(-1);
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,1);assert.equal(f.loads.length,1);assert.equal(f.cards.children[0],card);
+ assert.equal(browser.removed,undefined);assert.equal(host.scrollTop,350);assert.equal(host.hidden,false);
+ expire();assert.equal(browser.removed,undefined,'cancelled old expiry cannot remove a reused viewer');
+ f.reader.hide(false);expire();assert.equal(browser.removed,undefined,'old expiry also cannot evict the next warm period');
+ [...f.timers.values()].at(-1)();assert.equal(browser.removed,true,'the bounded retention expires');
+ await f.reader.open(f.anchor);assert.equal(f.browsers.length,2);f.reader.close();assert.equal(f.pressureObservers.size,0);assert.equal(f.timers.size,0);
+});
+
+test('warm cache is evicted by mailbox notifications, folder changes and memory pressure',async()=>{
+ for(const invalidate of [f=>f.tagListener.msgAdded(message(77,'new')),f=>f.tagListener.msgsDeleted([f.anchor]),
+   f=>f.tagListener.msgPropertyChanged(f.anchor,'keywords'),f=>f.windowEvents.get('folderURIChanged')(),
+   f=>[...f.pressureObservers][0].observe()]){
+   const f=readerFixture();f.anchor.isRead=true;await f.reader.open(f.anchor);f.loaded();const old=f.browsers[0];
+   f.reader.hide(false);invalidate(f);assert.equal(old.removed,true);assert.equal(f.timers.size,0);
+   await f.reader.open(f.anchor);assert.equal(f.browsers.length,2);f.reader.close();
+ }
+});
+
+test('different conversation, changed metadata and explicit-message navigation bypass the warm view',async()=>{
+ for(const change of ['different','metadata','focus']){
+   const f=readerFixture();f.anchor.isRead=true;await f.reader.open(f.anchor);f.loaded();f.reader.hide(false);
+   let target=f.anchor,options={};
+   if(change==='different')target=f.prepare(message(3,'different'));
+   if(change==='metadata')f.anchor.messageSize=999;
+   if(change==='focus')options={focusMessage:true};
+   await f.reader.open(target,options);assert.equal(f.browsers[0].removed,true);assert.equal(f.browsers.length,2);f.reader.close();
+ }
+});
+
+test('unread, still-loading and oversized conversations keep the normal deferred disposal path',async()=>{
+ for(const condition of ['unread','loading','large','many']){
+   const f=readerFixture();f.anchor.isRead=condition!=='unread';f.anchor.messageSize=condition==='large'?3*1024*1024:100;
+   if(condition==='many'){
+     const messages=[f.anchor,...Array.from({length:20},(_,i)=>f.prepare(message(i+2,'old'+i)))];
+     f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:messages.length,getChildHdrAt:i=>messages[i]})};
+   }
+   await f.reader.open(f.anchor);if(condition!=='loading')f.loaded();
+   f.reader.hide(false);f.flush();for(const fn of [...f.timers.values()])fn();
+   assert.ok(f.browsers.every(browser=>browser.removed));assert.equal(f.cards.children.length,0);f.reader.close();
+ }
+});
+
+
+test('four loaded viewers exceed the warm-cache budget and still dispose normally',async()=>{
+ const f=readerFixture(),messages=[f.anchor,...Array.from({length:3},(_,i)=>f.prepare(message(i+2,'reply'+i)))];
+ for(const header of messages)header.isRead=true;
+ f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:4,getChildHdrAt:i=>messages[i]})};
+ await f.reader.open(f.anchor);f.loaded();
+ for(const card of f.cards.children.slice(0,3)){card.children[0].children[0].emit('click');f.loaded();}
+ assert.equal(f.browsers.length,4);f.reader.hide(false);f.flush();[...f.timers.values()].at(-1)();
+ assert.ok(f.browsers.every(browser=>browser.removed));f.reader.close();
+});
+
+test('count invalidation reports only related row anchors for a newly arrived reply',async()=>{
+ const scope=context(),a=message(1,'a'),b=message(2,'b'),reply=message(3,'reply');
+ const cache=scope.createConversationCountCache(header=>({promise:Promise.resolve({messages:[header]})}),()=>{});
+ cache.get(a);cache.get(b);await new Promise(setImmediate);
+ reply.numReferences=1;reply.getStringReference=()=>'<a>';
+ const affected=cache.invalidateMessages([reply]);assert.equal(affected.length,1);assert.equal(affected[0],a);
+ assert.equal(cache.messages(a),undefined);assert.equal(cache.messages(b)[0],b,'unrelated conversation data stays usable');cache.close();
+});
+
+ test('compact message headers disclose addresses safely and keep actions outside the folding button',async()=>{
+  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
+  await f.reader.open(f.anchor);f.loaded();
+  const card=f.cards.children[0],header=card.children[0],details=header.children[2];
+  assert.equal(details.className,'recipient-details');assert.match(details.children[0].children[0].textContent,/recipient@example.org/);
+  details.open=true;details.emit('toggle');assert.equal(details.children[0].getAttribute('aria-expanded'),'true');
+  const fields=details.children[1].children;assert.ok(fields.some(node=>node.textContent==='copy@example.org'));
+  assert.ok(fields.some(node=>/1970/.test(node.textContent)),'full year is available in details');
+  assert.notEqual(card.getAttribute('data-expanded'),undefined);
+  const actions=header.children[1].children.find(node=>node.className==='message-header-actions');
+  assert.equal(actions.children.length,3);assert.ok(actions.children.every(node=>!node.disabled));
+  const reply=actions.children[1];f.scope.inlineReplyEnabled=false;reply.emit('click',{preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(f.commands.at(-1)[1],'mailbox://inbox/1');
+  const opened=[];f.browsers[0].messageMenu.openPopupAtScreen=(...args)=>opened.push(args);
+  actions.children[2].getBoundingClientRect=()=>({left:100,bottom:60});actions.children[2].emit('click',{stopPropagation(){}});assert.deepEqual(opened,[[100,60,false]]);
+  f.reader.hide();assert.equal(details.open,false);f.reader.close();
+ });
+
+ test('plain-text classification rejects HTML alternatives, attachments, cryptography and flowed text',()=>{
+ const scope=context(),plain=body=>({contentType:'message/rfc822',parts:[{contentType:'text/plain',body}]});
+ assert.equal(scope.independentPlainBody(plain('Hello <script>literal</script>')),'Hello <script>literal</script>');
+ for(const value of [
+  {contentType:'message/rfc822',parts:[{contentType:'multipart/alternative',parts:[{contentType:'text/plain',body:'hi'},{contentType:'text/html',body:'<b>hi</b>'}]}]},
+  {...plain('hi'),allAttachments:[{}]}, {...plain('hi'),isEncrypted:true},
+  plain('-----BEGIN PGP SIGNED MESSAGE-----'),
+  {contentType:'message/rfc822',parts:[{contentType:'text/plain',headers:{'content-type':['text/plain; format=flowed']},body:'hi'}]},
+  plain('x'.repeat(262145))])assert.equal(scope.independentPlainBody(value),null);
+ });
+ function directPlainFixture(){
+  const f=readerFixture(),original=f.scope.ChromeUtils.importESModule;f.anchor.messageSize=200;f.scope.Services.prefs.getBoolPref=key=>key==='extensions.thunder-g.experimentalPlainText';let callback;
+  f.scope.ChromeUtils.importESModule=uri=>uri.includes('gloda/MimeMessage')?{MsgHdrToMimeMessage(header,context,done,download,options){assert.equal(download,false);assert.equal(options.examineEncryptedParts,false);callback=done;}}:original(uri);
+  f.deliver=value=>callback(f.anchor,value);return f;
+ }
+ test('eligible plain text creates no browser, preserves literal text, zooms and lazily upgrades for native actions',async()=>{
+  const f=directPlainFixture();await f.reader.open(f.anchor);assert.equal(f.browsers.length,0);
+  f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'Hello <img src=x> https://example.org/path.'}]});await Promise.resolve();
+  const body=f.cards.children[0].children[1],plain=body.children[0];assert.equal(plain.tag,'pre');
+  assert.equal(plain.children.map(n=>n.textContent).join(''),'Hello <img src=x> https://example.org/path.');
+  assert.equal(plain.children.filter(n=>n.tag==='a').length,1);assert.equal(f.browsers.length,0);
+  f.reader.zoom('increaseSize');assert.ok(Number(plain.style.zoom)>1);
+  f.reader.print();assert.equal(f.browsers.length,1);f.loaded();f.reader.close();
+ });
+ test('HTML falls back to native and stale MIME results cannot resurrect a closed reader',async()=>{
+  const f=directPlainFixture();await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/html',body:'<b>Hello</b>'}]});await Promise.resolve();assert.equal(f.browsers.length,1);f.reader.close();
+  const other=directPlainFixture();await other.reader.open(other.anchor);other.reader.close();other.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'late'}]});await Promise.resolve();assert.equal(other.browsers.length,0);assert.equal(other.cards.children.length,0);
+ });
+
+test('direct plain-text read timer honors delay and is cancelled when leaving',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=key=>key!=='mailnews.database.global.indexer.enabled';f.scope.Services.prefs.getIntPref=()=>3;
+ const scheduled=[];const setTimer=f.win.setTimeout;f.win.setTimeout=(fn,delay)=>{scheduled.push({fn,delay});return setTimer(fn,delay)};
+ let reads=0;f.anchor.folder.markMessagesRead=(headers,value)=>{assert.equal(headers[0],f.anchor);assert.equal(value,true);reads++};
+ await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',parts:[{contentType:'text/plain',body:'Hello'}]});await Promise.resolve();
+ const entry=scheduled.find(timer=>timer.delay===3000);assert.ok(entry);f.reader.hide();entry.fn();assert.equal(reads,0);f.reader.close();
+});
+
+function htmlMime(body){return {contentType:'message/rfc822',parts:[{contentType:'multipart/alternative',parts:[{contentType:'text/plain',body:'Hello'},{contentType:'text/html',body}]}]}}
+function inertHtmlNode(tag,attrs={},children=[]){return {nodeType:1,localName:tag,namespaceURI:'http://www.w3.org/1999/xhtml',getAttribute:name=>attrs[name] ?? null,childNodes:children}}
+const htmlText=value=>({nodeType:3,textContent:value});
+test('simple HTML classification accepts semantic alternatives but leaves images, CSS and crypto native',()=>{
+ const scope=context();assert.equal(scope.independentSimpleHtmlBody(htmlMime('<p>Hello <b>world</b></p>')),'<p>Hello <b>world</b></p>');
+ for(const value of [htmlMime('<img src="cid:logo">'),htmlMime('<p style="color:red">Hi</p>'),htmlMime('<style>p{color:red}</style>'),htmlMime('<form>Hi</form>'),htmlMime('<svg>Hi</svg>'),{...htmlMime('<p>Hi</p>'),isEncrypted:true},{...htmlMime('<p>Hi</p>'),allAttachments:[{}]},{contentType:'message/rfc822',parts:[{contentType:'multipart/signed',parts:htmlMime('<p>Hi</p>').parts}]}])assert.equal(scope.independentSimpleHtmlBody(value),null);
+ for(const value of ['javascript:alert(1)','data:text/html,test','file:///tmp/test','https://example.org/\npath','//example.org'])assert.equal(scope.independentSafeHtmlLink(value),null);
+ assert.equal(scope.independentSafeHtmlLink('https://example.org/'),'https://example.org/');
+});
+test('HTML DOM is rebuilt without source CSS, IDs, handlers or unsafe links and has bounded depth',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerDropNonCSSPresentation:8};
+ f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');let flags;
+ const source=inertHtmlNode('p',{id:'spoof',style:'position:fixed',onclick:'attack()'},[inertHtmlNode('strong',{},[htmlText('Hi')]),inertHtmlNode('a',{href:'javascript:attack()'},[htmlText('unsafe')]),inertHtmlNode('a',{href:'https://example.org/'},[htmlText('safe')])]);
+ const parser={parseFragment(_html,value){flags=value;return {childNodes:[source]}}};
+ const fragment=f.scope.independentHtmlFragment(f.doc,'<p>Hi</p>',parser);assert.equal(flags,56);
+ const p=fragment.children[0];assert.notEqual(p,source);for(const name of ['id','style','onclick'])assert.equal(p.getAttribute(name),undefined);
+ assert.equal(p.children[0].tag,'strong');assert.equal(p.children[1].getAttribute('href'),undefined);assert.equal(p.children[2].getAttribute('href'),'https://example.org/');
+ parser.parseFragment=()=>({childNodes:[inertHtmlNode('iframe')]});assert.throws(()=>f.scope.independentHtmlFragment(f.doc,'',parser),/Unsupported/);
+ let deep=htmlText('nested');for(let i=0;i<42;i++)deep=inertHtmlNode('div',{},[deep]);parser.parseFragment=()=>({childNodes:[deep]});assert.throws(()=>f.scope.independentHtmlFragment(f.doc,'',parser),/limits/);f.reader.close();
+});
+test('simple HTML renders in an isolated shadow without creating a browser and parser failure falls back',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=key=>['extensions.thunder-g.experimentalPlainText','extensions.thunder-g.experimentalSimpleHtml'].includes(key);
+ f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerDropNonCSSPresentation:8};
+ f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ f.scope.Cc={'@mozilla.org/parserutils;1':{getService:()=>({parseFragment:()=>({childNodes:[inertHtmlNode('p',{},[inertHtmlNode('strong',{},[htmlText('Hello')])])]})})}};
+ await f.reader.open(f.anchor);f.deliver(htmlMime('<p><strong>Hello</strong></p>'));await Promise.resolve();
+ assert.equal(f.browsers.length,0);const direct=f.cards.children[0].children[1].children[0];assert.equal(direct.className,'direct-html-body');assert.equal(direct.shadow.children[1].children[0].children[0].tag,'p');f.reader.close();
+ const other=directPlainFixture();other.scope.Services.prefs.getBoolPref=()=>true;await other.reader.open(other.anchor);other.deliver(htmlMime('<p>Hi</p>'));await Promise.resolve();assert.equal(other.browsers.length,1);other.reader.close();
+});
+
+test('HTML display preferences retain the native viewer even for simple markup',async()=>{
+ const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=()=>true;f.scope.Services.prefs.getIntPref=key=>key==='mailnews.display.html_as'?1:0;
+ await f.reader.open(f.anchor);f.deliver(htmlMime('<p>Hi</p>'));await Promise.resolve();assert.equal(f.browsers.length,1);f.reader.close();
+});
+function cssDeclarations(values){const entries=Object.entries(values);return {length:entries.length,item:i=>entries[i][0],getPropertyValue:key=>values[key] || ''}}
+test('rich HTML admits style blocks but keeps media, active content and encrypted MIME native',()=>{
+ const scope=context();const html='<style>.note{color:red}</style><p class="note" style="font-weight:bold">Hi</p>';
+ assert.equal(scope.independentSimpleHtmlBody(htmlMime(html)),null);assert.equal(scope.independentSimpleHtmlBody(htmlMime(html),true),html);
+ for(const text of ['<img src="https://example.org/pixel">','<div background="https://example.org/pixel">Hi</div>','<script>alert(1)</script>','<iframe></iframe>'])assert.equal(scope.independentSimpleHtmlBody(htmlMime(text),true),null);
+});
+test('email CSS only retains bounded, non-loading presentation declarations',()=>{
+ const scope=context();const kept=scope.independentHtmlDeclarations(cssDeclarations({color:'#123456','font-size':'16px','background-color':'rgb(10, 20, 30)',position:'fixed','z-index':'99',background:'url(https://example.org/pixel)','font-family':'var(--secret)',width:'999999px',height:'calc(100vh + 1px)',padding:'2px','text-align':'center'}));
+ assert.deepEqual(Array.from(kept,entry=>Array.from(entry)),[['color','#123456'],['font-size','16px'],['background-color','rgb(10, 20, 30)'],['padding','2px'],['text-align','center']]);
+ for(const value of ['u\\72l(https://example.org)','image-set("https://example.org")','attr(data-value)','expression(alert(1))'])assert.equal(scope.independentHtmlDeclarations(cssDeclarations({color:value})).length,0);
+});
+test('stylesheet rules are rebuilt and cannot target the shadow host or import resources',()=>{
+ const scope=context();let rules=[{type:1,selectorText:'body, .note',style:cssDeclarations({color:'red',position:'fixed'})},{type:4,conditionText:'screen and (max-width: 600px)',cssRules:[{type:1,selectorText:'td',style:cssDeclarations({padding:'4px'})}]}];
+ const doc={defaultView:{CSSStyleSheet:class{replaceSync(){}get cssRules(){return rules}}}},source={querySelectorAll:()=>[{textContent:'.note{color:red}'}]};
+ const result=scope.independentHtmlStylesheet(doc,source);assert.equal(result,'.gm-message-content, .note{color:red}@media screen and (max-width: 600px){td{padding:4px}}');
+ for(const selector of [':host',':host-context(body)',':not(:host)', '::slotted(*)', ':has(*)']){rules=[{type:1,selectorText:selector,style:cssDeclarations({color:'red'})}];assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Unsupported/);}
+ rules=[{type:3,href:'https://example.org/import.css'}];assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Unsupported/);
+ rules=Array.from({length:201},()=>({type:1,selectorText:'p',style:cssDeclarations({color:'red'})}));assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Too many/);
+});
+test('rich HTML rebuild copies filtered inline formatting and keeps classes local',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerAllowStyle:2};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');f.doc.defaultView={};
+ const source=inertHtmlNode('p',{class:'note',id:'message-note',onclick:'attack()'},[htmlText('Hello')]);source.style=cssDeclarations({color:'red',position:'fixed'});
+ const parser={parseFragment:(_html,flags)=>{assert.equal(flags,50);return {querySelectorAll:()=>[],childNodes:[source]}}};
+ const fragment=f.scope.independentHtmlFragment(f.doc,'<p>Hello</p>',parser,true),p=fragment.children[1];assert.equal(p.getAttribute('class'),'note');assert.equal(p.getAttribute('id'),'message-note');assert.equal(p.getAttribute('onclick'),undefined);assert.equal(p.style.getPropertyValue('color'),'red');assert.equal(p.style.getPropertyValue('position'),'');f.reader.close();
+});
+
+test('direct HTML explicitly enables selection across the host and nested message shadow',()=>{
+ assert.match(source,/\.direct-html-body \{[^}]*user-select:text/);
+ assert.match(source,/:host\{[^}]*user-select:text/);
+ assert.match(source,/\.gm-message-content,\.gm-message-content \*\{user-select:text!important\}/);
+});
+
+test('HTML reference formatting retains CSSOM border longhands used by external-mail banners',()=>{
+ const scope=context();const values={'border-left-width':'5px','border-left-style':'solid','border-left-color':'darkred','padding-top':'4px','padding-right':'1px','padding-bottom':'4px','padding-left':'10px','background-color':'#fdf2f4'};
+ assert.deepEqual(Array.from(scope.independentHtmlDeclarations(cssDeclarations(values)),entry=>Array.from(entry)),Object.entries(values));
+});
+test('HTML rebuild linkifies visible URLs and email addresses without swallowing punctuation',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ const parser={parseFragment:()=>({childNodes:[inertHtmlNode('p',{},[htmlText('Homepage: https://example.org/site, contact person@example.org.')])]})};
+ const p=f.scope.independentHtmlFragment(f.doc,'reference',parser).children[0];const links=p.children.filter(node=>node.tag==='a');
+ assert.deepEqual(links.map(node=>[node.textContent,node.getAttribute('href')]),[['https://example.org/site','https://example.org/site'],['person@example.org','mailto:person@example.org']]);
+ assert.equal(p.children.at(-1).textContent,'.');f.reader.close();
+});
+test('HTML citation markers survive rebuilding for conservative history folding',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ const parser={parseFragment:()=>({childNodes:[inertHtmlNode('blockquote',{type:'cite'},[htmlText('Old reply')])]})};
+ assert.equal(f.scope.independentHtmlFragment(f.doc,'reference',parser).children[0].getAttribute('type'),'cite');f.reader.close();
+});
+test('recipient summaries include carbon-copy recipients alongside the primary recipient',async()=>{
+ const f=readerFixture();f.anchor.mime2DecodedRecipients='primary@example.org';f.anchor.ccList='copy@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=value=>value.split(',').map(value=>({name:value.trim(),email:value.trim()}));
+ await f.reader.open(f.anchor);const details=f.cards.children[0].children[0].children[2];
+ assert.match(details.children[0].children[0].textContent,/primary@example.org, copy@example.org/);f.reader.close();
+});
+test('conversation timestamp preserves the exported sent time rather than rounding to delivery',()=>{
+ const scope=context();const sent=new Date('2025-11-07T20:18:42Z');
+ assert.match(scope.conversationDateText(sent,'en-GB'),/18/);
+ assert.equal(sent.toISOString(),'2025-11-07T20:18:42.000Z');
+});
+
+test('recipient deduplication is case-insensitive and preserves one sender copy and all other recipients',()=>{
+ const scope=context();const parser={parseDecodedHeader:()=>[{name:'Sender',email:'me@example.org'},{name:'Me again',email:'ME@example.org'},{name:'Other',email:'other@example.org'}]};
+ const result=scope.independentUniqueAddresses('original To',parser);
+ assert.deepEqual(Array.from(result,item=>item.email),['me@example.org','other@example.org']);
+ assert.equal(scope.independentRecipientSummary('original To',parser),'Sender, Other');
+});
+test('envelope details distinguish declared signing domains and TLS header evidence without authentication claims',()=>{
+ const scope=context();const result=scope.independentEnvelopeSummary({'return-path':['<prvs=123=me@example.org>'],'dkim-signature':['v=1; d=signer.example.org; s=selector','v=1; d=signer.example.org; s=other'],'received':['from relay by receiver with ESMTPS (version=TLS1_2)']});
+ assert.equal(result.mailedBy,'example.org');assert.equal(result.signedBy,'signer.example.org');assert.equal(result.tls,true);
+ assert.equal('verified' in result,false);
+ assert.equal(scope.independentEnvelopeSummary({'received':['from relay with ESMTP'],'dkim-signature':['v=1; d=none']}).tls,false);
+ assert.equal(scope.independentEnvelopeSummary().mailedBy,'');
+});
+test('details popup deduplicates actual address rows and renders envelope summaries as text',async()=>{
+ const f=directPlainFixture();f.anchor.mime2DecodedRecipients='me@example.org, ME@example.org, other@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=value=>value.split(',').map(email=>({name:email.trim(),email:email.trim()}));
+ await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',headers:{'return-path':['<me@example.org>'],'dkim-signature':['v=1; d=signer.example.org; s=test'],'received':['from relay with ESMTPS']},parts:[{contentType:'text/plain',body:'Hello'}]});await Promise.resolve();
+ const details=f.cards.children[0].children[0].children[2];details.open=true;details.emit('toggle');
+ const text=details.children[1].children.map(node=>node.textContent);
+ assert.ok(text.includes('me@example.org,\nother@example.org'));assert.ok(text.includes('example.org'));assert.ok(text.includes('signer.example.org'));assert.ok(text.includes('TLS reported in delivery headers'));
+ f.reader.close();
+});
+
+test('raw envelope parser unfolds signing headers, retains repeated delivery fields and ignores the body',()=>{
+ const scope=context();const result=scope.independentRawEnvelope('Return-Path: <sender@example.org>\r\nDKIM-Signature: v=1;\r\n\td=signer.example.org; s=test\r\nReceived: from first with ESMTP\r\nReceived: from second\r\n with ESMTPS (version=TLS1_2)\r\n\r\nReturn-Path: <fake@body.example>');
+ assert.equal(result.mailedBy,'example.org');assert.equal(result.signedBy,'signer.example.org');assert.equal(result.tls,true);
+});
+test('details use the header-only stream, coalesce requests and cache completed envelope data',async()=>{
+ const scope=context();let listener,calls=0;
+ scope.ChromeUtils={generateQI:()=>()=>{}};scope.MailServices={};
+ scope.MailServices.messageServiceFromURI=()=>({streamHeaders(uri,value,_url,localOnly){calls++;assert.equal(uri,'mailbox://inbox/1');assert.equal(localOnly,false);listener=value;}});
+ scope.Cc={'@mozilla.org/scriptableinputstream;1':{createInstance:()=>({init(input){this.input=input},read(){return this.input}})}};scope.Ci={nsIScriptableInputStream:{}};
+ const header={folder:{getUriForMsg:()=> 'mailbox://inbox/1'}};
+ const first=scope.loadIndependentEnvelope(header),second=scope.loadIndependentEnvelope(header);assert.equal(first,second);assert.equal(calls,1);
+ const raw='Return-Path: <sender@example.org>\r\nDKIM-Signature: v=1; d=signer.example.org; s=test\r\nReceived: with ESMTPS\r\n\r\n';
+ listener.onDataAvailable({},raw,0,raw.length);listener.onStopRequest({},0);
+ const value=await first;assert.equal(value.mailedBy,'example.org');assert.equal(value.signedBy,'signer.example.org');assert.equal(value.tls,true);
+ await scope.loadIndependentEnvelope(header);assert.equal(calls,1);
+});
+test('failed and oversized header streams are recoverable and do not become successful cache entries',async()=>{
+ const scope=context();let listener,calls=0,canceled=false;
+ scope.ChromeUtils={generateQI:()=>()=>{}};scope.MailServices={};
+ scope.MailServices.messageServiceFromURI=()=>({streamHeaders(_uri,value){calls++;listener=value;}});
+ const header={folder:{getUriForMsg:()=> 'mailbox://inbox/1'}};
+ const pending=scope.loadIndependentEnvelope(header);listener.onDataAvailable({cancel(){canceled=true}},null,0,262145);
+ assert.equal(await pending,null);assert.equal(canceled,true);
+ const retry=scope.loadIndependentEnvelope(header);assert.equal(calls,2);listener.onStopRequest({},1);assert.equal(await retry,null);
+});
+
+
+test('conversation typography uses proportional plain text and removes only notification chrome borders',()=>{
+ assert.match(source,/\.direct-plain-body \{[^}]*font:14px\/1\.5 Arial,sans-serif/);
+ assert.match(source,/#mail-notification-top \{ border-block-end:0 !important; \}/);
+ assert.match(source,/\.moz-text-plain, \.moz-text-plain pre, \.moz-text-flowed \{ font:14px\/1\.5 Arial,sans-serif !important; \}/);
+ assert.doesNotMatch(source,/#mail-notification-top \{[^}]*display:none/);
 });

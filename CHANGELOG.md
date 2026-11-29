@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Stabilize conversation opening by reserving body space, revealing messages after styling and sizing, and preserving reading position during metadata changes.
+- Load the selected or first unread message first, deferring other expanded bodies until they approach the viewport.
+- Yield background label counts, draft metadata, previews and conversation lookups while opening messages, with shorter processing chunks.
+- Keep one small, fully loaded conversation warm for up to eight seconds for faster reopening; evict it on mailbox changes, navigation or memory pressure, and release zoom references weakly.
+- Share Inbox row discovery, update conversation counts only on affected rows, and retain unchanged count and draft badges.
+- Render eligible plain-text and HTML messages without individual browser contexts. Rebuild sanitized HTML in isolated message roots with bounded formatting rules; retain native viewers for unsupported content, images, attachments and encrypted or signed messages.
+- Place deduplicated To/Cc/Bcc summaries beneath senders with expandable details; show sender addresses inline and message actions at the top right.
+- Show envelope domains, declared DKIM signing domains and header-reported TLS using Thunderbird’s header-only stream, separately from verified authentication status.
+- Preserve HTML text selection and banner borders, make visible URLs and email addresses clickable, and provide conservative quoted-history folding.
+- Use consistent proportional reading fonts for plain-text messages, preserve authored HTML fonts, and remove the redundant native header divider.
+
 ## 0.34.0
 
 - Publish the conversation-opening, Inbox performance and Thunderbird 161 layout improvements as the 0.34 minor release. Runtime changes match 0.33.2.

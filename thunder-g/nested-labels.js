@@ -92,7 +92,10 @@ async function countUnreadLabelConversations(folders, keys, pause, isCurrent, ca
     return id;
   }
   cache?.useKeys(keys);
-  let visited=0;
+  let visited=0,sliceStart=Date.now();
+  const needsYield=()=>++visited%50===0 || Date.now()-sliceStart>=4;
+  async function checkpoint(){await pause();sliceStart=Date.now();return isCurrent();}
+  if(!await checkpoint())return null;
   const seen=new Set();
   for(const folder of folders){
     try {
@@ -104,10 +107,7 @@ async function countUnreadLabelConversations(folders, keys, pause, isCurrent, ca
       if(!facts){
         const stamp=cache?cache.stampOf(folder):null,next={tagged:[],unread:[]};
         for(const header of folder.messages){
-          if(++visited%250===0){
-            await pause();
-            if(!isCurrent())return null;
-          }
+          if(needsYield() && !await checkpoint())return null;
           const keywords=(header.getStringProperty('keywords') || '').split(/\s+/);
           if(header.label)keywords.push('$label'+header.label);
           const labels=keywords.filter(key=>keys.has(key));
@@ -121,14 +121,22 @@ async function countUnreadLabelConversations(folders, keys, pause, isCurrent, ca
         // A folder that changed while it was being read is counted, not cached.
         if(cache && stamp!==null && cache.stampOf(folder)===stamp)cache.set(folder,stamp,facts);
       }
-      for(const {ids,labels} of facts.tagged)tagged.push({id:join(ids),labels});
-      for(const ids of facts.unread)unreadIds.push(join(ids));
+      for(const {ids,labels} of facts.tagged){
+        if(needsYield() && !await checkpoint())return null;
+        tagged.push({id:join(ids),labels});
+      }
+      for(const ids of facts.unread){
+        if(needsYield() && !await checkpoint())return null;
+        unreadIds.push(join(ids));
+      }
     }catch(_){/* Some folders have no available local summary. */}
   }
   cache?.retain(seen);
-  const unreadRoots=new Set(unreadIds.map(root));
+  const unreadRoots=new Set();
+  for(const id of unreadIds){if(needsYield() && !await checkpoint())return null;unreadRoots.add(root(id));}
   const conversations=new Map();
   for(const {id,labels} of tagged){
+    if(needsYield() && !await checkpoint())return null;
     if(!unreadRoots.has(root(id)))continue;
     for(const key of labels){
       if(!conversations.has(key))conversations.set(key,new Set());
@@ -165,7 +173,7 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       const isCurrent=()=>!closed && revision===countRevision;
       try {
         const result=await countUnreadLabelConversations(mailServices.accounts.allFolders,
-          new Set(saved.keys()),()=>new Promise(resolve=>win.setTimeout(resolve,0)),isCurrent,countCache);
+          new Set(saved.keys()),()=>typeof yieldMessageMetadata==='function'?yieldMessageMetadata(win,isCurrent):new Promise(resolve=>win.setTimeout(resolve,0)),isCurrent,countCache);
         if(result && isCurrent()){counts=result;showCounts();applyVisibility();}
       }catch(_){/* Account setup can briefly make folder summaries unavailable. */}
     },200);

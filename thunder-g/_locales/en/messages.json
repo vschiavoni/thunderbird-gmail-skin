@@ -2284,5 +2284,73 @@
   "me_b1c1d87": {
     "message": "me",
     "description": "Your own name in a conversation participant list, as Gmail shows it"
+  },
+  "compact_header_0": {
+    "message": "To $1",
+    "description": "To $1"
+  },
+  "compact_header_1": {
+    "message": "undisclosed recipients",
+    "description": "undisclosed recipients"
+  },
+  "compact_header_2": {
+    "message": "Show message details",
+    "description": "Show message details"
+  },
+  "compact_header_3": {
+    "message": "From",
+    "description": "From"
+  },
+  "compact_header_4": {
+    "message": "To",
+    "description": "To"
+  },
+  "compact_header_5": {
+    "message": "Cc",
+    "description": "Cc"
+  },
+  "compact_header_6": {
+    "message": "Bcc",
+    "description": "Bcc"
+  },
+  "compact_header_7": {
+    "message": "Reply-To",
+    "description": "Reply-To"
+  },
+  "compact_header_9": {
+    "message": "Authentication",
+    "description": "Authentication"
+  },
+  "compact_header_10": {
+    "message": "Message actions",
+    "description": "Message actions"
+  },
+  "compact_header_11": {
+    "message": "Star message",
+    "description": "Star message"
+  },
+  "compact_header_12": {
+    "message": "Unstar message",
+    "description": "Unstar message"
+  },
+  "compact_header_13": {
+    "message": "More actions",
+    "description": "More actions"
+  },
+  "mailed_by": {
+    "message": "Mailed-by",
+    "description": "Mailed-by"
+  },
+  "signed_by_header": {
+    "message": "Signed-by (header)",
+    "description": "Signed-by (header)"
+  },
+  "security": {
+    "message": "Security",
+    "description": "Security"
+  },
+  "tls_reported_in_delivery_headers": {
+    "message": "TLS reported in delivery headers",
+    "description": "TLS reported in delivery headers"
   }
 }
