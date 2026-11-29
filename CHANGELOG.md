@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.35.0
+
 - Stabilize conversation opening by reserving body space, revealing messages after styling and sizing, and preserving reading position during metadata changes.
 - Load the selected or first unread message first, deferring other expanded bodies until they approach the viewport.
 - Yield background label counts, draft metadata, previews and conversation lookups while opening messages, with shorter processing chunks.
