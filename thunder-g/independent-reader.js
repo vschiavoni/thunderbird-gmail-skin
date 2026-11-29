@@ -9,8 +9,67 @@ function independentAddressList(value,parser){
   try{return Array.from(parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value))).map(item=>({name:item.name || item.email || '',email:item.email || ''}));}
   catch(_){return [{name:String(value),email:''}];}
 }
+function independentUniqueAddresses(value,parser){
+  const seen=new Set();
+  return independentAddressList(value,parser).filter(item=>{
+    const key=(item.email || item.name).trim().toLowerCase();
+    if(!key || seen.has(key))return false;seen.add(key);return true;
+  });
+}
 function independentRecipientSummary(value,parser){
-  return independentAddressList(value,parser).map(item=>item.name || item.email).join(', ');
+  return independentUniqueAddresses(value,parser).map(item=>item.name || item.email).join(', ');
+}
+
+// Small, weakly held summaries only; never retain complete MIME trees or bodies.
+const independentEnvelopeDetails=new WeakMap();
+function independentEnvelopeSummary(headers={}){
+  const values=key=>{const value=headers[key];return (Array.isArray(value)?value:[value]).filter(Boolean).map(value=>String(value).slice(0,16384));};
+  const domain=value=>value?.match(/@([a-z0-9.-]+\.[a-z]{2,})/i)?.[1]?.toLowerCase() || '';
+  const signed=[...new Set(values('dkim-signature').map(value=>value.match(/(?:^|;)\s*d=([a-z0-9.-]+)/i)?.[1]?.toLowerCase()).filter(Boolean))].join(', ');
+  return {mailedBy:domain(values('return-path')[0]),signedBy:signed,
+    tls:values('received').some(value=>/\b(?:ESMTPS|TLS(?:v?1[._][0-3])?)\b/i.test(value))};
+}
+const independentEnvelopeRequests=new WeakMap();
+function independentRawEnvelope(raw){
+  const headers={};let name='';
+  // Retain only the envelope fields, never body content or unrelated headers.
+  for(const line of raw.split(/\r?\n/)){
+    if(!line)break;
+    if(/^[ \t]/.test(line)){if(name)headers[name][headers[name].length-1]+=' '+line.trim();continue;}
+    const match=line.match(/^([^:]+):\s*(.*)$/);name='';
+    if(!match)continue;
+    const key=match[1].toLowerCase();
+    if(!['return-path','dkim-signature','received'].includes(key))continue;
+    name=key;(headers[name] ||= []).push(match[2]);
+  }
+  return independentEnvelopeSummary(headers);
+}
+function loadIndependentEnvelope(header){
+  const cached=independentEnvelopeDetails.get(header);
+  if(cached?.rawComplete)return Promise.resolve(cached);
+  if(independentEnvelopeRequests.has(header))return independentEnvelopeRequests.get(header);
+  // The MIME body converter can omit transport headers. Read the envelope
+  // directly using Thunderbird's header-only service when details are opened.
+  const pending=new Promise(resolve=>{let raw='',finished=false;
+    const finish=result=>{if(finished)return;finished=true;raw='';if(result)independentEnvelopeDetails.set(header,{...result,rawComplete:true});resolve(result || cached || null);};
+    try{
+      const uri=header.folder?header.folder.getUriForMsg(header):header.getStringProperty('dummyMsgUrl');
+      const service=MailServices.messageServiceFromURI(uri);
+      const listener={QueryInterface:ChromeUtils.generateQI(['nsIStreamListener','nsIRequestObserver']),
+        onStartRequest(){},
+        onDataAvailable(request,input,_offset,count){
+          if(finished)return;
+          if(raw.length+count>262144){request.cancel(0x80004005);finish(null);return;}
+          try{const stream=Cc['@mozilla.org/scriptableinputstream;1'].createInstance(Ci.nsIScriptableInputStream);stream.init(input);raw+=stream.read(count);}
+          catch(_){request.cancel(0x80004005);finish(null);}
+        },
+        onStopRequest(_request,status){finish(status===0?independentRawEnvelope(raw):null);}
+      };
+      service.streamHeaders(uri,listener,null,false);
+    }catch(_){finish(null);}
+  });
+  independentEnvelopeRequests.set(header,pending);
+  pending.then(()=>independentEnvelopeRequests.delete(header));return pending;
 }
 
 // Deliberately strict: a plain alternative of HTML is not a plain-text message.
@@ -35,7 +94,7 @@ function independentPlainBody(message){
 }
 // Only simple HTML enters the shared conversation document. Complex mail keeps
 // the native viewer, including all remote-image and cryptographic UI.
-function independentSimpleHtmlBody(message){
+function independentSimpleHtmlBody(message,rich=false){
   let html=null,plainCount=0,count=0,invalid=false;
   function visit(part,root=false){
     if(!part || ++count>100 || part.isEncrypted || part.isSigned){invalid=true;return;}
@@ -54,26 +113,89 @@ function independentSimpleHtmlBody(message){
   if(invalid || !html || html.length>262144 || /-----BEGIN PGP /.test(html))return null;
   // This preflight preserves native presentation of unsupported mail; it is not
   // the security boundary. Sanitization and a fresh allowlisted DOM follow.
-  if(/<\s*(?:img|picture|video|audio|source|svg|math|iframe|object|embed|script|style|link|form|input|button|textarea|select|base|font|center|marquee)\b|\b(?:style|background|src|srcset)\s*=/i.test(html))return null;
+  if(/<\s*(?:img|picture|video|audio|source|svg|math|iframe|object|embed|script|link|form|input|button|textarea|select|base|marquee)\b|\b(?:background|src|srcset)\s*=/i.test(html))return null;
+  if(!rich && /<\s*(?:style|font|center)\b|\bstyle\s*=/i.test(html))return null;
   return html;
 }
 function independentSafeHtmlLink(value){
   const url=String(value || '').trim();
   return /^(?:https?:\/\/|mailto:)/i.test(url) && !/[\x00-\x20\x7f]/.test(url)?url:null;
 }
-function independentHtmlFragment(doc,html,parser){
-  const flags=Ci.nsIParserUtils.SanitizerDropMedia | Ci.nsIParserUtils.SanitizerDropForms | Ci.nsIParserUtils.SanitizerDropNonCSSPresentation;
+// CSS is parsed by Gecko but only bounded, non-loading presentation survives.
+// No email-supplied stylesheet is ever adopted or inserted directly.
+const GM_READER_HTML_CSS_PROPERTIES=new Set(('color background-color font-family font-size font-weight font-style font-variant line-height letter-spacing word-spacing text-align text-decoration text-transform text-indent white-space word-break overflow-wrap vertical-align display width height min-width max-width min-height max-height margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left border border-top border-right border-bottom border-left border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-width border-color border-style border-collapse border-spacing border-radius list-style-type list-style-position table-layout direction').split(' '));
+function independentHtmlDeclarations(style){
+  const result=[];
+  for(let i=0;i<Math.min(style?.length || 0,100);i++){
+    const name=style.item(i).toLowerCase(),value=style.getPropertyValue(name).trim();
+    if(!GM_READER_HTML_CSS_PROPERTIES.has(name) || !value || value.length>256 || /[\\@{}<>]|url\s*\(|expression\s*\(|(?:var|attr|env|image|image-set|paint|element)\s*\(/i.test(value))continue;
+    // Disallow exotic functions and pathological layout values.
+    if([...value.matchAll(/([a-z-]+)\s*\(/gi)].some(match=>!['rgb','rgba','hsl','hsla'].includes(match[1].toLowerCase())))continue;
+    if([...value.replace(/#[\da-f]{3,8}\b/gi,'').matchAll(/-?(?:\d*\.)?\d+/g)].some(match=>Math.abs(Number(match[0]))>2000))continue;
+    result.push([name,value]);
+  }
+  return result;
+}
+function independentHtmlStylesheet(doc,source){
+  let rules=0,result='';
+  const CSSSheet=doc.defaultView.CSSStyleSheet;
+  for(const element of source.querySelectorAll('style')){
+    if(element.textContent.length>65536)throw new Error('Stylesheet exceeds shared-renderer limits');
+    const sheet=new CSSSheet();sheet.replaceSync(element.textContent);
+    function visit(list){for(const rule of list){
+      if(++rules>200)throw new Error('Too many HTML style rules');
+      if(rule.type===1){
+        let selector=rule.selectorText;
+        if(selector.length>512 || /[\\{}<>]|::|:(?!first-child\b|last-child\b|nth-child\b|root\b)/i.test(selector))throw new Error('Unsupported email selector');
+        selector=selector.replace(/(?<![\w#.-])(?:html|body)\b|:root\b/gi,'.gm-message-content');
+        const declarations=independentHtmlDeclarations(rule.style).map(([key,value])=>key+':'+value).join(';');
+        if(declarations)result+=selector+'{'+declarations+'}';
+      }else if(rule.type===4){
+        const before=result;result='';visit(rule.cssRules);const nested=result;
+        result=before+'@media '+rule.conditionText+'{'+nested+'}';
+      }else throw new Error('Unsupported email stylesheet rule');
+    }}
+    visit(sheet.cssRules);
+  }
+  return result;
+}
+function independentHtmlFragment(doc,html,parser,rich=false){
+  const flags=Ci.nsIParserUtils.SanitizerDropMedia | Ci.nsIParserUtils.SanitizerDropForms | (rich?Ci.nsIParserUtils.SanitizerAllowStyle:Ci.nsIParserUtils.SanitizerDropNonCSSPresentation);
   const source=parser.parseFragment(html,flags,false,null,doc.createElement('div'));
   const result=doc.createDocumentFragment(),allowed=new Set('div p span br hr b strong i em u s strike del small sub sup pre code blockquote ul ol li dl dt dd table caption thead tbody tfoot tr th td h1 h2 h3 h4 h5 h6 a'.split(' '));
   let count=0;
   function copy(node,parent,depth){
     if(++count>4000 || depth>40)throw new Error('HTML exceeds shared-renderer limits');
-    if(node.nodeType===3){parent.append(doc.createTextNode(node.textContent));return;}
+    if(node.nodeType===3){
+      if(parent.closest?.('a, pre, code, style')){parent.append(doc.createTextNode(node.textContent));return;}
+      let cursor=0;
+      for(const match of node.textContent.matchAll(/https?:\/\/[^\s<>"]+|[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9.-]*[A-Z0-9])?\.[A-Z]{2,}/gi)){
+        const label=match[0].replace(/[.,;!?:)\]]+$/,'');
+        parent.append(doc.createTextNode(node.textContent.slice(cursor,match.index)));
+        const link=doc.createElement('a');link.textContent=label;link.setAttribute('href',label.includes('://')?label:'mailto:'+label);link.setAttribute('rel','noreferrer noopener');parent.append(link);cursor=match.index+label.length;
+      }
+      parent.append(doc.createTextNode(node.textContent.slice(cursor)));return;
+    }
     if(node.nodeType!==1)return;
     const tag=node.localName?.toLowerCase();
-    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || !allowed.has(tag))throw new Error('Unsupported HTML element');
-    const target=doc.createElement(tag);
-    // Never adopt source nodes, IDs, classes, handlers, CSS or loading attributes.
+    if(rich && tag==='style')return;
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml' || (!allowed.has(tag) && !(rich && ['font','center'].includes(tag))))throw new Error('Unsupported HTML element');
+    const target=doc.createElement(tag==='font'?'span':tag==='center'?'div':tag);
+    if(tag==='blockquote' && node.getAttribute('type')==='cite')target.setAttribute('type','cite');
+    if(rich){
+      for(const name of ['id','class']){const value=node.getAttribute(name);if(value && value.length<=1024)target.setAttribute(name,value);}
+      for(const [name,value] of independentHtmlDeclarations(node.style))target.style.setProperty(name,value);
+      if(tag==='center')target.style.setProperty('text-align','center');
+      if(tag==='font'){const size=Number(node.getAttribute('size'));if(size>=1 && size<=7 && Number.isInteger(size))target.style.setProperty('font-size',[10,13,16,18,24,32,48][size-1]+'px');}
+      for(const [attr,property] of [['align','text-align'],['bgcolor','background-color'],['color','color'],['face','font-family'],['width','width'],['height','height']]){
+        let value=node.getAttribute(attr);if(!value)continue;
+        if(['width','height'].includes(attr) && /^\d+$/.test(value))value+='px';
+        const declaration=doc.createElement('span').style;declaration.setProperty(property,value);
+        for(const [key,safe] of independentHtmlDeclarations(declaration))if(!target.style.getPropertyValue(key))target.style.setProperty(key,safe);
+      }
+    }
+    // Never adopt source nodes, handlers or loading attributes. Rich-mode IDs
+    // and classes remain local to the closed message shadow root.
     if(tag==='a'){
       const url=independentSafeHtmlLink(node.getAttribute('href'));
       if(url){target.setAttribute('href',url);target.setAttribute('rel','noreferrer noopener');}
@@ -86,6 +208,7 @@ function independentHtmlFragment(doc,html,parser){
     }
     parent.append(target);for(const child of node.childNodes)copy(child,target,depth+1);
   }
+  if(rich){const css=doc.createElement('style');css.textContent=independentHtmlStylesheet(doc,source);result.append(css);}
   for(const child of source.childNodes)copy(child,result,0);
   return result;
 }
@@ -99,11 +222,13 @@ function loadIndependentPlainBody(header){
     return new Promise(resolve=>{
       try{MsgHdrToMimeMessage(header,null,(_header,message)=>{
         try{
+          if(!independentEnvelopeDetails.get(header)?.rawComplete)independentEnvelopeDetails.set(header,independentEnvelopeSummary(message?.headers));
           const plain=independentPlainBody(message);
           if(plain!==null){resolve(plain);return;}
           const allowHtml=Services.prefs.getBoolPref('extensions.thunder-g.experimentalSimpleHtml',true) && !(Services.prefs.getIntPref?.('mailnews.display.html_as',0) || 0);
-          const html=allowHtml?independentSimpleHtmlBody(message):null;
-          resolve(html===null?null:{kind:'html',body:html});
+          const rich=Services.prefs.getBoolPref('extensions.thunder-g.experimentalRichHtml',true);
+          const html=allowHtml?independentSimpleHtmlBody(message,rich):null;
+          resolve(html===null?null:{kind:'html',body:html,rich});
         }catch(_){resolve(null);}
       },false,{saneBodySize:false,examineEncryptedParts:false});}catch(_){resolve(null);}
     });
@@ -565,7 +690,9 @@ function installIndependentReader(win) {
     .card-header { position:relative; display:flex; align-items:flex-start; gap:16px; min-block-size:40px; }
     article:not([data-expanded]) :is(.address,.recipient-details,.message-header-actions) { display:none; }
     article[data-expanded] .card-header { min-block-size:3em; margin-block-end:6px; }
-    article[data-expanded] .sender > .address { display:none; }
+    article[data-expanded] .sender > .address { display:block; grid-column:2; grid-row:1; align-self:center; margin-inline-start:.4em; }
+    article[data-expanded] .sender { grid-template-columns:minmax(0,auto) minmax(0,1fr); }
+    article[data-expanded] .sender > .tags { grid-column:1 / -1; grid-row:3; }
     article[data-expanded] .toggle { align-items:flex-start; }
     .recipient-details { position:absolute; inset-inline-start:var(--message-inset); inset-block-start:1.65em;
       max-inline-size:calc(55% - var(--message-inset)); font-size:.85em; color:var(--layout-color-1,#5f6368); z-index:5; }
@@ -592,8 +719,8 @@ function installIndependentReader(win) {
     .message-header-reply > span { mask:var(--gm-default-reply-icon) center/contain no-repeat; }
     .message-header-star > span { mask:var(--gm-header-star) center/contain no-repeat; }
     .message-header-star[aria-pressed="true"] { color:#e8a317; }
-    .direct-html-body { padding:8px; overflow-wrap:anywhere; min-inline-size:0; }
-    .direct-plain-body { margin:0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-family:monospace; user-select:text; }
+    .direct-html-body { font:14px/1.5 Arial,sans-serif; padding:8px; overflow-wrap:anywhere; min-inline-size:0; user-select:text; cursor:text; }
+    .direct-plain-body { margin:0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.5 Arial,sans-serif; user-select:text; }
     .message-header-more { font-size:24px; line-height:1; }
     .gm-permanent-sent-card .gm-pending-recipients { display:none; }
 
@@ -1135,21 +1262,24 @@ function installIndependentReader(win) {
     function headerField(key,fallback=''){return browser?.contentWindow?.currentHeaderData?.[key]?.headerValue || fallback || '';}
     function renderRecipientDetails(){
       const to=headerField('to',header.mime2DecodedRecipients || header.recipients),cc=headerField('cc',header.ccList),bcc=headerField('bcc',header.bccList);
-      const recipients=independentRecipientSummary(to || cc || bcc,MailServices.headerParser);
+      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser);
       recipientLabel.textContent=gmText('To $1',recipients || gmText('undisclosed recipients'));
       if(!recipientDetails.open)return;
       recipientPopup.replaceChildren();
-      const addresses=value=>independentAddressList(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');
+      const addresses=value=>independentUniqueAddresses(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');
       for(const [label,value] of [['From',addresses(headerField('from',header.mime2DecodedAuthor || header.author))],
         ['To',addresses(to)],['Cc',addresses(cc)],['Bcc',addresses(bcc)],['Reply-To',addresses(headerField('reply-to',header.replyTo))],
         ['Date',date.toLocaleString(gmLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})],
-        ['Subject',headerField('subject',header.mime2DecodedSubject || header.subject)],['Authentication',dkim.title || dkim.textContent]]){
+        ['Subject',headerField('subject',header.mime2DecodedSubject || header.subject)],
+        ['Mailed-by',independentEnvelopeDetails.get(header)?.mailedBy],
+        ['Signed-by (header)',independentEnvelopeDetails.get(header)?.signedBy],
+        ['Security',independentEnvelopeDetails.get(header)?.tls?gmText('TLS reported in delivery headers'):''],['Authentication',dkim.title || dkim.textContent]]){
         if(!value)continue;recipientPopup.append(text('dt','',gmText(label)+':'),text('dd','',value));
       }
     }
     recipientDetails.addEventListener('toggle',()=>{
       recipientSummary.setAttribute('aria-expanded',String(recipientDetails.open));
-      if(recipientDetails.open){if(activeHeaderDetails && activeHeaderDetails!==recipientDetails)activeHeaderDetails.open=false;activeHeaderDetails=recipientDetails;renderRecipientDetails();}
+      if(recipientDetails.open){if(activeHeaderDetails && activeHeaderDetails!==recipientDetails)activeHeaderDetails.open=false;activeHeaderDetails=recipientDetails;renderRecipientDetails();loadIndependentEnvelope(header).then(()=>{if(isCurrent() && recipientDetails.open)renderRecipientDetails();});}
       else if(activeHeaderDetails===recipientDetails)activeHeaderDetails=null;
     });
     recipientSummary.addEventListener('click',event=>event.stopPropagation());
@@ -1291,12 +1421,22 @@ function installIndependentReader(win) {
       if(value?.kind==='html'){
         // Native sanitization first; only rebuilt semantic HTML reaches this shadow.
         let fragment;
-        try{fragment=independentHtmlFragment(doc,value.body,Cc['@mozilla.org/parserutils;1'].getService(Ci.nsIParserUtils));}
+        try{fragment=independentHtmlFragment(doc,value.body,Cc['@mozilla.org/parserutils;1'].getService(Ci.nsIParserUtils),value.rich);}
         catch(_){expandCard(finishBodyLoad,true);return;}
         directBody=text('div','direct-html-body','');
-        const shadow=directBody.attachShadow({mode:'closed'}),content=text('div','','');content.append(fragment);
-        const css=text('style','',':host{display:block;font:inherit;color:inherit} div{font:inherit} a{color:light-dark(#1a73e8,#8ab4f8);text-decoration:underline} pre{white-space:pre-wrap;overflow-wrap:anywhere} table{border-collapse:collapse;max-width:100%} td,th{padding:.2em .4em} blockquote{margin-inline:.8em;border-inline-start:2px solid #bdc1c6;padding-inline-start:.8em}');
+        const shadow=directBody.attachShadow({mode:'closed'}),content=text('div','gm-message-content','');content.append(fragment);
+        const css=text('style','',':host{display:block;font:inherit;color:inherit;contain:layout paint;isolation:isolate;user-select:text} .gm-message-content,.gm-message-content *{user-select:text!important} .gm-message-content{max-width:100%!important;overflow-wrap:anywhere} a{color:light-dark(#1a73e8,#8ab4f8);text-decoration:underline} pre{white-space:pre-wrap;overflow-wrap:anywhere} table{border-collapse:collapse;max-width:100%} td,th{padding:0} blockquote{margin:0 0 0 2.5em;border:0;padding:0} [data-gm-quote-hidden]{display:none!important}');
         shadow.append(css,content);
+        const quotes=content.querySelectorAll?.('blockquote[type="cite"], .gmail_quote') || [];
+        if(quotes.length){
+          // Use the same conservative top-posted-history test as native viewers.
+          const foldable=foldableQuotedHistory({body:content,createTreeWalker:(...args)=>doc.createTreeWalker(...args)},quotes);
+          let folded=foldable;
+          const renderQuotes=()=>{for(const quote of quotes){if(folded)quote.setAttribute('data-gm-quote-hidden','');else quote.removeAttribute('data-gm-quote-hidden');}
+            quoteButton.setAttribute('aria-expanded',String(!folded));gmBindAttribute(quoteButton,'aria-label',()=>folded?gmText('Show quoted text'):gmText('Hide quoted text'));};
+          quoteButton.hidden=false;renderQuotes();toggleQuotes=()=>{preserveVisibleMessage(()=>{folded=!folded;renderQuotes();});};
+        }
+
         content.addEventListener('click',event=>{
           const link=event.target.closest?.('a');if(!link)return;event.preventDefault();event.stopPropagation();
           const url=independentSafeHtmlLink(link.getAttribute('href'));
@@ -1321,7 +1461,7 @@ function installIndependentReader(win) {
       const descriptor={contentDocument:{getElementById:()=>null},contentWindow:{ClearPendingReadTimer:clearPlainRead,
         commandController:{isCommandEnabled:()=>true,doCommand:command=>upgradePlain(()=>runCommand(command,header))}}};
       frames.set(independentMessageKey(header),descriptor);ready=true;
-      body.replaceChildren(directBody);body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
+      body.replaceChildren(directBody,quoteButton);body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
       for(const button of [headerStar,headerReply,headerMore])button.disabled=false;
       renderRecipientDetails();updateActions();revealSavedBody();finishBodyLoad?.();finishBodyLoad=null;
       armPlainRead();
@@ -1428,6 +1568,8 @@ function installIndependentReader(win) {
         const frameStyle=browser.contentDocument.createElement('style');
         frameStyle.textContent=`
           #attachmentView, #attachment-splitter { display:none !important; }
+          /* Retain real notices, but remove the native envelope separator. */
+          #mail-notification-top { border-block-end:0 !important; }
           #messageHeader { display:flex !important; flex-wrap:wrap; align-items:center;
             border:0; background:transparent; padding:0; gap:0 8px; }
           #headerSenderToolbarContainer { order:2; flex:0 0 auto; margin-inline-start:auto; }
@@ -1516,6 +1658,11 @@ function installIndependentReader(win) {
         const unlockViewport=content ? lockIndependentViewport(content) : () => {};
         scrollCleanup=()=>{envelopeScroll();bodyScroll();unlockViewport();};
         if(content) {
+          // Only native-generated plain-text wrappers use our reading default;
+          // authored HTML fonts, code blocks and security notices stay intact.
+          const plainTypography=content.createElement('style');
+          plainTypography.textContent='.moz-text-plain, .moz-text-plain pre, .moz-text-flowed { font:14px/1.5 Arial,sans-serif !important; }';
+          content.documentElement.append(plainTypography);
           messageDocs.set(content,header);
           const activate=()=>activateMessage(header);
           content.addEventListener('pointerdown',activate,true);content.addEventListener('focusin',activate,true);

@@ -2,21 +2,16 @@
 
 ## Unreleased
 
-- Experiment: display bounded simple HTML with native sanitization and freshly rebuilt, isolated semantic elements; keep complex HTML, images, CSS, attachments, and cryptographic content in native viewers.
-
-- Experiment: render small, locally available plain-text-only messages without a browser context; retain native viewing for HTML, encrypted/signed content, flowed text, attachments, and native-only actions.
-
-- Place recipients beneath conversation senders with an expandable message-details panel, and move message actions into each card’s top-right header.
-
-- Experiment: share asynchronous Inbox row discovery, update conversation-count results only on their affected rows, and retain unchanged count and draft badges.
-
-- Experiment: release zoom viewer references weakly and retain one small, fully loaded read conversation for up to eight seconds when returning to the list, with eviction on mailbox changes, navigation and memory pressure.
-
-- Experiment: yield background label counts, draft metadata, previews and conversation lookups while the reading target opens; split label-count scans and cached joins into shorter batches.
-
-- Experiment: load the selected or first unread message before other expanded replies, and defer other bodies until near the viewport.
-
-- Experiment: reserve message-body space and reveal the native viewer after styling and sizing, while preserving reading position during metadata updates.
+- Stabilize conversation opening by reserving body space, revealing messages after styling and sizing, and preserving reading position during metadata changes.
+- Load the selected or first unread message first, deferring other expanded bodies until they approach the viewport.
+- Yield background label counts, draft metadata, previews and conversation lookups while opening messages, with shorter processing chunks.
+- Keep one small, fully loaded conversation warm for up to eight seconds for faster reopening; evict it on mailbox changes, navigation or memory pressure, and release zoom references weakly.
+- Share Inbox row discovery, update conversation counts only on affected rows, and retain unchanged count and draft badges.
+- Render eligible plain-text and HTML messages without individual browser contexts. Rebuild sanitized HTML in isolated message roots with bounded formatting rules; retain native viewers for unsupported content, images, attachments and encrypted or signed messages.
+- Place deduplicated To/Cc/Bcc summaries beneath senders with expandable details; show sender addresses inline and message actions at the top right.
+- Show envelope domains, declared DKIM signing domains and header-reported TLS using Thunderbird’s header-only stream, separately from verified authentication status.
+- Preserve HTML text selection and banner borders, make visible URLs and email addresses clickable, and provide conservative quoted-history folding.
+- Use consistent proportional reading fonts for plain-text messages, preserve authored HTML fonts, and remove the redundant native header divider.
 
 ## 0.34.0
 

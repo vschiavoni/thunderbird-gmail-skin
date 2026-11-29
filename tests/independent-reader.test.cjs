@@ -1485,3 +1485,119 @@ test('HTML display preferences retain the native viewer even for simple markup',
  const f=directPlainFixture();f.scope.Services.prefs.getBoolPref=()=>true;f.scope.Services.prefs.getIntPref=key=>key==='mailnews.display.html_as'?1:0;
  await f.reader.open(f.anchor);f.deliver(htmlMime('<p>Hi</p>'));await Promise.resolve();assert.equal(f.browsers.length,1);f.reader.close();
 });
+function cssDeclarations(values){const entries=Object.entries(values);return {length:entries.length,item:i=>entries[i][0],getPropertyValue:key=>values[key] || ''}}
+test('rich HTML admits style blocks but keeps media, active content and encrypted MIME native',()=>{
+ const scope=context();const html='<style>.note{color:red}</style><p class="note" style="font-weight:bold">Hi</p>';
+ assert.equal(scope.independentSimpleHtmlBody(htmlMime(html)),null);assert.equal(scope.independentSimpleHtmlBody(htmlMime(html),true),html);
+ for(const text of ['<img src="https://example.org/pixel">','<div background="https://example.org/pixel">Hi</div>','<script>alert(1)</script>','<iframe></iframe>'])assert.equal(scope.independentSimpleHtmlBody(htmlMime(text),true),null);
+});
+test('email CSS only retains bounded, non-loading presentation declarations',()=>{
+ const scope=context();const kept=scope.independentHtmlDeclarations(cssDeclarations({color:'#123456','font-size':'16px','background-color':'rgb(10, 20, 30)',position:'fixed','z-index':'99',background:'url(https://example.org/pixel)','font-family':'var(--secret)',width:'999999px',height:'calc(100vh + 1px)',padding:'2px','text-align':'center'}));
+ assert.deepEqual(Array.from(kept,entry=>Array.from(entry)),[['color','#123456'],['font-size','16px'],['background-color','rgb(10, 20, 30)'],['padding','2px'],['text-align','center']]);
+ for(const value of ['u\\72l(https://example.org)','image-set("https://example.org")','attr(data-value)','expression(alert(1))'])assert.equal(scope.independentHtmlDeclarations(cssDeclarations({color:value})).length,0);
+});
+test('stylesheet rules are rebuilt and cannot target the shadow host or import resources',()=>{
+ const scope=context();let rules=[{type:1,selectorText:'body, .note',style:cssDeclarations({color:'red',position:'fixed'})},{type:4,conditionText:'screen and (max-width: 600px)',cssRules:[{type:1,selectorText:'td',style:cssDeclarations({padding:'4px'})}]}];
+ const doc={defaultView:{CSSStyleSheet:class{replaceSync(){}get cssRules(){return rules}}}},source={querySelectorAll:()=>[{textContent:'.note{color:red}'}]};
+ const result=scope.independentHtmlStylesheet(doc,source);assert.equal(result,'.gm-message-content, .note{color:red}@media screen and (max-width: 600px){td{padding:4px}}');
+ for(const selector of [':host',':host-context(body)',':not(:host)', '::slotted(*)', ':has(*)']){rules=[{type:1,selectorText:selector,style:cssDeclarations({color:'red'})}];assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Unsupported/);}
+ rules=[{type:3,href:'https://example.org/import.css'}];assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Unsupported/);
+ rules=Array.from({length:201},()=>({type:1,selectorText:'p',style:cssDeclarations({color:'red'})}));assert.throws(()=>scope.independentHtmlStylesheet(doc,source),/Too many/);
+});
+test('rich HTML rebuild copies filtered inline formatting and keeps classes local',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={SanitizerDropMedia:32,SanitizerDropForms:16,SanitizerAllowStyle:2};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');f.doc.defaultView={};
+ const source=inertHtmlNode('p',{class:'note',id:'message-note',onclick:'attack()'},[htmlText('Hello')]);source.style=cssDeclarations({color:'red',position:'fixed'});
+ const parser={parseFragment:(_html,flags)=>{assert.equal(flags,50);return {querySelectorAll:()=>[],childNodes:[source]}}};
+ const fragment=f.scope.independentHtmlFragment(f.doc,'<p>Hello</p>',parser,true),p=fragment.children[1];assert.equal(p.getAttribute('class'),'note');assert.equal(p.getAttribute('id'),'message-note');assert.equal(p.getAttribute('onclick'),undefined);assert.equal(p.style.getPropertyValue('color'),'red');assert.equal(p.style.getPropertyValue('position'),'');f.reader.close();
+});
+
+test('direct HTML explicitly enables selection across the host and nested message shadow',()=>{
+ assert.match(source,/\.direct-html-body \{[^}]*user-select:text/);
+ assert.match(source,/:host\{[^}]*user-select:text/);
+ assert.match(source,/\.gm-message-content,\.gm-message-content \*\{user-select:text!important\}/);
+});
+
+test('HTML reference formatting retains CSSOM border longhands used by external-mail banners',()=>{
+ const scope=context();const values={'border-left-width':'5px','border-left-style':'solid','border-left-color':'darkred','padding-top':'4px','padding-right':'1px','padding-bottom':'4px','padding-left':'10px','background-color':'#fdf2f4'};
+ assert.deepEqual(Array.from(scope.independentHtmlDeclarations(cssDeclarations(values)),entry=>Array.from(entry)),Object.entries(values));
+});
+test('HTML rebuild linkifies visible URLs and email addresses without swallowing punctuation',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ const parser={parseFragment:()=>({childNodes:[inertHtmlNode('p',{},[htmlText('Homepage: https://example.org/site, contact person@example.org.')])]})};
+ const p=f.scope.independentHtmlFragment(f.doc,'reference',parser).children[0];const links=p.children.filter(node=>node.tag==='a');
+ assert.deepEqual(links.map(node=>[node.textContent,node.getAttribute('href')]),[['https://example.org/site','https://example.org/site'],['person@example.org','mailto:person@example.org']]);
+ assert.equal(p.children.at(-1).textContent,'.');f.reader.close();
+});
+test('HTML citation markers survive rebuilding for conservative history folding',()=>{
+ const f=readerFixture();f.scope.Ci.nsIParserUtils={};f.doc.createDocumentFragment=()=>f.doc.createElement('fragment');
+ const parser={parseFragment:()=>({childNodes:[inertHtmlNode('blockquote',{type:'cite'},[htmlText('Old reply')])]})};
+ assert.equal(f.scope.independentHtmlFragment(f.doc,'reference',parser).children[0].getAttribute('type'),'cite');f.reader.close();
+});
+test('recipient summaries include carbon-copy recipients alongside the primary recipient',async()=>{
+ const f=readerFixture();f.anchor.mime2DecodedRecipients='primary@example.org';f.anchor.ccList='copy@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=value=>value.split(',').map(value=>({name:value.trim(),email:value.trim()}));
+ await f.reader.open(f.anchor);const details=f.cards.children[0].children[0].children[2];
+ assert.match(details.children[0].children[0].textContent,/primary@example.org, copy@example.org/);f.reader.close();
+});
+test('conversation timestamp preserves the exported sent time rather than rounding to delivery',()=>{
+ const scope=context();const sent=new Date('2025-11-07T20:18:42Z');
+ assert.match(scope.conversationDateText(sent,'en-GB'),/18/);
+ assert.equal(sent.toISOString(),'2025-11-07T20:18:42.000Z');
+});
+
+test('recipient deduplication is case-insensitive and preserves one sender copy and all other recipients',()=>{
+ const scope=context();const parser={parseDecodedHeader:()=>[{name:'Sender',email:'me@example.org'},{name:'Me again',email:'ME@example.org'},{name:'Other',email:'other@example.org'}]};
+ const result=scope.independentUniqueAddresses('original To',parser);
+ assert.deepEqual(Array.from(result,item=>item.email),['me@example.org','other@example.org']);
+ assert.equal(scope.independentRecipientSummary('original To',parser),'Sender, Other');
+});
+test('envelope details distinguish declared signing domains and TLS header evidence without authentication claims',()=>{
+ const scope=context();const result=scope.independentEnvelopeSummary({'return-path':['<prvs=123=me@example.org>'],'dkim-signature':['v=1; d=signer.example.org; s=selector','v=1; d=signer.example.org; s=other'],'received':['from relay by receiver with ESMTPS (version=TLS1_2)']});
+ assert.equal(result.mailedBy,'example.org');assert.equal(result.signedBy,'signer.example.org');assert.equal(result.tls,true);
+ assert.equal('verified' in result,false);
+ assert.equal(scope.independentEnvelopeSummary({'received':['from relay with ESMTP'],'dkim-signature':['v=1; d=none']}).tls,false);
+ assert.equal(scope.independentEnvelopeSummary().mailedBy,'');
+});
+test('details popup deduplicates actual address rows and renders envelope summaries as text',async()=>{
+ const f=directPlainFixture();f.anchor.mime2DecodedRecipients='me@example.org, ME@example.org, other@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=value=>value.split(',').map(email=>({name:email.trim(),email:email.trim()}));
+ await f.reader.open(f.anchor);f.deliver({contentType:'message/rfc822',headers:{'return-path':['<me@example.org>'],'dkim-signature':['v=1; d=signer.example.org; s=test'],'received':['from relay with ESMTPS']},parts:[{contentType:'text/plain',body:'Hello'}]});await Promise.resolve();
+ const details=f.cards.children[0].children[0].children[2];details.open=true;details.emit('toggle');
+ const text=details.children[1].children.map(node=>node.textContent);
+ assert.ok(text.includes('me@example.org,\nother@example.org'));assert.ok(text.includes('example.org'));assert.ok(text.includes('signer.example.org'));assert.ok(text.includes('TLS reported in delivery headers'));
+ f.reader.close();
+});
+
+test('raw envelope parser unfolds signing headers, retains repeated delivery fields and ignores the body',()=>{
+ const scope=context();const result=scope.independentRawEnvelope('Return-Path: <sender@example.org>\r\nDKIM-Signature: v=1;\r\n\td=signer.example.org; s=test\r\nReceived: from first with ESMTP\r\nReceived: from second\r\n with ESMTPS (version=TLS1_2)\r\n\r\nReturn-Path: <fake@body.example>');
+ assert.equal(result.mailedBy,'example.org');assert.equal(result.signedBy,'signer.example.org');assert.equal(result.tls,true);
+});
+test('details use the header-only stream, coalesce requests and cache completed envelope data',async()=>{
+ const scope=context();let listener,calls=0;
+ scope.ChromeUtils={generateQI:()=>()=>{}};scope.MailServices={};
+ scope.MailServices.messageServiceFromURI=()=>({streamHeaders(uri,value,_url,localOnly){calls++;assert.equal(uri,'mailbox://inbox/1');assert.equal(localOnly,false);listener=value;}});
+ scope.Cc={'@mozilla.org/scriptableinputstream;1':{createInstance:()=>({init(input){this.input=input},read(){return this.input}})}};scope.Ci={nsIScriptableInputStream:{}};
+ const header={folder:{getUriForMsg:()=> 'mailbox://inbox/1'}};
+ const first=scope.loadIndependentEnvelope(header),second=scope.loadIndependentEnvelope(header);assert.equal(first,second);assert.equal(calls,1);
+ const raw='Return-Path: <sender@example.org>\r\nDKIM-Signature: v=1; d=signer.example.org; s=test\r\nReceived: with ESMTPS\r\n\r\n';
+ listener.onDataAvailable({},raw,0,raw.length);listener.onStopRequest({},0);
+ const value=await first;assert.equal(value.mailedBy,'example.org');assert.equal(value.signedBy,'signer.example.org');assert.equal(value.tls,true);
+ await scope.loadIndependentEnvelope(header);assert.equal(calls,1);
+});
+test('failed and oversized header streams are recoverable and do not become successful cache entries',async()=>{
+ const scope=context();let listener,calls=0,canceled=false;
+ scope.ChromeUtils={generateQI:()=>()=>{}};scope.MailServices={};
+ scope.MailServices.messageServiceFromURI=()=>({streamHeaders(_uri,value){calls++;listener=value;}});
+ const header={folder:{getUriForMsg:()=> 'mailbox://inbox/1'}};
+ const pending=scope.loadIndependentEnvelope(header);listener.onDataAvailable({cancel(){canceled=true}},null,0,262145);
+ assert.equal(await pending,null);assert.equal(canceled,true);
+ const retry=scope.loadIndependentEnvelope(header);assert.equal(calls,2);listener.onStopRequest({},1);assert.equal(await retry,null);
+});
+
+
+test('conversation typography uses proportional plain text and removes only notification chrome borders',()=>{
+ assert.match(source,/\.direct-plain-body \{[^}]*font:14px\/1\.5 Arial,sans-serif/);
+ assert.match(source,/#mail-notification-top \{ border-block-end:0 !important; \}/);
+ assert.match(source,/\.moz-text-plain, \.moz-text-plain pre, \.moz-text-flowed \{ font:14px\/1\.5 Arial,sans-serif !important; \}/);
+ assert.doesNotMatch(source,/#mail-notification-top \{[^}]*display:none/);
+});

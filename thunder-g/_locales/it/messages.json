@@ -2336,5 +2336,21 @@
   "compact_header_13": {
     "message": "Altre azioni",
     "description": "More actions"
+  },
+  "mailed_by": {
+    "message": "Inviato da",
+    "description": "Mailed-by"
+  },
+  "signed_by_header": {
+    "message": "Firmato da (intestazione)",
+    "description": "Signed-by (header)"
+  },
+  "security": {
+    "message": "Sicurezza",
+    "description": "Security"
+  },
+  "tls_reported_in_delivery_headers": {
+    "message": "TLS indicato nelle intestazioni di consegna",
+    "description": "TLS reported in delivery headers"
   }
 }
