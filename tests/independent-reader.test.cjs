@@ -40,6 +40,8 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
       insertBefore(item,before){item.parentNode=this;this.children.splice(this.children.indexOf(before),0,item)},
       replaceChildren(...items){this.children=[];this.append(...items)},remove(){this.removed=true;if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(item=>item!==this)},
       setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key),removeAttribute:key=>attrs.delete(key),
+      contains(target){return this===target || this.children.some(child=>child.contains?.(target))},
+      focus(){this.focused=true},
       scrollIntoView(options){this.scrolled=options},
       attachShadow(){this.shadow=node('shadow');return this.shadow},
       addEventListener(name,fn){(this.events[name]??=[]).push(fn)},removeEventListener(name,fn){this.events[name]=(this.events[name] || []).filter(item=>item!==fn)},
@@ -815,7 +817,7 @@ test('pending unrelated counts survive targeted invalidation and stale results c
 test('mail notifications batch exact changed messages and folders instead of clearing every count',()=>{
   const scope=context();let listener,timer;const changed=[],sent=[];
   scope.createSentCandidateCache=()=>({invalidateFolders:folders=>sent.push(folders),close(){}});
-  scope.createConversationCountCache=()=>({invalidateMessages:headers=>changed.push(headers),invalidate(){throw Error('full invalidation')},invalidateFolder(){},close(){}});
+  scope.createConversationCountCache=()=>({invalidateMessages:headers=>{changed.push(headers);return headers;},invalidate(){throw Error('full invalidation')},invalidateFolder(){},close(){}});
   const win={document:{querySelectorAll:()=>[]},setTimeout:fn=>{timer=fn;return 1},clearTimeout(){},requestAnimationFrame:()=>1,cancelAnimationFrame(){}};
   const mail={accounts:{},mfn:{addListener:value=>listener=value,removeListener(){}}};
   const ui=scope.installConversationCounts(win,mail,{nsIMsgFolderNotificationService:{}});
@@ -986,7 +988,7 @@ test('experimental permanent card toggles the saved message inline and retains d
  const backend=f.card.children.find(node=>node.className==='body');
  open.emit('click');assert.equal(shown.length,0);assert.equal(f.snapshot.hidden,true);assert.equal(backend.style.visibility,'');assert.equal(backend.inert,false);assert.equal(open.getAttribute('aria-expanded'),'true');assert.equal(open.textContent,'Back to sent view');
  f.flush();assert.equal(f.snapshot.removed,undefined);open.emit('click');assert.equal(f.snapshot.hidden,false);assert.equal(backend.style.visibility,'hidden');assert.equal(backend.inert,true);assert.equal(open.getAttribute('aria-expanded'),'false');
- const action=f.card.children[0].children[1].children.find(node=>node.className==='gm-permanent-reply');assert.equal(action.disabled,false);f.scope.setThunderGDefaultReplyBehavior('reply-all');assert.equal(action.getAttribute('aria-label'),'Reply all');
+ const action=f.card.children[0].children[1].children.find(node=>node.className==='message-header-actions').children.find(node=>node.className==='message-header-reply');assert.equal(action.disabled,false);f.scope.setThunderGDefaultReplyBehavior('reply-all');assert.equal(action.getAttribute('aria-label'),'Reply all');
  f.scope.inlineReplyEnabled=false;action.emit('click',{preventDefault(){},stopImmediatePropagation(){}});assert.deepEqual(f.commands.at(-1),['cmd_replyall','mailbox://sent/2']);f.reader.close();assert.equal(action.events.click.length,0);
 });
 test('native viewport changes and font-size changes do not replace the permanent snapshot',async()=>{
@@ -1384,3 +1386,30 @@ test('four loaded viewers exceed the warm-cache budget and still dispose normall
  assert.equal(f.browsers.length,4);f.reader.hide(false);f.flush();[...f.timers.values()].at(-1)();
  assert.ok(f.browsers.every(browser=>browser.removed));f.reader.close();
 });
+
+test('count invalidation reports only related row anchors for a newly arrived reply',async()=>{
+ const scope=context(),a=message(1,'a'),b=message(2,'b'),reply=message(3,'reply');
+ const cache=scope.createConversationCountCache(header=>({promise:Promise.resolve({messages:[header]})}),()=>{});
+ cache.get(a);cache.get(b);await new Promise(setImmediate);
+ reply.numReferences=1;reply.getStringReference=()=>'<a>';
+ const affected=cache.invalidateMessages([reply]);assert.equal(affected.length,1);assert.equal(affected[0],a);
+ assert.equal(cache.messages(a),undefined);assert.equal(cache.messages(b)[0],b,'unrelated conversation data stays usable');cache.close();
+});
+
+ test('compact message headers disclose addresses safely and keep actions outside the folding button',async()=>{
+  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
+  await f.reader.open(f.anchor);f.loaded();
+  const card=f.cards.children[0],header=card.children[0],details=header.children[2];
+  assert.equal(details.className,'recipient-details');assert.match(details.children[0].children[0].textContent,/recipient@example.org/);
+  details.open=true;details.emit('toggle');assert.equal(details.children[0].getAttribute('aria-expanded'),'true');
+  const fields=details.children[1].children;assert.ok(fields.some(node=>node.textContent==='copy@example.org'));
+  assert.ok(fields.some(node=>/1970/.test(node.textContent)),'full year is available in details');
+  assert.notEqual(card.getAttribute('data-expanded'),undefined);
+  const actions=header.children[1].children.find(node=>node.className==='message-header-actions');
+  assert.equal(actions.children.length,3);assert.ok(actions.children.every(node=>!node.disabled));
+  const reply=actions.children[1];f.scope.inlineReplyEnabled=false;reply.emit('click',{preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(f.commands.at(-1)[1],'mailbox://inbox/1');
+  const opened=[];f.browsers[0].messageMenu.openPopupAtScreen=(...args)=>opened.push(args);
+  actions.children[2].getBoundingClientRect=()=>({left:100,bottom:60});actions.children[2].emit('click',{stopPropagation(){}});assert.deepEqual(opened,[[100,60,false]]);
+  f.reader.hide();assert.equal(details.open,false);f.reader.close();
+ });

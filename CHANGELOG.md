@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Place recipients beneath conversation senders with an expandable message-details panel, and move message actions into each card’s top-right header.
+
+- Experiment: share asynchronous Inbox row discovery, update conversation-count results only on their affected rows, and retain unchanged count and draft badges.
+
 - Experiment: release zoom viewer references weakly and retain one small, fully loaded read conversation for up to eight seconds when returning to the list, with eviction on mailbox changes, navigation and memory pressure.
 
 - Experiment: yield background label counts, draft metadata, previews and conversation lookups while the reading target opens; split label-count scans and cached joins into shorter batches.
