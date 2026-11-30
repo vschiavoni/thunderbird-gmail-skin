@@ -1601,3 +1601,19 @@ test('conversation typography uses proportional plain text and removes only noti
  assert.match(source,/\.moz-text-plain, \.moz-text-plain pre, \.moz-text-flowed \{ font:14px\/1\.5 Arial,sans-serif !important; \}/);
  assert.doesNotMatch(source,/#mail-notification-top \{[^}]*display:none/);
 });
+
+test('message actions popup escapes hidden toolbar and restores its original position',()=>{
+ const scope=context();
+ function node(){return {children:[],events:{},append(child){child.remove?.();this.children.push(child);child.parentNode=this},insertBefore(child,next){child.remove?.();this.children.splice(this.children.indexOf(next),0,child);child.parentNode=this},remove(){if(this.parentNode)this.parentNode.children.splice(this.parentNode.children.indexOf(this),1);this.parentNode=null},addEventListener(name,fn){this.events[name]=fn},removeEventListener(name){delete this.events[name]},setAttribute(){}}}
+ const root=node(),hiddenToolbar=node(),popup=node(),next=node();let hidden=0;
+ popup.hidePopup=()=>hidden++;hiddenToolbar.append(popup);hiddenToolbar.append(next);popup.nextSibling=next;
+ const nativeEntry=node();popup.append(nativeEntry);
+ const doc={documentElement:root,createXULElement:node,getElementById:id=>id==='otherActionsPopup'?popup:null};
+ const controller=scope.installIndependentMessageActions({contentDocument:doc},{},()=>true,()=>{});
+ assert.notEqual(popup.parentNode,hiddenToolbar);
+ assert.equal(popup.parentNode.parentNode,root,'popup stays in the native message document outside the hidden toolbar');
+ assert.equal(popup.children.length,5,'reply actions augment the original native menu');
+ controller.close();
+ assert.equal(popup.parentNode,hiddenToolbar);assert.deepEqual(hiddenToolbar.children,[popup,next]);
+ assert.deepEqual(popup.children,[nativeEntry]);assert.equal(root.children.length,0);assert.equal(hidden,1);
+});

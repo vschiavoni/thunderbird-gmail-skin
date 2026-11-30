@@ -549,6 +549,16 @@ function independentBimiDomain(address,result,baseDomain) {
 function installIndependentMessageActions(frame,header,isCurrent,runCommand){
   const doc=frame.contentDocument,popup=doc.getElementById('otherActionsPopup');
   const removers=[],items=[];
+  // The compact envelope hides the native toolbar. XUL popups cannot open
+  // beneath a display:none ancestor, even when opened at screen coordinates.
+  // Keep the menu in its own visible popupset in the same message document so
+  // Thunderbird's popup initialization and message command handlers still work.
+  const originalParent=popup?.parentNode,originalNext=popup?.nextSibling;
+  let popupset=null;
+  if(popup && originalParent && doc.createXULElement && doc.documentElement){
+    popupset=doc.createXULElement('popupset');
+    doc.documentElement.append(popupset);popupset.append(popup);
+  }
   function bind(node,command){
     const handler=event=>{
       if(!isCurrent())return;
@@ -570,7 +580,15 @@ function installIndependentMessageActions(frame,header,isCurrent,runCommand){
   // Also honor an exposed native Forward button, independent of the global
   // forwarding preference (our conversation action always forwards inline).
   const forward=doc.getElementById('hdrForwardButton');if(forward)bind(forward,'cmd_forwardInline');
-  return {close(){for(const remove of removers)remove();for(const item of items)item.remove();}};
+  return {close(){
+    popup?.hidePopup?.();
+    for(const remove of removers)remove();for(const item of items)item.remove();
+    if(popupset){
+      if(originalNext?.parentNode===originalParent)originalParent.insertBefore(popup,originalNext);
+      else originalParent.append(popup);
+      popupset.remove();popupset=null;
+    }
+  }};
 }
 // ContextMenuParent routes message-body events to about:3pane, even for our
 // embedded readers. Use the originating message's menu and command controller.

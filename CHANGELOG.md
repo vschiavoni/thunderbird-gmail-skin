@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore the message three-dot menu when the compact header hides Thunderbird’s native toolbar.
+
 ## 0.35.0
 
 - Stabilize conversation opening by reserving body space, revealing messages after styling and sizing, and preserving reading position during metadata changes.
