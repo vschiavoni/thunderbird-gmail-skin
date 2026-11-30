@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep replies with repeated external-mail warnings and German AW/WG prefixes visible in conversations.
+
 - Restore the message three-dot menu when the compact header hides Thunderbird’s native toolbar.
 
 ## 0.35.0

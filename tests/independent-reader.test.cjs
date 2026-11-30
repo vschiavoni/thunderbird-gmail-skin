@@ -1617,3 +1617,19 @@ test('message actions popup escapes hidden toolbar and restores its original pos
  assert.equal(popup.parentNode,hiddenToolbar);assert.deepEqual(hiddenToolbar.children,[popup,next]);
  assert.deepEqual(popup.children,[nativeEntry]);assert.equal(root.children.length,0);assert.equal(hidden,1);
 });
+
+
+test('Sandra reply with repeated external warnings and German reply prefixes remains in the resolved conversation',async()=>{
+ const scope=context(),root=message(1,'root'),mine=message(2,'mine','sent',2),sandra=message(3,'sandra','inbox',3),changed=message(4,'changed');
+ root.mime2DecodedSubject='DEBS 2027 research track — sigconf font size (9pt vs 10pt)';
+ mine.mime2DecodedSubject='Re: [EXTERNE] AW: '+root.mime2DecodedSubject;
+ sandra.mime2DecodedSubject='[EXTERNE] AW: [EXTERNE] AW: '+root.mime2DecodedSubject;
+ changed.mime2DecodedSubject='[EXTERNE] AW: ok final?';
+ root.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:4,getChildHdrAt:i=>[root,mine,sandra,changed][i]})};
+ const result=await scope.independentConversation({},root,null).promise;
+ assert.deepEqual(Array.from(result.messages,m=>m.messageId),['root','mine','sandra']);
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,changed],sandra),m=>m.messageId),['root','mine','sandra'],'opening the latest reply also retains the earlier messages');
+ const unrelated=message(5,'unrelated');unrelated.mime2DecodedSubject=root.mime2DecodedSubject;
+ const isolated=await scope.independentConversation({},unrelated,null).promise;
+ assert.equal(isolated.messages.length,1,'normalizing prefixes never discovers unrelated messages by subject');
+});
