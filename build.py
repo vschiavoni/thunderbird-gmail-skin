@@ -49,6 +49,7 @@ with ZipFile(output, 'w', ZIP_DEFLATED) as archive:
             data += b'\n' + (source / 'search-native.js').read_bytes()
             data += b'\n' + (source / 'inbox.js').read_bytes()
             data += b'\n' + (source / 'conversation.js').read_bytes()
+            data += b'\n' + (source / 'mailmerge-preview.js').read_bytes()
             data += b'\n' + (source / 'compose.js').read_bytes()
             data += b'\n' + (source / 'pagination.js').read_bytes()
             data += b'\n' + (source / 'attachment-previews.js').read_bytes()

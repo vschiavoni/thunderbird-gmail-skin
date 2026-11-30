@@ -1601,3 +1601,15 @@ test('conversation typography uses proportional plain text and removes only noti
  assert.match(source,/\.moz-text-plain, \.moz-text-plain pre, \.moz-text-flowed \{ font:14px\/1\.5 Arial,sans-serif !important; \}/);
  assert.doesNotMatch(source,/#mail-notification-top \{[^}]*display:none/);
 });
+
+test('uniform interface zoom sizes native message frames relative to their envelope scale',async()=>{
+ const f=readerFixture();await f.reader.open(f.anchor);f.loaded();const frame=f.browsers[0];
+ frame.content.bottom=108;frame.browsingContext={fullZoom:2};frame.pane.fullZoom=2;f.resizes[0].fn();f.flush();
+ assert.equal(frame.style.blockSize,'216px','equal inner and outer zoom must not double the reserved body space');
+ frame.pane.fullZoom=3;f.resizes[0].fn();f.flush();assert.equal(frame.style.blockSize,'274px');f.reader.close();
+});
+test('direct reader zoom requests delegate to whole-interface zoom before changing individual bodies',async()=>{
+ const f=readerFixture(),calls=[];f.scope.zoomMailInterface=(_win,action)=>{calls.push(action);return true};
+ await f.reader.open(f.anchor);f.loaded();const initial=f.browsers[0].pane.fullZoom;
+ f.reader.zoom('increaseSize');assert.deepEqual(calls,['increaseSize']);assert.equal(f.browsers[0].pane.fullZoom,initial);f.reader.close();
+});

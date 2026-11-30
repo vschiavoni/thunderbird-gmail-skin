@@ -878,6 +878,7 @@ function installIndependentReader(win) {
   let messageZoom=null,thumbnailQueue=Promise.resolve();
   function zoomConversation(action) {
     if(closed || host.hidden)return false;
+    if(typeof zoomMailInterface==='function' && zoomMailInterface(win,action))return true;
     const manager=win.top?.ZoomManager || win.ZoomManager;
     const method={increaseSize:'enlarge',reduceSize:'reduce',resetSize:'reset'}[action];
     const panes=[...frames.values()].map(frame=>frame.contentDocument.getElementById('messagepane')).filter(Boolean);
@@ -1676,7 +1677,8 @@ function installIndependentReader(win) {
             const contentHeight=independentContentHeight(content);
             // Content rectangles use the message document's CSS pixels;
             // the enclosing browser height uses the unzoomed chrome's pixels.
-            const height=Math.ceil(contentHeight*(pane.fullZoom || 1)+chrome);
+            const envelopeZoom=frame.browsingContext?.fullZoom || frame.contentWindow?.browsingContext?.fullZoom || 1;
+            const height=Math.ceil(contentHeight*(pane.fullZoom || 1)/envelopeZoom+chrome);
             preserveVisibleMessage(()=>{
               if(pendingBody && !permanent){frame.style.blockSize=height+'px';revealSavedBody();}
               else if(Math.abs(frame.clientHeight-height)>1)frame.style.blockSize=height+'px';

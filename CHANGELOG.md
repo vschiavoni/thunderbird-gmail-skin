@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Import local CSV files into the Mail Merge preview prototype, with comma/semicolon/tab detection, UTF and legacy encoding support, quoted multiline fields, and per-row preview navigation. Sending remains unavailable.
+
+- Add an experimental Mail Merge preview button to embedded composers when Mail Merge is enabled. Run the installed add-on’s draft reader and sample-data substitution in a read-only isolated adapter without sending, saving, address-book or file APIs.
+
+- Apply whole-interface zoom through current Thunderbird browsing contexts, including conversation headers, controls, remote message viewers and future composer frames; reset text-only scaling and size nested messages relative to their surrounding zoom.
+
 ## 0.35.0
 
 - Stabilize conversation opening by reserving body space, revealing messages after styling and sizing, and preserving reading position during metadata changes.

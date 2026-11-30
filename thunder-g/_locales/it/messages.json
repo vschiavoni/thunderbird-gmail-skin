@@ -2352,5 +2352,98 @@
   "tls_reported_in_delivery_headers": {
     "message": "TLS indicato nelle intestazioni di consegna",
     "description": "TLS reported in delivery headers"
+  },
+  "mailmerge_preview_0": {
+    "message": "Anteprima Mail Merge",
+    "description": "Mail Merge preview"
+  },
+  "mailmerge_preview_1": {
+    "message": "Solo anteprima — nessun messaggio viene inviato",
+    "description": "Preview only — no messages are sent"
+  },
+  "mailmerge_preview_2": {
+    "message": "Usa il motore Mail Merge installato con un adattatore di bozza in sola lettura. CSV, rubriche e invio sono esclusi da questo prototipo.",
+    "description": "Uses the installed Mail Merge engine with a read-only draft adapter. CSV, address books and sending are outside this prototype."
+  },
+  "mailmerge_preview_3": {
+    "message": "Dati di esempio (un oggetto JSON)",
+    "description": "Sample data (one JSON object)"
+  },
+  "mailmerge_preview_4": {
+    "message": "Aggiorna anteprima",
+    "description": "Refresh preview"
+  },
+  "mailmerge_preview_5": {
+    "message": "Lettura della bozza incorporata…",
+    "description": "Reading embedded draft…"
+  },
+  "mailmerge_preview_6": {
+    "message": "Lettura riuscita con Mail Merge $1",
+    "description": "Read successfully by Mail Merge $1",
+    "placeholders": {
+      "1": {
+        "content": "$1"
+      }
+    }
+  },
+  "mailmerge_csv_0": {
+    "message": "Usa il motore Mail Merge installato. Importa un CSV o inserisci dati di esempio. Nessun messaggio viene inviato.",
+    "description": "Uses the installed Mail Merge engine. Import a CSV or enter sample data. No messages are sent."
+  },
+  "mailmerge_csv_1": {
+    "message": "Importa CSV",
+    "description": "Import CSV"
+  },
+  "mailmerge_csv_2": {
+    "message": "File CSV",
+    "description": "CSV files"
+  },
+  "mailmerge_csv_3": {
+    "message": "Separatore",
+    "description": "Separator"
+  },
+  "mailmerge_csv_4": {
+    "message": "Codifica",
+    "description": "Encoding"
+  },
+  "mailmerge_csv_5": {
+    "message": "Automatico",
+    "description": "Automatic"
+  },
+  "mailmerge_csv_6": {
+    "message": "Virgola",
+    "description": "Comma"
+  },
+  "mailmerge_csv_7": {
+    "message": "Punto e virgola",
+    "description": "Semicolon"
+  },
+  "mailmerge_csv_8": {
+    "message": "Tabulazione",
+    "description": "Tab"
+  },
+  "mailmerge_csv_9": {
+    "message": "Riga precedente",
+    "description": "Previous row"
+  },
+  "mailmerge_csv_10": {
+    "message": "Riga CSV",
+    "description": "CSV row"
+  },
+  "mailmerge_csv_11": {
+    "message": "Riga successiva",
+    "description": "Next row"
+  },
+  "mailmerge_csv_12": {
+    "message": "Usa esempio JSON",
+    "description": "Use sample JSON"
+  },
+  "mailmerge_csv_13": {
+    "message": "$1 — $2 righe; colonne: $3",
+    "description": "$1 — $2 rows; columns: $3"
+  },
+  "mailmerge_csv_14": {
+    "message": "La prima riga CSV definisce i nomi delle variabili. Usa {{ColumnName}} nella bozza, poi seleziona una riga di dati per l’anteprima.",
+    "description": "The first CSV row supplies variable names. Use {{ColumnName}} in your draft, then select a data row to preview."
   }
 }

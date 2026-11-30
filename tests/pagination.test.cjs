@@ -305,3 +305,23 @@ test('interface zoom retains original viewer scales through weak references and 
  local.zoomMailInterface(root,'reduceSize');assert.equal(state.viewerRefs.size,1,'dead viewer bookkeeping is pruned');
  controller.close();assert.equal(root.docShell.contentViewer.fullZoom,1);assert.equal(state.viewerRefs.size,0);assert.equal(events.load,undefined);
 });
+
+test('current browsing-context zoom scales interface and remote viewers once and clears text-only zoom',()=>{
+ const listeners={},rootContext={fullZoom:1,textZoom:1.25},paneContext={fullZoom:1,textZoom:1.4},remoteContext={fullZoom:1,textZoom:1.2,children:[{fullZoom:1,textZoom:1}]};let resizes=0;
+ const pane={browsingContext:paneContext,frames:[],document:{querySelectorAll:()=>[{browsingContext:remoteContext}]},Event:class{},dispatchEvent(){resizes++}};
+ const root={browsingContext:rootContext,frames:[pane],document:{getElementById:()=>null,querySelectorAll:()=>[]},Event:class{},dispatchEvent(){resizes++},addEventListener(name,fn){listeners[name]=fn},removeEventListener(name){delete listeners[name]}};
+ const controller=scope.installMailZoom(root,{});
+ assert.equal(scope.zoomMailInterface({top:root},'increaseSize'),true);
+ for(const context of [rootContext,paneContext,remoteContext]){assert.equal(context.fullZoom,1.1);assert.equal(context.textZoom,1);}
+ assert.equal(remoteContext.children[0].fullZoom,1.1,'nested remote browsing contexts scale too');
+ assert.equal(resizes,2,'each UI document receives new layout metrics');
+ const future={browsingContext:{fullZoom:1,textZoom:1.5},frames:[]};listeners.load({target:{defaultView:future}});assert.equal(future.browsingContext.fullZoom,1.1);
+ scope.zoomMailInterface(root,'resetSize');assert.equal(rootContext.fullZoom,1);assert.equal(remoteContext.fullZoom,1);
+ controller.close();assert.equal(rootContext.textZoom,1.25);assert.equal(remoteContext.textZoom,1.2);assert.equal(future.browsingContext.textZoom,1.5);
+});
+test('current zoom target takes precedence over obsolete content viewer properties',()=>{
+ const context={fullZoom:1},obsolete={fullZoom:1};
+ assert.equal(scope.mailZoomTarget({browsingContext:context,docShell:{contentViewer:obsolete}}),context);
+ assert.equal(scope.mailZoomTarget({docShell:{browsingContext:context}}),context);
+ assert.equal(scope.mailZoomTarget({docShell:{contentViewer:{}}}),null,'do not write ineffective expando zoom properties');
+});
