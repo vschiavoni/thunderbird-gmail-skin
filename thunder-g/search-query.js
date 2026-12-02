@@ -68,6 +68,8 @@ function parseGmailSearch(source,now=new Date()) {
 }
 
 function gmailSearchAtom(field,value,now) {
+  // Gmail's built-in Unread label is message state, not a stored user tag.
+  if(field==='label' && value.toLowerCase()==='unread')return gmailSearchAtom('is','unread',now);
   const allowed=['text','from','to','cc','bcc','subject','label','in','is','has','filename',
     'after','before','older','newer','older_than','newer_than','size','larger','smaller'];
   if(!allowed.includes(field))throw new Error('Unsupported search operator: '+field);

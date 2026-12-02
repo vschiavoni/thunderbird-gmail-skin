@@ -815,8 +815,7 @@ function installReadingMode(win) {
     if(action==='back'){if(active)leave(true);return true;}
     if(action==='compose'){win.commandController.doCommand('cmd_newMessage');return true;}
     if(action==='search'){
-      const search=win.top.document.getElementById('unifiedGlobalSearch') || win.top.document.querySelector?.('search-bar input');
-      if(search)search.focus();else win.top.goDoCommand?.('cmd_searchAllMessages');return true;
+      return focusGmailSearch(win);
     }
     if(action==='help'){
       if(!shortcutHelp){

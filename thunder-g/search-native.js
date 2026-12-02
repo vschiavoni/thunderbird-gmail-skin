@@ -28,6 +28,11 @@ function gmailLabelKeys(value, tags) {
   };
   return new Set(tags.filter(tag=>{
     const path=tag.tag.toLowerCase();
+    // A parent query includes all descendants, without assigning the parent
+    // tag or matching similarly named siblings. Explicit globs keep their
+    // existing anchored path/leaf semantics.
+    if(parts.length===1)return path===needle || path.startsWith(needle+'/') ||
+      (!fullPath && path.split('/').includes(needle));
     return matches(fullPath ? path : path.split('/').at(-1));
   }).map(tag=>tag.key));
 }

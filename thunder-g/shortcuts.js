@@ -98,3 +98,14 @@ function installGmailComposeShortcuts(native){
   watch(native.document);loaded();native.addEventListener('load',loaded,true);
   return {close(){closed=true;native.removeEventListener('load',loaded,true);for(const doc of documents)doc.removeEventListener('keydown',key,true);documents.clear();}};
 }
+
+// Thunderbird 161 exposes the real search input through a shadow-root host.
+function focusGmailSearch(win){
+  const main=win.top || win,doc=main.document;
+  const bar=doc.querySelector?.('global-search-bar');
+  const input=bar?.shadowRoot?.querySelector('input') || bar ||
+    doc.getElementById('unifiedGlobalSearch') || doc.querySelector?.('search-bar input');
+  if(input?.focus){input.focus();return true;}
+  if(main.goDoCommand){main.goDoCommand('cmd_searchAllMessages');return true;}
+  return false;
+}

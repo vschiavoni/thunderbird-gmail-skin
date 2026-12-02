@@ -173,7 +173,7 @@ test('label search matches exact leaf names across parents and exact full paths'
  for(const key of ['a','b','c','e'])assert.equal(match('label:subtest',key),true);
  assert.equal(match('label:SUBTEST','a'),true);assert.equal(match('label:subtest','d'),false);
  assert.equal(match('label:test/subtest','a'),true);for(const key of ['b','c','d','e'])assert.equal(match('label:test/subtest',key),false);
- assert.equal(match('label:test','a'),false,'a parent is not implicitly assigned to its child');
+ assert.equal(match('label:test','a'),true,'a parent query includes its descendants without assigning a parent tag');
 });
 test('compiled label matcher resolves definitions once and honors legacy labels',()=>{
  let definitionsRead=0;const context={tags:[{key:'$label1',get tag(){definitionsRead++;return 'test/subtest'}}]};
@@ -203,7 +203,7 @@ test('canceling a combined scan suppresses late results',async()=>{
  view.search({onNewSearch(){},onSearchHit:h=>hits.push(h),onSearchDone(){}});view.abortSearch();publish({messageId:'late',folder:{URI:'mailbox://Inbox'},messageKey:1});resolve([]);await new Promise(resolve=>setImmediate(resolve));assert.equal(hits.length,0);
 });
 
-test('label wildcards match anchored leaf names and full paths without changing exact matching',()=>{
+test('label wildcards stay anchored while parent names include descendants',()=>{
  const tags=[['a','bcca25'],['b','confs/bcca26'],['c','other/BCCA27'],['d','confs/branch/bcca28'],['e','my-bcca26'],['f','bcca'],['g','confs/bcca26/child']].map(([key,tag])=>({key,tag}));
  const keys=value=>Array.from(scope.gmailLabelKeys(value,tags));
  assert.deepEqual(keys('bcca*'),['a','b','c','d','f']);
@@ -212,7 +212,7 @@ test('label wildcards match anchored leaf names and full paths without changing 
  assert.deepEqual(keys('*bcca*'),['a','b','c','d','e','f']);
  assert.deepEqual(keys('bcca**2*'),['a','b','c','d']);
  assert.deepEqual(keys('*'),tags.map(t=>t.key));
- assert.deepEqual(keys('bcca26'),['b']);assert.deepEqual(keys('BCCA*'),keys('bcca*'));
+ assert.deepEqual(keys('bcca26'),['b','g']);assert.deepEqual(keys('BCCA*'),keys('bcca*'));
  assert.deepEqual(keys('missing*'),[]);assert.deepEqual(keys('bcca*bcca'),[]);
 });
 test('label glob punctuation remains literal, including quoted spaces and regex characters',()=>{
@@ -229,4 +229,28 @@ test('wildcard expansion is cached per compiled predicate and honors Boolean exc
  assert.equal(reads,2);assert.equal(matches({isRead:true,getStringProperty:()=> 'two'}),false);
  const excluded=scope.compileGmailMetadataMatch(parse('-label:bcca*'),context);
  assert.equal(excluded({getStringProperty:()=> 'two'}),false);assert.equal(excluded({getStringProperty:()=> 'unrelated'}),true);
+});
+
+
+test('parent label queries include descendants and exclude similarly named siblings',()=>{
+ const tags=[{key:'root',tag:'confs'},{key:'child',tag:'confs/debs27'},{key:'deep',tag:'confs/debs27/reviews'},{key:'other',tag:'confs-old/debs27'},{key:'nested',tag:'work/confs/srds27'}];
+ const match=scope.compileGmailMetadataMatch(parse('label:confs'),{tags});
+ for(const key of ['root','child','deep','nested'])assert.equal(match({getStringProperty:()=>key}),true);
+ assert.equal(match({getStringProperty:()=> 'other'}),false);
+ const specific=scope.compileGmailMetadataMatch(parse('label:confs/debs27'),{tags});
+ assert.equal(specific({getStringProperty:()=> 'deep'}),true);assert.equal(specific({getStringProperty:()=> 'nested'}),false);
+ const excluded=scope.compileGmailMetadataMatch(parse('-label:confs'),{tags});
+ assert.equal(excluded({getStringProperty:()=> 'child'}),false);
+});
+
+test('label unread is a case-insensitive status alias in combined and negated queries',()=>{
+ assert.deepEqual(parse('label:unread'),parse('is:unread'));
+ assert.deepEqual(parse('LABEL:UNREAD'),parse('is:unread'));
+ const tags=[{key:'conference',tag:'confs/debs27'}];
+ const unread={isRead:false,getStringProperty:()=> 'conference'},read={isRead:true,getStringProperty:()=> 'conference'};
+ const matches=query=>scope.compileGmailMetadataMatch(parse(query),{tags});
+ assert.equal(matches('label:unread')(unread),true);assert.equal(matches('label:unread')(read),false);
+ assert.equal(matches('label:confs label:unread')(unread),true);assert.equal(matches('label:confs label:unread')(read),false);
+ assert.equal(matches('-label:unread')(read),true);assert.equal(matches('-label:unread')(unread),false);
+ assert.equal(parse('label:unread/custom').field,'label','only the built-in name is reserved');
 });

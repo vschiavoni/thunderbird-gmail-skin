@@ -59,3 +59,15 @@ test('HTML shortcut overlay consumes Escape and releases routing after close',()
  assert.equal(s.handleGmailShortcutHelpKey(e,panel),true);assert.equal(panel.open,false);assert.ok(e.prevented&&e.stopped);
  assert.equal(s.handleGmailShortcutHelpKey(event('o'),panel),false);
 });
+
+
+test('search shortcut focuses Thunderbird 161 shadow input and retains legacy fallback',()=>{
+ const s=scope();let focused=0,legacy=0,fallback=0;
+ const input={focus(){focused++}};
+ const main={document:{querySelector:selector=>selector==='global-search-bar'?{shadowRoot:{querySelector:()=>input}}:null,getElementById(){return null}}};
+ assert.equal(s.focusGmailSearch({top:main}),true);assert.equal(focused,1);
+ main.document.querySelector=()=>null;main.document.getElementById=()=>({focus(){legacy++}});
+ assert.equal(s.focusGmailSearch({top:main}),true);assert.equal(legacy,1);
+ main.document.getElementById=()=>null;main.goDoCommand=name=>{assert.equal(name,'cmd_searchAllMessages');fallback++};
+ assert.equal(s.focusGmailSearch({top:main}),true);assert.equal(fallback,1);
+});

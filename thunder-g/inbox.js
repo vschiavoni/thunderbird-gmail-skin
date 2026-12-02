@@ -1420,7 +1420,15 @@ function installInboxRangeUpdates(win,tree) {
     const view=tree.view;
     rebuild=win.requestAnimationFrame(()=>{
       rebuild=null;
-      if(tree.view===view)tree.reset();
+      if(tree.view===view){
+        tree.reset();
+        // reset creates the visible rows but defers their fill by another
+        // animation frame. Complete just those rows before this frame paints,
+        // keeping the duplicate-row repair without a blank intermediate list.
+        for(const row of tree.table?.body?.children || []){
+          if(row._animationFrame && typeof row.fillRow==='function')row.fillRow();
+        }
+      }
     });
   }
   function rowCountChanged(index,...args){

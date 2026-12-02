@@ -1312,3 +1312,14 @@ test('deleting a collapsed-thread child rebuilds only its current folder after c
   close();assert.equal(removedListener,listener);
  }finally{scope.MailServices=oldMail;scope.Ci=oldCi;}
 });
+
+test('a structural rebuild fills new visible rows in the same frame before paint',()=>{
+ let serial=0,painted=0;const frames=new Map();
+ const row={_animationFrame:null,fillRow(){frames.delete(this._animationFrame);this._animationFrame=null;painted++}};
+ const win={requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame(id){frames.delete(id)}};
+ const tree={view:{rowCount:2},table:{body:{children:[row]}},invalidateRange(){},rowCountChanged(){},addEventListener(){},removeEventListener(){},
+ reset(){row._animationFrame=win.requestAnimationFrame(()=>row.fillRow())}};
+ const close=scope.installInboxRangeUpdates(win,tree);tree.rowCountChanged(0,-1);
+ const jobs=[...frames.values()];frames.clear();jobs.forEach(fn=>fn());
+ assert.equal(painted,1,'visible row content exists before the rebuild frame paints');assert.equal(frames.size,0,'no second-frame fill is left pending');close();
+});

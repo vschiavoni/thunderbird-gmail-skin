@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Support label:unread as a status-search alias, including combined and negated queries.
+
+- Focus Thunderbird 161’s actual search input with the Gmail / shortcut.
+- Include descendant labels in parent-label searches such as label:confs.
+- Fill rebuilt visible Inbox rows before painting to avoid a blank frame after deletion.
+
 ## 0.35.1
 
 - Default new search result lists to descending date order, with a setting to show oldest results first instead.
