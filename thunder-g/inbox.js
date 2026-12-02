@@ -40,12 +40,18 @@ function registerInboxRowUpdates(win,render,afterFlush=()=>{}){
     for(const [client,job] of pending){
       if(client.closed())continue;
       const rows=new Set(job.rows);
-      for(const row of visible || []){try{if(job.all || [...job.filters].some(filter=>filter(row)))rows.add(row);}catch(_){state.stats.errors++;}}
-      for(const row of rows){if(client.closed())break;if(row.isConnected===false)continue;state.stats.handlerCalls++;try{client.render(row);}catch(_){state.stats.errors++;}}
+      const filters=[...job.filters];
+      for(const row of visible || []){try{if(job.all || filters.some(filter=>filter(row)))rows.add(row);}catch(_){state.stats.errors++;}}
+      for(const row of rows){
+        if(client.closed())break;if(row.isConnected===false)continue;
+        // Native fillRow must finish before decorating a recycled row.
+        if(row._animationFrame){client.retry(row);continue;}
+        state.stats.handlerCalls++;try{client.render(row);}catch(_){state.stats.errors++;}
+      }
       client.afterFlush();
     }
   }
-  const client={render,afterFlush,closed:()=>closed};
+  const client={render,afterFlush,closed:()=>closed,retry:row=>request(row)};
   function request(row,filter,all=false){
     if(closed)return;state.stats.requests++;
     let job=state.pending.get(client);
@@ -1406,7 +1412,33 @@ function installInboxRangeUpdates(win,tree) {
   const original=tree.invalidateRange;
   if(typeof original!=='function')return ()=>{};
   const own=Object.getOwnPropertyDescriptor(tree,'invalidateRange');
-  let pending=null,frame=null;
+  const originalRowCountChanged=tree.rowCountChanged;
+  const rowCountOwn=Object.getOwnPropertyDescriptor(tree,'rowCountChanged');
+  let pending=null,frame=null,structural=0,rebuild=null;
+  function scheduleRebuild(){
+    if(rebuild!==null)return;
+    const view=tree.view;
+    rebuild=win.requestAnimationFrame(()=>{
+      rebuild=null;
+      if(tree.view===view)tree.reset();
+    });
+  }
+  function rowCountChanged(index,...args){
+    // A removal may leave native row objects inconsistent with the row map.
+    // Repainting by index keeps those same objects. Reset the native buffer
+    // once after the structural notifications settle; reset preserves the
+    // view/selection and recreates only the viewport and its tolerance buffer.
+    cancel();structural++;
+    try {return originalRowCountChanged.call(this,index,...args);}
+    finally{
+      structural--;cancel();
+      if(typeof tree.reset==='function')scheduleRebuild();
+      else original.call(this,index,Math.max(0,(tree.view?.rowCount || 0)-1));
+    }
+  }
+  function viewChanged(){
+    cancel();if(rebuild!==null)win.cancelAnimationFrame(rebuild);rebuild=null;
+  }
   function cancel(){
     if(frame!==null)win.cancelAnimationFrame(frame);
     frame=null;pending=null;
@@ -1417,6 +1449,7 @@ function installInboxRangeUpdates(win,tree) {
     if(range && range.view===tree.view)original.call(tree,range.start,range.end);
   }
   function invalidateRange(start,end){
+    if(structural || rebuild!==null)return; // The fresh native buffer will read the latest view.
     const view=this.view;
     if(pending?.view!==view)cancel();
     if(pending){
@@ -1426,10 +1459,28 @@ function installInboxRangeUpdates(win,tree) {
     if(frame===null)frame=win.requestAnimationFrame(flush);
   }
   tree.invalidateRange=invalidateRange;
-  tree.addEventListener('viewchange',cancel);
+  if(typeof originalRowCountChanged==='function')tree.rowCountChanged=rowCountChanged;
+  tree.addEventListener('viewchange',viewChanged);
+  // Deleting a child from a collapsed thread can leave rowCount unchanged.
+  // Rebuild after the mailbox operation completes as well as structural events.
+  const mail=typeof MailServices==='undefined'?null:MailServices;
+  const flags=typeof Ci==='undefined'?null:Ci.nsIMsgFolderNotificationService;
+  function removed(headers){
+    const uri=win.gFolder?.URI;
+    if(!uri || !headers || typeof tree.reset!=='function')return;
+    if(Array.from(headers).some(header=>header.folder?.URI===uri)){cancel();scheduleRebuild();}
+  }
+  const listener={msgsDeleted:removed,msgsMoveCopyCompleted(move,headers){if(move)removed(headers);}};
+  const mask=(flags?.msgsDeleted || 0)|(flags?.msgsMoveCopyCompleted || 0);
+  if(mask)mail?.mfn?.addListener(listener,mask);
   return ()=>{
+    if(mask)mail?.mfn?.removeListener(listener);
+    if(rebuild!==null)win.cancelAnimationFrame(rebuild);rebuild=null;
     if(frame!==null){win.cancelAnimationFrame(frame);flush();}
-    tree.removeEventListener('viewchange',cancel);
+    tree.removeEventListener('viewchange',viewChanged);
+    if(tree.rowCountChanged===rowCountChanged){
+      if(rowCountOwn)Object.defineProperty(tree,'rowCountChanged',rowCountOwn);else delete tree.rowCountChanged;
+    }
     if(tree.invalidateRange===invalidateRange){
       if(own)Object.defineProperty(tree,'invalidateRange',own);else delete tree.invalidateRange;
     }
@@ -1776,7 +1827,6 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     renderPersonalIndicator(row);
     renderThreadGuide(row);
     stars.render(row);
-    clearConversationParticipants(row);
     drafts.render(row);
     conversationCounts.render(row);
     actionTargets.delete(row);

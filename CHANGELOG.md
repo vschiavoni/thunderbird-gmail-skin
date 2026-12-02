@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rebuild the native visible-row buffer after deletion or insertion, coalescing structural notifications and waiting for native row fills before decorating messages.
+- Preserve unchanged participant summaries and avoid repeated filter-array allocation during background row updates.
+
 - Keep replies with repeated external-mail warnings and German AW/WG prefixes visible in conversations.
 
 - Restore the message three-dot menu when the compact header hides Thunderbird’s native toolbar.

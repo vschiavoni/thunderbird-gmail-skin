@@ -1260,3 +1260,55 @@ test('asynchronous conversation count results update only matching rows, includi
  for(const fn of frames.values())fn();frames.clear();assert.deepEqual(rendered,[],'a recycled row is not updated for its previous message');
  ui.close();assert.equal(local.inboxRowUpdateStats(win),null);
 });
+
+test('structural changes replace the native buffer once, including stale duplicate row objects',()=>{
+ let serial=0;const frames=new Map(),events={},selection={current:1};
+ const headers=['a','b','c','d'];let rows=headers.slice(),resets=0,nativeCalls=0;
+ const native=function(){nativeCalls++};
+ // Match Thunderbird 161: this native override updates selection only.
+ const countChanged=function(){assert.equal(this.selection,selection)};
+ const tree={selection,view:{rowCount:4},invalidateRange:native,rowCountChanged:countChanged,
+ reset(){resets++;rows=headers.slice()},
+ addEventListener(n,fn){events[n]=fn},removeEventListener(n){delete events[n]}};
+ const win={requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame(id){frames.delete(id)}};
+ const flush=()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(fn=>fn());};
+ const close=scope.installInboxRangeUpdates(win,tree);
+ tree.invalidateRange(0,2);headers.splice(1,1);tree.view.rowCount=headers.length;
+ rows=['a','c','c','d']; // stale objects after deleting b, including an obsolete tail.
+ tree.rowCountChanged(1,-1);tree.rowCountChanged(1,0);tree.invalidateRange(0,2);
+ assert.equal(frames.size,1,'one rebuild for the whole notification burst');flush();
+ assert.deepEqual(rows,headers);assert.equal(resets,1);assert.equal(nativeCalls,0,'no redundant repaint of the discarded buffer');
+ assert.equal(tree.selection,selection,'native selection object is preserved');
+ headers.splice(1,0,'new');tree.view.rowCount=headers.length;tree.rowCountChanged(1,1);flush();assert.deepEqual(rows,headers);
+ tree.rowCountChanged(0,0);tree.view={rowCount:10};events.viewchange();flush();assert.equal(resets,2,'old-view callbacks cannot reset a replacement view');
+ close();assert.equal(tree.rowCountChanged,countChanged);assert.equal(tree.invalidateRange,native);assert.equal(frames.size,0);
+});
+
+test('asynchronous row decorators wait for native fill after recycling and coalesce retries',()=>{
+ let serial=0;const frames=new Map(),seen=[];
+ const row={isConnected:true,_animationFrame:42,content:'old'};
+ const win={document:{querySelectorAll:()=>[row]},requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame(id){frames.delete(id)}};
+ const flush=()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(fn=>fn());};
+ const client=scope.registerInboxRowUpdates(win,r=>seen.push(r.content));
+ client.all();client.row(row);flush();
+ assert.deepEqual(seen,[],'new metadata cannot be painted onto old native content');assert.equal(frames.size,1);
+ row.content='new';row._animationFrame=null;flush();assert.deepEqual(seen,['new']);assert.equal(frames.size,0);
+ client.close();
+});
+
+test('deleting a collapsed-thread child rebuilds only its current folder after completion',()=>{
+ const frames=new Map(),events={};let serial=0,listener,resets=0,removedListener;
+ const oldMail=scope.MailServices,oldCi=scope.Ci;
+ scope.MailServices={mfn:{addListener(value){listener=value},removeListener(value){removedListener=value}}};
+ scope.Ci={nsIMsgFolderNotificationService:{msgsDeleted:1,msgsMoveCopyCompleted:2}};
+ try{
+  const tree={view:{rowCount:10},invalidateRange(){},rowCountChanged(){},reset(){resets++},addEventListener(n,f){events[n]=f},removeEventListener(){}};
+  const win={gFolder:{URI:'inbox'},requestAnimationFrame(fn){frames.set(++serial,fn);return serial},cancelAnimationFrame(id){frames.delete(id)}};
+  const close=scope.installInboxRangeUpdates(win,tree);
+  listener.msgsDeleted([{folder:{URI:'other'}}]);assert.equal(frames.size,0);
+  listener.msgsMoveCopyCompleted(false,[{folder:{URI:'inbox'}}]);assert.equal(frames.size,0,'copy does not remove a row');
+  listener.msgsDeleted([{folder:{URI:'inbox'}}]);listener.msgsMoveCopyCompleted(true,[{folder:{URI:'inbox'}}]);
+  assert.equal(frames.size,1);const jobs=[...frames.values()];frames.clear();jobs.forEach(fn=>fn());assert.equal(resets,1);
+  close();assert.equal(removedListener,listener);
+ }finally{scope.MailServices=oldMail;scope.Ci=oldCi;}
+});
