@@ -2352,5 +2352,11 @@
   "tls_reported_in_delivery_headers": {
     "message": "TLS indicato nelle intestazioni di consegna",
     "description": "TLS reported in delivery headers"
+  },
+  "search_newest_first": {
+    "message": "Mostra prima i risultati più recenti"
+  },
+  "search_order_help": {
+    "message": "Ordina i risultati di ricerca per data, dal più recente al più vecchio. Disattiva per mostrare prima i più vecchi. Si applica alle nuove ricerche."
   }
 }

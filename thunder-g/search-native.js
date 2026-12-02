@@ -344,7 +344,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
     const environment={
       AbortController:win.AbortController,folders,searchCombined:nativeSearch,searchAtom:nativeSearch,searchAll:(items,signal,onHit)=>nativeSearch(null,items,signal,onHit),
       attachmentNames,yieldControl:()=>new Promise(resolve=>win.setTimeout(resolve,0)),
-      sort:[[interfaces.nsMsgViewSortType.byDate,interfaces.nsMsgViewSortOrder.descending]],
+      sort:[[interfaces.nsMsgViewSortType.byDate,configuration.newestFirst?.()===false?interfaces.nsMsgViewSortOrder.ascending:interfaces.nsMsgViewSortOrder.descending]],
       reportError:report,failureCode:0x80004005,
       onStart:view=>views.add(view),onStop:view=>views.delete(view),
     };

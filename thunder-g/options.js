@@ -383,3 +383,17 @@ for(const key of ['mode','light','dark'])document.getElementById(`dock-icon-${ke
   if(event.target.name!==`dock-icon-${key}`||!event.target.checked)return;
   saveDockIcon({...savedDockIcon,preferences:{...savedDockIcon.preferences,[key]:event.target.value}});
 });
+
+const searchNewestFirst=document.getElementById('search-newest-first');
+searchNewestFirst.disabled=true;
+let savedSearchNewestFirst=true;
+browser.storage.local.get({searchNewestFirst:true}).then(settings=>{
+ savedSearchNewestFirst=settings.searchNewestFirst!==false;
+ searchNewestFirst.checked=savedSearchNewestFirst;searchNewestFirst.disabled=false;
+}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+searchNewestFirst.addEventListener('change',async()=>{
+ searchNewestFirst.disabled=true;
+ try{await browser.storage.local.set({searchNewestFirst:searchNewestFirst.checked});savedSearchNewestFirst=searchNewestFirst.checked;reportStatus(gmText('Saved. Applies to new searches.'));}
+ catch(_){searchNewestFirst.checked=savedSearchNewestFirst;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{searchNewestFirst.disabled=false;}
+});

@@ -2352,5 +2352,11 @@
   "tls_reported_in_delivery_headers": {
     "message": "TLS reported in delivery headers",
     "description": "TLS reported in delivery headers"
+  },
+  "search_newest_first": {
+    "message": "Show newest search results first"
+  },
+  "search_order_help": {
+    "message": "Sort search result lists by date, newest to oldest. Turn off for oldest first. Applies to new searches."
   }
 }

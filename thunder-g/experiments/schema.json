@@ -2,20 +2,134 @@
   {
     "namespace": "inlineLabels",
     "functions": [
-      {"name":"setDefaultReplyBehavior","type":"function","async":true,"parameters":[{"name":"value","type":"string","enum":["reply","reply-all"]}]},
-      {"name":"setInPlaceSearch","type":"function","async":true,"parameters":[{"name":"enabled","type":"boolean"}]},
-      {"name":"readTiming","type":"function","async":true,"parameters":[{"name":"seconds","type":"integer","optional":true}],"returns":{"type":"integer"}},
-      {"name":"folderPaneSettings","type":"function","async":true,"parameters":[{"name":"action","type":"string","optional":true},{"name":"enabled","type":"boolean","optional":true}],"returns":{"type":"string"}},
-      {"name":"setDockIcon","type":"function","async":true,"parameters":[{"name":"enabled","type":"boolean"},{"name":"options","type":"object","optional":true,"properties":{"mode":{"type":"string","optional":true,"enum":["auto","light","dark"]},"light":{"type":"string","optional":true,"enum":["light","dark"]},"dark":{"type":"string","optional":true,"enum":["light","dark"]}}}]},
+      {
+        "name": "setDefaultReplyBehavior",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "value",
+            "type": "string",
+            "enum": [
+              "reply",
+              "reply-all"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "setInPlaceSearch",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "readTiming",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "seconds",
+            "type": "integer",
+            "optional": true
+          }
+        ],
+        "returns": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "folderPaneSettings",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "action",
+            "type": "string",
+            "optional": true
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "optional": true
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "setDockIcon",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          },
+          {
+            "name": "options",
+            "type": "object",
+            "optional": true,
+            "properties": {
+              "mode": {
+                "type": "string",
+                "optional": true,
+                "enum": [
+                  "auto",
+                  "light",
+                  "dark"
+                ]
+              },
+              "light": {
+                "type": "string",
+                "optional": true,
+                "enum": [
+                  "light",
+                  "dark"
+                ]
+              },
+              "dark": {
+                "type": "string",
+                "optional": true,
+                "enum": [
+                  "light",
+                  "dark"
+                ]
+              }
+            }
+          }
+        ]
+      },
       {
         "name": "labelBackup",
         "type": "function",
         "async": true,
         "parameters": [
-          {"name":"action","type":"string","enum":["accounts","export","preview","import","cancel"]},
-          {"name":"data","type":"string"}
+          {
+            "name": "action",
+            "type": "string",
+            "enum": [
+              "accounts",
+              "export",
+              "preview",
+              "import",
+              "cancel"
+            ]
+          },
+          {
+            "name": "data",
+            "type": "string"
+          }
         ],
-        "returns":{"type":"string"}
+        "returns": {
+          "type": "string"
+        }
       },
       {
         "name": "start",
@@ -47,7 +161,11 @@
             "name": "minutes",
             "type": "integer"
           },
-          {"name":"mode","type":"string","optional":true}
+          {
+            "name": "mode",
+            "type": "string",
+            "optional": true
+          }
         ]
       },
       {
@@ -65,13 +183,27 @@
         "name": "setCompactConversations",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"enabled","type":"boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setLanguage",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"language","type":"string","enum":["en","it"]}]
+        "parameters": [
+          {
+            "name": "language",
+            "type": "string",
+            "enum": [
+              "en",
+              "it"
+            ]
+          }
+        ]
       },
       {
         "name": "setIndependentReader",
@@ -114,7 +246,12 @@
         "name": "setGmailShortcuts",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"enabled","type":"boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setInlineReplyEnabled",
@@ -142,43 +279,78 @@
         "name": "setPreviewTrimming",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"value","type":"any"}]
+        "parameters": [
+          {
+            "name": "value",
+            "type": "any"
+          }
+        ]
       },
       {
         "name": "setColoredStars",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"value","type":"any"}]
+        "parameters": [
+          {
+            "name": "value",
+            "type": "any"
+          }
+        ]
       },
       {
         "name": "setShowNewMessageSymbol",
         "type": "function",
         "async": true,
-        "parameters": [{"name": "enabled", "type": "boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setGmailLabelIcons",
         "type": "function",
         "async": true,
-        "parameters": [{"name": "enabled", "type": "boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setPersonalIndicators",
         "type": "function",
         "async": true,
-        "parameters": [{"name": "enabled", "type": "boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setThreadExpandArrows",
         "type": "function",
         "async": true,
-        "parameters": [{"name":"enabled","type":"boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setGoogleFontsEnabled",
         "type": "function",
         "async": true,
-        "parameters": [{"name": "enabled", "type": "boolean"}]
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       },
       {
         "name": "setThreadGuides",
@@ -230,6 +402,17 @@
       },
       {
         "name": "setSearchResultsAsList",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "setSearchNewestFirst",
         "type": "function",
         "async": true,
         "parameters": [

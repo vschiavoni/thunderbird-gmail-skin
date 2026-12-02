@@ -375,3 +375,20 @@ test('a late shutdown of an old background cannot close its replacement snooze s
   assert.equal(scope.thunderGSnooze,services[1]);assert.equal(scope.thunderGSnoozeOrder,orders[1]);
   cleanups[1].close();assert.equal(services[1].closed,1);assert.equal(orders[1].closed,1);
 });
+
+test('each standard search list gets its selected date order without changing native defaults',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8');
+ for(const newest of [undefined,true,false]){
+  const scope=require('./localization-context.cjs').createContext({console,Ci:{nsMsgViewSortType:{byDate:18},nsMsgViewSortOrder:{ascending:1,descending:2}}});
+  vm.runInContext(source.slice(source.indexOf('function installSearchListDefault'),source.indexOf('var inlineLabels = class')),scope);
+  const tab={},nativeDefaults=[[99,1]],synthetic=Object.create({defaultSort:nativeDefaults});let sort;
+  const openTab=function(type,options){assert.equal(type,'mail3PaneTab');sort=options.syntheticView.defaultSort};
+  const tabmail={currentTabInfo:tab,openTab,closeTab(){}};
+  const context={tab,activeSet:[],initialBuild(){},rootWin:{document:{getElementById:()=>tabmail}},showActiveSetInTab(){tabmail.openTab('mail3PaneTab',{syntheticView:synthetic})}};
+  const win={FacetContext:context,addEventListener(){},removeEventListener(){}};
+  const controller=scope.installSearchListDefault(win,()=>true,newest===undefined?undefined:()=>newest);controller.refresh();
+  assert.deepEqual(JSON.parse(JSON.stringify(sort)),[[18,newest===false?1:2]]);
+  assert.deepEqual(nativeDefaults,[[99,1]],'folder/global sort defaults remain unchanged');
+  assert.equal(tabmail.openTab,openTab,'temporary tab hook is always restored');controller.close();
+ }
+});

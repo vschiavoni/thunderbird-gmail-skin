@@ -490,7 +490,13 @@ function installReadingMode(win) {
   }
   function command(name, returnToList = false) {
     if (!win.commandController.isCommandEnabled(name)) return;
-    win.commandController.doCommand(name);
+    const removesRows=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk'].includes(name);
+    const pendingSelection=tree._gmSmartActionPending;
+    // Native asynchronous removal selects a successor after we clear bulk
+    // selection. Keep that implicit selection suppressed until real user input.
+    if(removesRows)tree._gmSmartActionPending=true;
+    try{win.commandController.doCommand(name);}
+    catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
     if (returnToList) { if (active) leave(true); else clearBulk(); }
   }
   action(gmText("Archive"), 'M4 8h16v13H4z M3 3h18v5H3z M9 12h6 M12 10v7 m-3-3 3 3 3-3',
@@ -541,7 +547,10 @@ function installReadingMode(win) {
   doc.documentElement.append(movePopup); popups.push(movePopup);
   movePopup.addEventListener('command', event => {
     if (event.target._folder) {
-      win.commandController.doCommand('cmd_moveMessage', event.target._folder);
+      const pendingSelection=tree._gmSmartActionPending;
+      tree._gmSmartActionPending=true;
+      try{win.commandController.doCommand('cmd_moveMessage', event.target._folder);}
+      catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
       if (active) leave(true); else clearBulk();
     }
   });
@@ -1225,6 +1234,7 @@ function installReadingMode(win) {
         showConversationActionNotice(win,messages.length===1?gmText("Message archived"):gmText("$1 messages archived",messages.length));
       }
       if (active && readingMessageWasMoved(previous, move, messages)) {
+        tree._gmSmartActionPending=true;
         leave(true);
       }
     }

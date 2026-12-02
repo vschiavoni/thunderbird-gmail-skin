@@ -170,7 +170,7 @@ function watchMailTabs(win,scan) {
 
 // Reuse Thunderbird's own Show results as list action after its full query has
 // completed. No second search, copied result limit, or permanent native pref.
-function installSearchListDefault(win,isEnabled) {
+function installSearchListDefault(win,isEnabled,isNewestFirst=()=>true) {
   let context=null,original=null,closed=false,opened=false,timer=null,attempts=0;
   function refresh(){
     if(closed || opened)return;
@@ -186,7 +186,16 @@ function installSearchListDefault(win,isEnabled) {
     const tabmail=context.rootWin?.document.getElementById('tabmail');
     if(!tabmail || tabmail.currentTabInfo!==context.tab)return;
     try{
-      context.showActiveSetInTab();opened=true;
+      // Set the sort on this search's synthetic view before Thunderbird opens
+      // it, rather than changing a global mail-list preference or saved folder.
+      const openTab=tabmail.openTab;
+      if(typeof openTab==='function')tabmail.openTab=function(type,options,...args){
+        if(options?.syntheticView)options.syntheticView.defaultSort=[[
+          Ci.nsMsgViewSortType.byDate,isNewestFirst()?Ci.nsMsgViewSortOrder.descending:Ci.nsMsgViewSortOrder.ascending]];
+        return openTab.call(this,type,options,...args);
+      };
+      try{context.showActiveSetInTab();}finally{if(typeof openTab==='function')tabmail.openTab=openTab;}
+      opened=true;
       // Only close the faceted tab after the native list was opened.
       tabmail.closeTab(context.tab);
     }catch(error){console.error('Thunder-G: could not open search results as a list.',error);}
@@ -257,7 +266,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       "chrome://messenger/content/glodaFacetView.xhtml",
       "chrome://conversations/content/experiment-api/stub.html",
     ]);
-    let hideTodayPane = false, showColumnHeaders = false, searchResultsAsList=true,inPlaceSearch=false;
+    let hideTodayPane = false, showColumnHeaders = false, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
     const searchViews=new Map();
     let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
@@ -332,7 +341,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
       if(!closed && doc?.documentURI==='chrome://messenger/content/glodaFacetView.xhtml'){
         if(!searchViews.has(doc)){
-          const controller=installSearchListDefault(doc.defaultView,()=>searchResultsAsList);
+          const controller=installSearchListDefault(doc.defaultView,()=>searchResultsAsList,()=>searchNewestFirst);
           searchViews.set(doc,controller);
           doc.defaultView.addEventListener('unload',()=>{controller.close();searchViews.delete(doc);},{once:true});
           controller.refresh();
@@ -423,7 +432,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
       loadSkin(win);
       if(win.document.documentURI==='chrome://messenger/content/messenger.xhtml' && !gmailSearchWindows.has(win))
-        gmailSearchWindows.set(win,installGmailSearch(win,MailServices,undefined,undefined,undefined,{enabled:()=>inPlaceSearch,beforeSearch:pane=>readers.get(pane.document)?.showList()}));
+        gmailSearchWindows.set(win,installGmailSearch(win,MailServices,undefined,undefined,undefined,{enabled:()=>inPlaceSearch,newestFirst:()=>searchNewestFirst,beforeSearch:pane=>readers.get(pane.document)?.showList()}));
       if(win.document.documentURI==='chrome://messenger/content/messenger.xhtml' && !startupWindows.has(win)) {
         let activityManager=null;
         try {activityManager=Cc['@mozilla.org/activity-manager;1'].getService(Ci.nsIActivityManager);}catch(_){/* Native dialogs still report connection errors. */}
@@ -554,6 +563,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setDockIcon(enabled,options={}){if(enabled)dockIcon ||= createNativeDockIcon(context.extension);await dockIcon?.setEnabled(enabled===true,options);},
       async setInPlaceSearch(enabled){inPlaceSearch=enabled===true;for(const search of gmailSearchWindows.values())search.settingsChanged?.();},
       async setSearchResultsAsList(enabled){searchResultsAsList=enabled!==false;},
+      async setSearchNewestFirst(enabled){searchNewestFirst=enabled!==false;},
       async setShowColumnHeaders(enabled) {
         showColumnHeaders = enabled === true;
         for (const doc of documents.keys()) doc.documentElement.toggleAttribute('data-gm-hide-column-headers', !showColumnHeaders);

@@ -172,6 +172,7 @@ test('single click opens the current-tab reader, back restores the list, and dou
   frameQueue.shift()();
   listener.msgsMoveCopyCompleted(true,[hdr]);
   assert.equal(layout.messagePaneVisible,false,'archive closes preview immediately');
+  assert.equal(tree._gmSmartActionPending,true,'native archive from inside the conversation also suppresses successor selection');
   while(frameQueue.length)frameQueue.shift()();
   assert.equal(layout.messagePaneVisible,false,'deferred list restoration cannot reopen next message');
   layout.messagePaneSplitter.width=400; // Native layout reset after closing.
@@ -230,7 +231,7 @@ test('checkbox selection shows bulk toolbar and archives native selection withou
   scope.MailServices={mfn:{addListener(){},removeListener(){}}};
   const win={document:doc,gDBView:{getSelectedMsgHdrs:()=>selected},
     threadPane:{columns,updateColumns(){}},commandController:{isCommandEnabled:()=>true,
-      doCommand:name=>calls.push([name,selected.slice()])},
+      doCommand:name=>{if(name==='cmd_archive')assert.equal(tree._gmSmartActionPending,true,'suppression is armed before native removal');calls.push([name,selected.slice()])}},
     requestAnimationFrame:fn=>{frames.push(fn);return frames.length},cancelAnimationFrame(){},
     addEventListener(){},removeEventListener(){}};
   Object.defineProperty(tree,'selectedIndices',{set(){selected=[]}});
@@ -271,6 +272,7 @@ test('checkbox selection shows bulk toolbar and archives native selection withou
   while(frames.length)frames.shift()();
   const archive=nodes.find(n=>n.title==='Archive');archive.events.click[0]();
   assert.equal(calls[0][0],'cmd_archive');assert.equal(calls[0][1].length,2);
+  assert.equal(tree._gmSmartActionPending,true,'toolbar archive suppresses delayed native successor selection');
   assert.equal(toolbar.hidden,true);assert.equal(selected.length,0);
   controller.close();assert.equal(columns.find(c=>c.id==='selectCol').hidden,false,'disabling must not restore stale visibility');
 });

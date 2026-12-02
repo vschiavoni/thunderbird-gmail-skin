@@ -155,6 +155,12 @@
     font-weight: 600 !important;
   }
 
+  /* Native rows mark positive totals with .total; account roots can expose
+   * their initialized zero after expanding. Keep empty totals out of the UI. */
+  #folderTree li:not(.total) > .container > .total-count {
+    display: none !important;
+  }
+
   #folderTree .folder-count-badge {
     background: transparent !important;
     color: inherit !important;

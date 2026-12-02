@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+## 0.35.1
+
+- Default new search result lists to descending date order, with a setting to show oldest results first instead.
+- Keep successor checkboxes unchecked after archiving, deleting or moving from the conversation toolbar, including native conversation archive actions.
+- Hide empty folder totals, including the stray zero on expanded account headings, while retaining unread and positive message counts.
 - Rebuild the native visible-row buffer after deletion or insertion, coalescing structural notifications and waiting for native row fills before decorating messages.
 - Preserve unchanged participant summaries and avoid repeated filter-array allocation during background row updates.
-
 - Keep replies with repeated external-mail warnings and German AW/WG prefixes visible in conversations.
-
 - Restore the message three-dot menu when the compact header hides Thunderbird’s native toolbar.
 
 ## 0.35.0
