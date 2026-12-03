@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.36.0
+
+- Keep conversation recipients in a separate header row and make recipient text selectable.
+- Use Thunderbird’s native message viewer by default and support folding or reopening the latest message from its header.
+- Scope Tag to the active message with its current checkmarks; keep L scoped to the conversation, including related Sent replies.
+- Group consecutive Inbox messages with the same sender and subject into one displayed row with a count.
+- Restore the native editing context menu in embedded replies.
+- Organize settings by category and add links to relevant guides.
+
 - Route the Gmail z shortcut to native mail Undo, including empty lists; honor an available label Undo action first.
 
 - Support label:unread as a status-search alias, including combined and negated queries.
