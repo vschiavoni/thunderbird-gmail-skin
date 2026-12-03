@@ -393,6 +393,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
+      const composeMenu=installComposeContextMenu(doc.defaultView);
       const reader = installReadingMode(doc.defaultView);
       const snoozeOrder=thunderGSnoozeOrder?.attach(doc.defaultView);
       readers.set(doc,reader); reader.setIndependent(independentReader);
@@ -413,7 +414,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         pages.close(); pagedDocuments.delete(doc); zoom.close();
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); labels.close();
+        nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
