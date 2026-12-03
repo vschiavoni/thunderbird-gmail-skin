@@ -45,6 +45,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
       scrollIntoView(options){this.scrolled=options},
       attachShadow(){this.shadow=node('shadow');return this.shadow},
       addEventListener(name,fn){(this.events[name]??=[]).push(fn)},removeEventListener(name,fn){this.events[name]=(this.events[name] || []).filter(item=>item!==fn)},
+      click(){this.emit('click',{target:this})},
       emit(name,event={}){for(const fn of this.events[name] || [])fn(event)}};
   }
   const layout=node(),head=node(),browsers=[],loads=[],commands=[],timers=new Map(),animationFrames=new Map(),removals=[];
@@ -134,7 +135,7 @@ test('opening a specific conversation message expands and reveals that message w
   f.loaded();toggle.emit('click');assert.notEqual(f.browsers[2].removed,true);assert.equal(f.actions.children[1].disabled,false);
   toggle.emit('click');assert.equal(f.browsers.length,3,'reopening a folded message reuses its native frame');
   const latestToggle=f.cards.children[2].children[0].children[0];latestToggle.emit('click');
-  assert.equal(f.cards.children[2].children[1].hidden,false,'latest message cannot accidentally be folded away');
+  assert.equal(f.cards.children[2].children[1].hidden,true,'the latest message can be folded while reply actions remain available');
   f.actions.children[1].emit('click');assert.deepEqual(f.commands.at(-1),['cmd_replySender','mailbox://sent/3']);
   f.reader.close();
 });
@@ -216,10 +217,10 @@ test('title aggregates labels across incoming and sent cards and stays synchroni
   assert.equal(titleTags.className,'title-tags');assert.equal(titleTags.children.length,0,'message-only label is absent from title');
   const unrelated=message(999,'unrelated','other',3),beforeTags=titleTags.children;
   f.tagListener.msgPropertyChanged(unrelated,'keywords');assert.equal(titleTags.children,beforeTags,'unrelated notifications must not rebuild the visible title');
-  assert.equal(f.cards.children[0].children[0].children[0].children[1].children[3].children.length,1);
+  assert.equal(f.cards.children[0].children[0].children[1].children.find(node=>node.className==='tags').children.length,1);
   f.anchor.tagged=false;sent.tagged=true;f.tagListener.msgPropertyChanged(sent,'keywords');
   assert.equal(titleTags.children.length,0,'sent-only labels stay on the sent message');
-  const sentTags=f.cards.children[1].children[0].children[0].children[1].children[3];
+  const sentTags=f.cards.children[1].children[0].children[1].children.find(node=>node.className==='tags');
   assert.equal(sentTags.children.length,1);
   sentTags.children[0].children[1].emit('click',{preventDefault(){},stopPropagation(){}});
   assert.equal(f.removals.at(-1).headers.length,1);assert.ok(f.removals.at(-1).headers.includes(sent));
@@ -276,7 +277,7 @@ test('each message renders its own DKIM chip and keeps tags beside the sender in
   f.anchor.getStringProperty=name=>name==='dkim_verifier@pl-result'?JSON.stringify({version:'3.0',dkim:[{result:'SUCCESS',sdid:'example.org'}]}):'work';
   await f.reader.open(f.anchor);
   const card=f.cards.children[0],sender=card.children[0].children[0].children[1];
-  assert.equal(sender.children.find(node=>node.className==='tags').children.length,0);assert.equal(card.children.filter(node=>node.className!=='gm-sent-attachments').length,2,'no separate tag row occupies body space');
+  assert.equal(card.children[0].children[1].children.find(node=>node.className==='tags').children.length,0);assert.equal(card.children.filter(node=>node.className!=='gm-sent-attachments').length,2,'no separate tag row occupies body space');
   const dkim=card.children[0].children[1].children[1];assert.equal(dkim.textContent,'DKIM verified');assert.equal(dkim.getAttribute('data-tone'),'success');
   f.anchor.getStringProperty=name=>name==='dkim_verifier@pl-result'?JSON.stringify({version:'3.0',dkim:[{result:'PERMFAIL'}]}):'work';
   f.tagListener.msgPropertyChanged(f.anchor,'dkim_verifier@pl-result');assert.equal(dkim.getAttribute('data-tone'),'failure');
@@ -398,6 +399,16 @@ function sentReplyFixture(f,key=2,id='reply',references=['a'],folder='sent') {
   header.folder.isSpecialFolder=()=>false;
   return header;
 }
+test('clicking header space folds and reopens the latest message',async()=>{
+  const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
+  const card=f.cards.children[0],header=card.children[0];
+  header.emit('click',{target:header});
+  assert.equal(header.children[0].getAttribute('aria-expanded'),'false');
+  header.emit('click',{target:header});
+  assert.equal(header.children[0].getAttribute('aria-expanded'),'true');
+  f.reader.close();
+});
+
 test('Sent notification appends and expands a reply in place, preserving existing native viewers',async()=>{
   const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
   const first=f.cards.children[0],frame=f.browsers[0];
@@ -1425,6 +1436,14 @@ test('count invalidation reports only related row anchors for a newly arrived re
   {contentType:'message/rfc822',parts:[{contentType:'text/plain',headers:{'content-type':['text/plain; format=flowed']},body:'hi'}]},
   plain('x'.repeat(262145))])assert.equal(scope.independentPlainBody(value),null);
  });
+test('small saved messages use the native reader by default without a MIME probe',async()=>{
+ const f=readerFixture();f.anchor.messageSize=200;
+ f.scope.Services.prefs.getBoolPref=(_,fallback)=>fallback;
+ assert.equal(await f.scope.loadIndependentPlainBody(f.anchor),null);
+ await f.reader.open(f.anchor);
+ assert.equal(f.browsers.length,1);
+ f.reader.close();
+});
  function directPlainFixture(){
   const f=readerFixture(),original=f.scope.ChromeUtils.importESModule;f.anchor.messageSize=200;f.scope.Services.prefs.getBoolPref=key=>key==='extensions.thunder-g.experimentalPlainText';let callback;
   f.scope.ChromeUtils.importESModule=uri=>uri.includes('gloda/MimeMessage')?{MsgHdrToMimeMessage(header,context,done,download,options){assert.equal(download,false);assert.equal(options.examineEncryptedParts,false);callback=done;}}:original(uri);
