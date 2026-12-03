@@ -46,7 +46,7 @@ test('native label command entry points cannot mutate labels while any embedded 
  const win={top,document:mailDoc,gDBView:{getSelectedMsgHdrs:()=>[]}};let numbers=0,writes=0;
  const numeric=function(){numbers++;assert.equal(this,win.commandController)};
  win.commandController={_toggleMessageTagKey:numeric,_toggleMessageTag(){},_removeAllMessageTags(){}};
- s.applyConversationLabel=()=>{writes++};s.conversationLabelScope=()=>[];
+ s.applyMessageLabels=()=>{writes++};s.conversationLabelScope=()=>[];
  s.MailServices={tags:{getAllTags:()=>[]}};
  const installed=s.installConversationLabelCommands(win);
  for(const name of ['body','subject','to','cc','bcc','identity','attachment']){

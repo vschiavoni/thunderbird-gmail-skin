@@ -6,7 +6,7 @@ function fixture(){
  const mail={accounts:{allFolders:folders,allIdentities:[]},tags:{getAllTags:()=>definitions},mfn:{addListener(listener){listeners.add(listener)},removeListener(listener){listeners.delete(listener)}}};
  const clock={setTimeout(fn){timers.set(++sequence,fn);return sequence},clearTimeout(id){timers.delete(id)}};
  const scope=require('./localization-context.cjs').createContext({MailServices:mail,console,Ci:{nsMsgFolderFlags:{Drafts:1,Inbox:2,SentMail:4},nsIMsgFolderNotificationService:{msgAdded:1,msgsClassified:2}}});
- for(const name of ['labels.js','reading.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g',name),'utf8'),scope);
+ for(const name of ['labels.js','independent-reader.js','reading.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g',name),'utf8'),scope);
  function folder(uri,owner='account',flags=0){
   const headers=[];
   const folder={URI:uri,rootFolder:{URI:owner},headers,isSpecialFolder:flag=>!!(flags&flag),
@@ -70,17 +70,15 @@ test('all explicit label operations cover the conversation, clear legacy labels,
  f.scope.applyConversationLabel([reply],'$label1',false);assert.equal(root.label,0);assert.equal(reply.label,0);
 });
 
-test('native tag and remove-all commands target conversation scope and restore original commands on disable',()=>{
- const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent'),root=f.message(inbox,'root',[],['team']),reply=f.message(sent,'reply',['root']);
- const original=()=>assert.fail('single-message native writer must not run');
- const win={gDBView:{getSelectedMsgHdrs:()=>[reply]},commandController:{_toggleMessageTag:original,_removeAllMessageTags:original}};
- // Notice presentation has separate UI tests. Capture scope without a DOM here.
- const applied=[];f.scope.applyConversationLabel=(messages,key,add)=>{
-  const scope=f.scope.conversationLabelScope(messages);applied.push({scope,key,add});
- };
- const controller=f.scope.installConversationLabelCommands(win);
- win.commandController._toggleMessageTag('project',true);assert.equal(applied[0].scope.length,2);assert.equal(applied[0].key,'project');
- win.commandController._removeAllMessageTags();assert.equal(applied[1].key,'team');assert.equal(applied[1].scope.length,2);assert.equal(applied[1].add,false);
+test('native Tag targets the active Sent card even when the Inbox selection is a different thread member',()=>{
+ const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent'),root=f.message(inbox,'root'),reply=f.message(sent,'reply',['root'],['team']);
+ const original=()=>assert.fail('unexpected native writer');
+ const win={gDBView:{getSelectedMsgHdrs:()=>[root]},commandController:{_toggleMessageTag:original,_removeAllMessageTags:original}};
+ const applied=[];f.scope.applyMessageLabels=(messages,key,add)=>applied.push({messages,key,add});
+ const controller=f.scope.installConversationLabelCommands(win,()=>reply);
+ win.commandController._toggleMessageTag('project',true);
+ win.commandController._removeAllMessageTags();
+ assert.deepEqual(applied.map(({messages,key,add})=>[messages.length,messages[0]===reply,key,add]),[[1,true,'project',true],[1,true,'team',false]]);
  controller.close();assert.equal(win.commandController._toggleMessageTag,original);assert.equal(win.commandController._removeAllMessageTags,original);
 });
 
@@ -156,4 +154,33 @@ test('copy resolution rejects a database result with a different Message-ID',()=
  const selected=f.message(inbox,'wanted',[],['project']),unrelated=f.message(sent,'other',[],['team']);
  sent.msgDatabase.getMsgHdrForMessageID=()=>unrelated;
  assert.deepEqual(Array.from(f.scope.conversationPhysicalMessages([selected],[sent])),[selected]);
+});
+
+test('Inbox label confirmation reaches Sent-only descendants in the selected account',async()=>{
+ const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent'),other=f.folder('foreign','other');
+ const root=f.message(inbox,'root'),reply=f.message(sent,'reply',['root']);
+ const next=f.message(sent,'next',['reply']),foreign=f.message(other,'foreign',['root']);
+ const unrelated=f.message(sent,'unrelated');
+ sent.messages=sent.headers;other.messages=other.headers;
+ const messages=await f.scope.listLabelMessages([root],[sent,other],f.clock,()=>false);
+ f.scope.applyConversationLabel(messages,'team',true);
+ for(const header of [root,reply,next])assert.ok(header.keys.has('team'));
+ for(const header of [foreign,unrelated])assert.ok(!header.keys.has('team'));
+});
+
+test('native Tag reopens on each of five messages without carrying over a checkmark',()=>{
+ const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent');
+ const messages=Array.from({length:5},(_,i)=>f.message(i===3?sent:inbox,String(i)));
+ messages[0].keys.add('project');
+ let active,show,checked;
+ const doc={addEventListener(_,fn){show=fn;},removeEventListener(){}};
+ const checks=f.scope.installReaderTagChecks(doc,()=>active);
+ for(const id of ['hdrTagDropdown','toolbarTagPopup','tagMenu-tagpopup','mailContext-tagpopup']){
+  for(const i of [0,1,2,3,4,0]){
+   active=messages[i];checked=true; // native tab still selects the first message
+   show({target:{id,querySelectorAll:()=>[{getAttribute:()=>'project',toggleAttribute(_,value){checked=value;}}]}});
+   assert.equal(checked,i===0);
+  }
+ }
+ checks.close();
 });

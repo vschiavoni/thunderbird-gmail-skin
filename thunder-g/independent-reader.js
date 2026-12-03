@@ -1348,10 +1348,10 @@ function installIndependentReader(win) {
       for(const tag of tags){
         const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color);
         chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;bindLabelNavigation(label,tag,win);
-        const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this conversation`);
+        const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);
         remove.addEventListener('click',event=>{
           event.preventDefault();event.stopPropagation();if(closed || token!==ticket)return;
-          try{applyConversationLabel(currentHeaders,tag.key,false,win,refreshTags);if(tag.key===`$label${header.label}`)header.label=0;refreshTags();}
+          try{setMessageTag(header,tag.key,false);}
           catch(_){remove.title='Could not remove label. Try again.';}
         });
         chip.append(label,remove);messageTags.append(chip);
@@ -1837,7 +1837,7 @@ function installIndependentReader(win) {
   function setMessageTag(header,key,add) {
     if(closed || !currentHeaders.includes(header))return;
     activateMessage(header);
-    applyConversationLabel(currentHeaders,key,add,win,refreshTags);
+    applyMessageLabels([header],key,add,win,refreshTags);
     if(!add && header.label && key===`$label${header.label}`)header.label=0;
     refreshTags();
   }
@@ -1846,7 +1846,7 @@ function installIndependentReader(win) {
     activateMessage(header);
     const tags=MailServices.tags.getAllTags();
     if(number===0) {
-      for(const tag of tags)if(currentHeaders.some(message=>assignedTags(message,[tag]).length))setMessageTag(header,tag.key,false);
+      for(const tag of tags)if(assignedTags(header,[tag]).length)setMessageTag(header,tag.key,false);
       return;
     }
     const tag=tags[number-1];if(!tag)return;
@@ -1961,6 +1961,7 @@ function installIndependentReader(win) {
       else runCommand(command,target);
     },
     print(){runCommand('cmd_print')},
+    getActiveMessage(){return host.hidden ? null : activeHeader;},
     getMessages(){return resolving || host.hidden?[]:currentHeaders.slice()}
   };
 }
