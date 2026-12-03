@@ -1,4 +1,40 @@
 {
+  "list_details": {
+    "message": "Anteprime, stelle e indicatori dei thread"
+  },
+  "search_details": {
+    "message": "Risultati di ricerca"
+  },
+  "settings_general": {
+    "message": "Generali"
+  },
+  "setup_guide": {
+    "message": "Guida alla configurazione"
+  },
+  "dock_guide": {
+    "message": "Icone del Dock"
+  },
+  "search_guide": {
+    "message": "Guida alla ricerca"
+  },
+  "labels_guide": {
+    "message": "Organizzare le etichette"
+  },
+  "reader_guide": {
+    "message": "Guida al lettore"
+  },
+  "backup_guide": {
+    "message": "Backup e ripristino delle etichette"
+  },
+  "gmail_guide": {
+    "message": "Guida all’importazione da Gmail"
+  },
+  "shortcuts_guide": {
+    "message": "Scorciatoie da tastiera"
+  },
+  "logos_guide": {
+    "message": "Come funzionano i loghi"
+  },
   "use_google_fonts": {
     "message": "Usa i font Google"
   },
