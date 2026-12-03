@@ -73,6 +73,11 @@ test('single click opens the current-tab reader, back restores the list, and dou
   vm.runInContext('gmailShortcutsEnabled=true',scope);
   tree.selectedIndex=0;tree.selectedIndices=[0];
   const key=(letter,target={closest:()=>null},modifiers={})=>{const event={key:letter,target,...modifiers,preventDefault(){},stopImmediatePropagation(){}};for(const handler of documentEvents.keydown)handler(event)};
+  let mailUndos=0;
+  win.top.DefaultController={isCommandEnabled:name=>name==='cmd_undo',doCommand(name){assert.equal(name,'cmd_undo');mailUndos++}};
+  win.gDBView={rowCount:0};key('z');assert.equal(mailUndos,1,'undo works after deleting the last row');
+  win.gDBView=undefined;key('z');assert.equal(mailUndos,2,'undo does not require an active message view');
+  win.gDBView=initialView;
   key('j');
   assert.equal(tree._gmKeyboardCursor?.index,1,'j advances the keyboard cursor');
   assert.equal(tree.selectedIndex,0,'j keeps native selection in place');
@@ -507,4 +512,14 @@ test('label popup remains anchored to the fixed header after archive hides or in
  assert.equal(scope.labelPickerAnchor(doc,toolbar,button,list),header,'pending layout after row removal also uses the stable header');
  button.isConnected=false;
  assert.equal(scope.labelPickerAnchor(doc,toolbar,button,list),header,'detached toolbar buttons cannot be popup anchors');
+});
+
+
+test('mail undo uses the main-window controller and honors enabled state and label actions',()=>{
+ const calls=[],controller={isCommandEnabled:()=>false,doCommand:name=>calls.push(name)};
+ const win={top:{DefaultController:controller},commandController:{isCommandEnabled(){throw Error('wrong controller')}}};
+ assert.equal(scope.undoGmailMailAction(win),false);assert.equal(calls.length,0);
+ controller.isCommandEnabled=()=>true;assert.equal(scope.undoGmailMailAction(win),true);assert.deepEqual(calls,['cmd_undo']);
+ let labels=0;vm.runInContext('globalThis.testLabelUndo=(win,fn)=>conversationActionUndos.set(win,fn);globalThis.clearLabelUndo=win=>conversationActionUndos.delete(win);',scope);
+ scope.testLabelUndo(win,()=>{labels++;return true});assert.equal(scope.undoGmailMailAction(win),true);assert.equal(labels,1);assert.equal(calls.length,1,'label undo does not undo an unrelated move');scope.clearLabelUndo(win);
 });

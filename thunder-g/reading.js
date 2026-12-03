@@ -237,6 +237,18 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
   return [...physical.values()];
 }
 const conversationLabelNotices = new WeakMap();
+const conversationActionUndos = new WeakMap();
+function undoGmailMailAction(win){
+  const undo=conversationActionUndos.get(win);
+  if(undo)return undo();
+  const main=win.top || win;
+  // Mail undo lives on the top-level DefaultController, not about:3pane's
+  // message command controller. Do not dispatch generic editor undo here.
+  const controller=main.DefaultController || main.controllers?.getControllerForCommand?.('cmd_undo');
+  if(!controller?.isCommandEnabled?.('cmd_undo'))return false;
+  controller.doCommand('cmd_undo');return true;
+}
+
 function showConversationLabelNotice(win, name, add, undo) {
   showConversationActionNotice(win,add ? gmText("Conversation added to $1", name) : gmText("Conversation removed from $1", name),undo,gmText("Could not undo the label change."));
 }
@@ -267,7 +279,9 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
   dismiss.textContent = '×';
   dismiss.setAttribute('aria-label',gmText("Dismiss"));
   dismiss.style.cssText = actionStyle + 'inline-size:24px!important;block-size:28px;padding:0!important;color:inherit;font:400 20px/1 sans-serif;';
+  const keyboardUndo=()=>{if(button.disabled)return false;button.click();return true;};
   function close() {
+    if(conversationActionUndos.get(win)===keyboardUndo)conversationActionUndos.delete(win);
     win.clearTimeout(timer);
     notice.remove();
     conversationLabelNotices.delete(win);
@@ -290,6 +304,7 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
   doc.documentElement.append(notice);
   const timer = win.setTimeout(close,10000);
   conversationLabelNotices.set(win,close);
+  if(undo)conversationActionUndos.set(win,keyboardUndo);
 }
 
 function applyConversationLabel(messages, key, add, win=null, refresh=null) {
@@ -817,6 +832,7 @@ function installReadingMode(win) {
     if(action==='search'){
       return focusGmailSearch(win);
     }
+    if(action==='undo')return undoGmailMailAction(win);
     if(action==='help'){
       if(!shortcutHelp){
         shortcutHelp=doc.createElement('dialog');
@@ -924,7 +940,7 @@ function installReadingMode(win) {
     if(action==='labels'){showLabels(toolbar.hidden?tree:labelsButton);return true;}
     if(action==='move'){movePopup.openPopup(toolbar.hidden?tree:moveButton,'after_start',0,0,false,false);return true;}
     if(action==='snooze'){if(!snoozeButton.disabled)snoozeButton.click();return true;}
-    const commands={archive:'cmd_archive',delete:'cmd_deleteMessage',spam:'cmd_markAsJunk',star:'cmd_markAsFlagged',read:'cmd_markAsRead',unread:'cmd_markAsUnread',undo:'cmd_undo'};
+    const commands={archive:'cmd_archive',delete:'cmd_deleteMessage',spam:'cmd_markAsJunk',star:'cmd_markAsFlagged',read:'cmd_markAsRead',unread:'cmd_markAsUnread'};
     if(commands[action]){command(commands[action],['archive','delete','spam','unread'].includes(action));return true;}
     return false;
   }

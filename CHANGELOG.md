@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Route the Gmail z shortcut to native mail Undo, including empty lists; honor an available label Undo action first.
+
 - Support label:unread as a status-search alias, including combined and negated queries.
 
 - Focus Thunderbird 161’s actual search input with the Gmail / shortcut.
