@@ -45,6 +45,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
       scrollIntoView(options){this.scrolled=options},
       attachShadow(){this.shadow=node('shadow');return this.shadow},
       addEventListener(name,fn){(this.events[name]??=[]).push(fn)},removeEventListener(name,fn){this.events[name]=(this.events[name] || []).filter(item=>item!==fn)},
+      click(){this.emit('click',{target:this})},
       emit(name,event={}){for(const fn of this.events[name] || [])fn(event)}};
   }
   const layout=node(),head=node(),browsers=[],loads=[],commands=[],timers=new Map(),animationFrames=new Map(),removals=[];
@@ -70,6 +71,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
       ab:{cardForEmailAddress:()=>photo?{photoURL:photo}:null},tags:{getAllTags:()=>tags},
       mfn:{addListener(fn){tagListener=fn},removeListener(fn){removedListener=fn}}},
     assignedTags:header=>header.tagged?tags:[],chipColors:()=>({background:'#ddeeff',foreground:'#123456'}),
+    applyMessageLabels(headers,key,add){removals.push({headers,key,add});for(const header of headers)header.tagged=add},
     applyConversationLabel(headers,key,add){removals.push({headers,key,add});for(const header of headers)header.tagged=add},
     createPreviewQueue:()=>({get:()=>'<img src=x onerror=bad()>',close(){}}),
     cachedMessagePreview:()=>'<img src=x onerror=bad()>',installMailZoom:()=>({close(){zoomClosed++}}),ChromeUtils:{importESModule:()=>({UIFontSize:{}})}});
@@ -133,7 +135,7 @@ test('opening a specific conversation message expands and reveals that message w
   f.loaded();toggle.emit('click');assert.notEqual(f.browsers[2].removed,true);assert.equal(f.actions.children[1].disabled,false);
   toggle.emit('click');assert.equal(f.browsers.length,3,'reopening a folded message reuses its native frame');
   const latestToggle=f.cards.children[2].children[0].children[0];latestToggle.emit('click');
-  assert.equal(f.cards.children[2].children[1].hidden,false,'latest message cannot accidentally be folded away');
+  assert.equal(f.cards.children[2].children[1].hidden,true,'the latest message can be folded while reply actions remain available');
   f.actions.children[1].emit('click');assert.deepEqual(f.commands.at(-1),['cmd_replySender','mailbox://sent/3']);
   f.reader.close();
 });
@@ -215,18 +217,18 @@ test('title aggregates labels across incoming and sent cards and stays synchroni
   assert.equal(titleTags.className,'title-tags');assert.equal(titleTags.children.length,0,'message-only label is absent from title');
   const unrelated=message(999,'unrelated','other',3),beforeTags=titleTags.children;
   f.tagListener.msgPropertyChanged(unrelated,'keywords');assert.equal(titleTags.children,beforeTags,'unrelated notifications must not rebuild the visible title');
-  assert.equal(f.cards.children[0].children[0].children[0].children[1].children[3].children.length,1);
+  assert.equal(f.cards.children[0].children[0].children[1].children.find(node=>node.className==='tags').children.length,1);
   f.anchor.tagged=false;sent.tagged=true;f.tagListener.msgPropertyChanged(sent,'keywords');
   assert.equal(titleTags.children.length,0,'sent-only labels stay on the sent message');
-  const sentTags=f.cards.children[1].children[0].children[0].children[1].children[3];
+  const sentTags=f.cards.children[1].children[0].children[1].children.find(node=>node.className==='tags');
   assert.equal(sentTags.children.length,1);
   sentTags.children[0].children[1].emit('click',{preventDefault(){},stopPropagation(){}});
-  assert.equal(f.removals.at(-1).headers.length,2);assert.ok(f.removals.at(-1).headers.includes(sent));
+  assert.equal(f.removals.at(-1).headers.length,1);assert.ok(f.removals.at(-1).headers.includes(sent));
   assert.equal(sentTags.children.length,0);
   sent.tagged=false;f.tagListener.msgPropertyChanged(sent,'keywords');assert.equal(titleTags.children.length,0);
   f.reader.close();
 });
-test('numeric shortcuts and native tag menu label the whole conversation while retaining the active card',async()=>{
+test('numeric shortcuts and native tag menu label only the targeted message',async()=>{
   const f=readerFixture(),sent=f.prepare(message(2,'sent','sent',2)),latest=f.prepare(message(3,'latest','inbox',3));
   f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[f.anchor,sent,latest][i]})};
   await f.reader.open(f.anchor);f.loaded();
@@ -238,16 +240,16 @@ test('numeric shortcuts and native tag menu label the whole conversation while r
   assert.equal(f.cards.children[2].getAttribute('data-active-message'),undefined);
   const event=()=>({key:'1',target:{closest:()=>null},preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true}});
   const key=event();assert.equal(f.reader.handleTagKey(key),true);assert.equal(key.prevented,true);
-  assert.equal(sent.tagged,true);assert.equal(f.anchor.tagged,true);assert.equal(latest.tagged,true);
-  assert.equal(f.removals[0].headers.length,3);assert.ok(f.removals[0].headers.includes(sent));
-  f.reader.handleTagKey(event());assert.equal(sent.tagged,false,'pressing 1 twice removes the label from every reply');
+  assert.equal(sent.tagged,true);assert.notEqual(f.anchor.tagged,true);assert.notEqual(latest.tagged,true);
+  assert.equal(f.removals[0].headers.length,1);assert.ok(f.removals[0].headers.includes(sent));
+  f.reader.handleTagKey(event());assert.equal(sent.tagged,false,'pressing 1 twice removes the label from this reply');
   const frame=f.browsers.at(-1);frame.contentWindow.commandController._toggleMessageTagKey(1);
-  assert.equal(f.removals.at(-1).headers.length,3,'native menu and command routing label the entire thread');
+  assert.equal(f.removals.at(-1).headers.length,1,'native menu targets one message');
   frame.contentWindow.commandController._toggleMessageTag('work',false);assert.equal(sent.tagged,false);
   f.cards.children[2].emit('pointerdown');f.reader.handleTagKey(event());assert.equal(latest.tagged,true);
   assert.deepEqual(active(),[f.cards.children[2]]);
   // Events originating inside another message use that document, even if focus tracking was stale.
-  f.reader.handleTagKey({...event(),currentTarget:frame.contentDocument});assert.equal(sent.tagged,false);
+  f.reader.handleTagKey({...event(),currentTarget:frame.contentDocument});assert.equal(sent.tagged,true);assert.equal(latest.tagged,true);
   assert.deepEqual(active(),[f.cards.children[1]],'document-based key routing also corrects the visible marker');
   f.cards.children[0].emit('focusin');assert.deepEqual(active(),[f.cards.children[0]],'keyboard focus on a folded card selects only that message');
   assert.notEqual(f.anchor.tagged,true,'moving focus never changes labels');
@@ -275,7 +277,7 @@ test('each message renders its own DKIM chip and keeps tags beside the sender in
   f.anchor.getStringProperty=name=>name==='dkim_verifier@pl-result'?JSON.stringify({version:'3.0',dkim:[{result:'SUCCESS',sdid:'example.org'}]}):'work';
   await f.reader.open(f.anchor);
   const card=f.cards.children[0],sender=card.children[0].children[0].children[1];
-  assert.equal(sender.children.find(node=>node.className==='tags').children.length,0);assert.equal(card.children.filter(node=>node.className!=='gm-sent-attachments').length,2,'no separate tag row occupies body space');
+  assert.equal(card.children[0].children[1].children.find(node=>node.className==='tags').children.length,0);assert.equal(card.children.filter(node=>node.className!=='gm-sent-attachments').length,2,'no separate tag row occupies body space');
   const dkim=card.children[0].children[1].children[1];assert.equal(dkim.textContent,'DKIM verified');assert.equal(dkim.getAttribute('data-tone'),'success');
   f.anchor.getStringProperty=name=>name==='dkim_verifier@pl-result'?JSON.stringify({version:'3.0',dkim:[{result:'PERMFAIL'}]}):'work';
   f.tagListener.msgPropertyChanged(f.anchor,'dkim_verifier@pl-result');assert.equal(dkim.getAttribute('data-tone'),'failure');
@@ -357,7 +359,7 @@ test('actual body context menu is routed from the outer inbox to the exact embed
   assert.deepEqual(shown,[[100,200,true]]);assert.equal(contexts[0][0],event.data);assert.equal(contexts[0][1],actorContext);
   assert.equal(f.cards.children[1].getAttribute('aria-current'),'true');
   win.commandController._toggleMessageTag('work',true);
-  assert.equal(sent.tagged,true);assert.equal(f.anchor.tagged,true);assert.equal(latest.tagged,true);
+  assert.equal(sent.tagged,true);assert.notEqual(f.anchor.tagged,true);assert.notEqual(latest.tagged,true);
   assert.equal(f.win.openContextMenu(event,{}),false,'unrelated browsers retain the native path');
   delete win.mailContextMenu;
   assert.equal(f.win.openContextMenu(event,frame.pane),true,'an unavailable message menu must not label the inbox selection');
@@ -397,6 +399,16 @@ function sentReplyFixture(f,key=2,id='reply',references=['a'],folder='sent') {
   header.folder.isSpecialFolder=()=>false;
   return header;
 }
+test('clicking header space folds and reopens the latest message',async()=>{
+  const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
+  const card=f.cards.children[0],header=card.children[0];
+  header.emit('click',{target:header});
+  assert.equal(header.children[0].getAttribute('aria-expanded'),'false');
+  header.emit('click',{target:header});
+  assert.equal(header.children[0].getAttribute('aria-expanded'),'true');
+  f.reader.close();
+});
+
 test('Sent notification appends and expands a reply in place, preserving existing native viewers',async()=>{
   const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
   const first=f.cards.children[0],frame=f.browsers[0];
@@ -1424,6 +1436,14 @@ test('count invalidation reports only related row anchors for a newly arrived re
   {contentType:'message/rfc822',parts:[{contentType:'text/plain',headers:{'content-type':['text/plain; format=flowed']},body:'hi'}]},
   plain('x'.repeat(262145))])assert.equal(scope.independentPlainBody(value),null);
  });
+test('small saved messages use the native reader by default without a MIME probe',async()=>{
+ const f=readerFixture();f.anchor.messageSize=200;
+ f.scope.Services.prefs.getBoolPref=(_,fallback)=>fallback;
+ assert.equal(await f.scope.loadIndependentPlainBody(f.anchor),null);
+ await f.reader.open(f.anchor);
+ assert.equal(f.browsers.length,1);
+ f.reader.close();
+});
  function directPlainFixture(){
   const f=readerFixture(),original=f.scope.ChromeUtils.importESModule;f.anchor.messageSize=200;f.scope.Services.prefs.getBoolPref=key=>key==='extensions.thunder-g.experimentalPlainText';let callback;
   f.scope.ChromeUtils.importESModule=uri=>uri.includes('gloda/MimeMessage')?{MsgHdrToMimeMessage(header,context,done,download,options){assert.equal(download,false);assert.equal(options.examineEncryptedParts,false);callback=done;}}:original(uri);
@@ -1632,4 +1652,20 @@ test('Sandra reply with repeated external warnings and German reply prefixes rem
  const unrelated=message(5,'unrelated');unrelated.mime2DecodedSubject=root.mime2DecodedSubject;
  const isolated=await scope.independentConversation({},unrelated,null).promise;
  assert.equal(isolated.messages.length,1,'normalizing prefixes never discovers unrelated messages by subject');
+});
+
+test('consecutive same-sender subjects stop at an intervening row in either direction',async()=>{
+ const f=readerFixture(),rows=[f.anchor,...[2,3,4,5].map(i=>f.prepare(message(i,String(i))))];
+ for(const row of rows)row.author='sender@example.org';
+ rows[2].author='different@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ f.win.gDBView={rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.indexOf(h)};
+ await f.reader.open(rows[1]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2]);
+ await f.reader.open(rows[3]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4,5]);
+ rows[4].mime2DecodedSubject='Different subject';
+ await f.reader.open(rows[3]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4]);
+ f.reader.close();
 });

@@ -270,6 +270,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     const searchViews=new Map();
     let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
+    const tagMenus=new Map();
     const pagedDocuments = new Map(), zoomWindows = new Map();
     const fontSize = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs").UIFontSize;
     const todayWindows = new Set();
@@ -331,8 +332,19 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     let closed = false;
     const attach = doc => {
       if (!closed) loadTypography(doc);
+      if(!closed && ['about:3pane','about:message','chrome://messenger/content/messenger.xhtml'].includes(doc?.documentURI) && !tagMenus.has(doc)){
+        const checks=installReaderTagChecks(doc,()=>{
+          if(doc.documentURI==='about:message')return doc.defaultView.gMessage;
+          const pane=doc.getElementById('tabmail')?.currentAbout3Pane;
+          return readers.get(pane?.document || doc)?.getActiveMessage?.();
+        });
+        tagMenus.set(doc,checks);
+        doc.defaultView.addEventListener('unload',event=>{
+          if(event.target===doc){checks.close();tagMenus.delete(doc);}
+        });
+      }
       if(!closed && ['about:3pane','about:message'].includes(doc?.documentURI) && doc.defaultView?.commandController && !labelCommandDocuments.has(doc)){
-        const controller=installConversationLabelCommands(doc.defaultView);labelCommandDocuments.set(doc,controller);
+        const controller=installConversationLabelCommands(doc.defaultView,()=>readers.get(doc)?.getActiveMessage?.());labelCommandDocuments.set(doc,controller);
         doc.defaultView.addEventListener('unload',()=>{controller.close();labelCommandDocuments.delete(doc);},{once:true});
       }
       if (!closed && doc?.documentURI === "chrome://messenger/content/multimessageview.xhtml") {
@@ -381,6 +393,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
+      const composeMenu=installComposeContextMenu(doc.defaultView);
       const reader = installReadingMode(doc.defaultView);
       const snoozeOrder=thunderGSnoozeOrder?.attach(doc.defaultView);
       readers.set(doc,reader); reader.setIndependent(independentReader);
@@ -401,7 +414,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         pages.close(); pagedDocuments.delete(doc); zoom.close();
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); labels.close();
+        nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
@@ -431,6 +444,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         nativeComposeAutosaves.set(win,installNativeChangeAutosave(win));return;
       }
       loadSkin(win);
+      if(win.document.documentURI==='chrome://messenger/content/messenger.xhtml')attach(win.document);
       if(win.document.documentURI==='chrome://messenger/content/messenger.xhtml' && !gmailSearchWindows.has(win))
         gmailSearchWindows.set(win,installGmailSearch(win,MailServices,undefined,undefined,undefined,{enabled:()=>inPlaceSearch,newestFirst:()=>searchNewestFirst,beforeSearch:pane=>readers.get(pane.document)?.showList()}));
       if(win.document.documentURI==='chrome://messenger/content/messenger.xhtml' && !startupWindows.has(win)) {
@@ -488,6 +502,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       gmailImporter?.close(); gmailImporter=null;
       labelBackupController?.close();labelBackupController=null;
       conversationLabelInheritance?.close();conversationLabelInheritance=null;
+      for(const checks of tagMenus.values())checks.close();tagMenus.clear();
       for(const controller of labelCommandDocuments.values())controller.close();labelCommandDocuments.clear();
       for(const close of [...dkimPopups])close();openIndependentDkimPopup=null;
       verifyIndependentDkim=null;

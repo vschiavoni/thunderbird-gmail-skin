@@ -204,6 +204,25 @@ function installNativeChangeAutosave(native) {
 // Keep the full native compose document alive independently of conversation navigation.
 var inlineReplyEnabled=false;
 var inlineNewMessageEnabled=false;
+// Thunderbird sends the editor actor's context menu to the active mail tab.
+// The embedded compose window owns the popup, selection and spelling commands.
+function installComposeContextMenu(win){
+  const original=win.openContextMenu;
+  function route(message,browser,actor){
+    const editor=actor?.manager?.browsingContext?.embedderElement;
+    const target=editor?.id==='messageEditor'?editor:browser;
+    const doc=target?.ownerDocument;
+    if(target?.id==='messageEditor' && doc?.documentURI==='chrome://messenger/content/messengercompose/messengercompose.xhtml' &&
+       typeof doc.defaultView.openContextMenu==='function'){
+      doc.defaultView.openContextMenu(message,target,actor);
+      return true;
+    }
+    return original?.call(this,message,browser,actor);
+  }
+  win.openContextMenu=route;
+  return {close(){if(win.openContextMenu===route)win.openContextMenu=original;}};
+}
+
 var inlineComposeControllers=new WeakMap();
 // Keep each native editor alive while switching between minimized drafts.
 function sameInlineDraft(left, right) {

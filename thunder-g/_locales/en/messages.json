@@ -1,4 +1,40 @@
 {
+  "list_details": {
+    "message": "Previews, stars and thread markers"
+  },
+  "search_details": {
+    "message": "Search results"
+  },
+  "settings_general": {
+    "message": "General"
+  },
+  "setup_guide": {
+    "message": "Setup guide"
+  },
+  "dock_guide": {
+    "message": "Dock icons"
+  },
+  "search_guide": {
+    "message": "Search guide"
+  },
+  "labels_guide": {
+    "message": "Working with labels"
+  },
+  "reader_guide": {
+    "message": "Reader guide"
+  },
+  "backup_guide": {
+    "message": "Back up and restore labels"
+  },
+  "gmail_guide": {
+    "message": "Gmail import guide"
+  },
+  "shortcuts_guide": {
+    "message": "Keyboard reference"
+  },
+  "logos_guide": {
+    "message": "How sender logos work"
+  },
   "use_google_fonts": {
     "message": "Use Google fonts"
   },

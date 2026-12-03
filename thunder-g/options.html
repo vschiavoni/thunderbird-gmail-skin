@@ -23,6 +23,7 @@
     <div class="settings-layout">
       <aside>
         <nav aria-label="Settings sections" data-i18n-aria-label="settings_sections_2e7109b">
+          <a href="#recommended"><span data-i18n="settings_general">General</span></a>
           <a id="appearance-nav" href="#appearance"><span data-i18n="settings_appearance">Appearance</span></a>
           <a href="#inbox"><span data-i18n="inbox_44caf74">Inbox</span></a>
           <a href="#conversations"><span data-i18n="conversations_07c59b4">Conversations</span></a>
@@ -30,7 +31,7 @@
           <a href="#writing"><span data-i18n="writing_2dabb83">Writing</span></a>
           <a href="#sender-logos"><span data-i18n="sender_logos_f3c497a">Sender logos</span></a>
         </nav>
-        <p class="nav-note"><span data-i18n="changes_save_automatically_b3fdb8c">Changes save automatically.</span><br><span data-i18n="your_choices_stay_after_restart_8057221">Your choices stay after restart.</span></p>
+        <p class="nav-note"><span data-i18n="changes_save_automatically_b3fdb8c">Changes save automatically.</span></p>
       </aside>
 
       <main>
@@ -48,6 +49,7 @@
 
         <section id="recommended" aria-labelledby="recommended-title">
           <div class="section-heading"><h2 id="recommended-title" data-i18n="quick_setup_24cc244">Quick setup</h2></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/settings.md#quick-setup" target="_blank" rel="noopener noreferrer" data-i18n="setup_guide">Setup guide</a></div>
           <p data-i18n="enable_the_conversation_reader_compact_threads_in_wi_132749e">Enable the conversation reader, in-window replies and writing, thread guides, autosave, and 50 messages per page. Hide Today Pane and column headers.</p>
           <p class="section-note" data-i18n="your_language_gmail_connection_and_sender_logo_prefe_e7d9fdd">Your language, Gmail connection, and sender-logo preferences stay unchanged.</p>
           <button id="apply-recommended" type="button" data-i18n="apply_recommended_c7620fb" disabled>Apply recommended</button>
@@ -56,6 +58,7 @@
 
         <section id="appearance" aria-labelledby="appearance-title">
           <div class="section-heading"><h2 id="appearance-title" data-i18n="settings_appearance">Appearance</h2></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/settings.md#dock-icon-macos" target="_blank" rel="noopener noreferrer" data-i18n="dock_guide">Dock icons</a></div>
           <div class="setting-row">
             <div class="setting-copy">
               <label for="google-fonts" data-i18n="use_google_fonts">Use Google fonts</label>
@@ -84,6 +87,7 @@
         </section>
         <section id="inbox" aria-labelledby="inbox-title">
           <div class="section-heading"><h2 id="inbox-title"><span data-i18n="inbox_44caf74">Inbox</span></h2><p><span data-i18n="a_little_more_room_for_your_messages_c21d065">A little more room for your messages.</span></p></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/search.md" target="_blank" rel="noopener noreferrer" data-i18n="search_guide">Search guide</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/labels.md" target="_blank" rel="noopener noreferrer" data-i18n="labels_guide">Working with labels</a></div>
           <details id="sidebar-settings"><summary>Sidebar options</summary><div class="details-content">
             <p>Folder modes, display controls and section order previously available from the sidebar menus.</p>
             <div id="sidebar-options"></div><div id="sidebar-mode-order"></div>
@@ -101,6 +105,7 @@
             <div class="setting-copy"><label for="hide-today-pane"><span data-i18n="hide_today_pane_ad209bb">Hide Today Pane</span></label><p id="today-pane-help"><span data-i18n="hide_the_calendar_pane_and_its_toggle_to_leave_more__42013ed">Hide the calendar pane and its toggle to leave more room for mail.</span></p></div>
             <input class="switch" id="hide-today-pane" type="checkbox" role="switch" aria-describedby="today-pane-help">
           </div>
+          <details class="settings-group"><summary data-i18n="list_details">Previews, stars and thread markers</summary>
           <div class="setting-row">
             <div class="setting-copy">
               <label for="preview-trimming">Customize message previews</label>
@@ -143,6 +148,8 @@
             <div class="setting-copy"><label for="thread-guides"><span data-i18n="show_thread_connection_lines_419dbd7">Show thread connection lines</span></label><p id="thread-guides-help"><span data-i18n="a_subtle_line_connects_messages_in_expanded_threads__34c9431">A subtle line connects messages in expanded threads. Enabled by default; applies immediately.</span></p></div>
             <input class="switch" id="thread-guides" type="checkbox" role="switch" aria-describedby="thread-guides-help">
           </div>
+          </details>
+          <details class="settings-group"><summary data-i18n="search_details">Search results</summary>
           <div class="setting-row">
             <div class="setting-copy"><label for="search-results-as-list"><span data-i18n="always_show_search_results_as_a_list_56b900d">Always show search results as a list</span></label><p id="search-list-help"><span data-i18n="open_global_searches_in_the_styled_message_list_enab_d158989">Open global searches in the styled message list. Enabled by default. Turn off for Thunderbird’s timeline and faceted results. Applies to new searches.</span></p></div>
             <input class="switch" id="search-results-as-list" type="checkbox" role="switch" aria-describedby="search-list-help">
@@ -156,11 +163,13 @@
             <input class="switch" id="in-place-search" type="checkbox" role="switch" aria-describedby="in-place-search-help">
           </div>
           <p id="in-place-search-status" role="status"></p>
+          </details>
           <details><summary><span data-i18n="about_your_existing_layout_5cd284f">About your existing layout</span></summary><div class="details-content"><p><span data-i18n="your_columns_density_and_interface_font_size_stay_na_9ade245">Your columns, density and interface font size stay native. Page totals include messages inside collapsed threads; scrolling follows visible rows.</span></p><p><span data-i18n="hiding_today_pane_applies_immediately_turning_it_off_0fc7cd6">Hiding Today Pane applies immediately. Turning it off restores Thunderbird’s existing visibility setting without changing calendar preferences.</span></p></div></details>
         </section>
 
         <section id="conversations" aria-labelledby="conversations-title">
           <div class="section-heading"><div class="heading-line"><h2 id="conversations-title"><span data-i18n="conversations_07c59b4">Conversations</span></h2><span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></div><p><span data-i18n="read_the_conversation_together_including_your_sent_r_f74cc40">Read the conversation together, including your sent replies.</span></p></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/settings.md#conversations" target="_blank" rel="noopener noreferrer" data-i18n="reader_guide">Reader guide</a></div>
           <div class="setting-row">
             <div class="setting-copy"><label for="read-timing" data-i18n="read_timing_title">Mark messages as read</label><p id="read-timing-help" data-i18n="read_timing_help">Choose when displayed messages become read. Uses Thunderbird’s native setting; applies to messages opened afterward. Never keeps them unread until you mark them manually.</p></div>
             <select id="read-timing" aria-describedby="read-timing-help" disabled>
@@ -186,6 +195,7 @@
 
         <section id="import-export" aria-labelledby="import-export-title">
           <div class="section-heading"><h2 id="import-export-title" data-i18n="import_export_title">Import/Export</h2></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/label-backup.md" target="_blank" rel="noopener noreferrer" data-i18n="backup_guide">Back up and restore labels</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/gmail-import.md" target="_blank" rel="noopener noreferrer" data-i18n="gmail_guide">Gmail import guide</a></div>
           <div class="import-export-group" role="region" id="label-backup-section" aria-labelledby="label-backup-title">
             <div class="section-heading"><h3 id="label-backup-title" data-i18n="label_backup_title">Back up labels and message assignments</h3><p data-i18n="label_backup_intro">Move your Thunder-G labels to another computer after downloading your mail again.</p></div>
             <p data-i18n="label_backup_contents">One file keeps label names, colors, nesting, visibility and their message assignments. Message text, attachments and account credentials are excluded.</p>
@@ -242,6 +252,7 @@
 
         <section id="writing" aria-labelledby="writing-title">
           <div class="section-heading"><h2 id="writing-title"><span data-i18n="writing_2dabb83">Writing</span></h2><p><span data-i18n="your_native_composer_with_a_place_in_the_current_win_f65c26f">Your native composer, with a place in the current window.</span></p></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/keyboard-shortcuts.md" target="_blank" rel="noopener noreferrer" data-i18n="shortcuts_guide">Keyboard reference</a></div>
           <div class="setting-row">
             <div class="setting-copy"><label for="inline-new-message"><span data-i18n="write_new_messages_in_this_window_e4d5bf5">Write new messages in this window</span> <span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></label><p id="new-message-help"><span data-i18n="start_in_a_floating_panel_resize_it_expand_it_beside_11127a6">Start in a floating panel. Resize it, expand it beside the sidebar, or open a separate window. Off by default.</span></p></div>
             <input class="switch" id="inline-new-message" type="checkbox" role="switch" aria-describedby="new-message-help">
@@ -271,6 +282,7 @@
 
         <section id="sender-logos" aria-labelledby="logos-title">
           <div class="section-heading"><h2 id="logos-title"><span data-i18n="sender_logos_f3c497a">Sender logos</span></h2><p><span data-i18n="optional_domain_logos_alongside_your_messages_c4f6e1c">Optional domain logos alongside your messages.</span></p></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/settings.md#sender-logos" target="_blank" rel="noopener noreferrer" data-i18n="logos_guide">How sender logos work</a></div>
           <div class="setting-row">
             <div class="setting-copy"><label for="bimi-enabled"><span data-i18n="show_sender_logos_with_bimi_f5ad9b1">Show sender logos with BIMI</span></label><p id="bimi-help"><span data-i18n="looks_up_the_sender_s_bimi_dns_record_and_downloads__5b7736e">Looks up the sender’s BIMI DNS record and downloads its advertised HTTPS SVG logo. Off by default.</span></p></div>
             <input class="switch" id="bimi-enabled" type="checkbox" role="switch" aria-describedby="bimi-help logo-privacy">

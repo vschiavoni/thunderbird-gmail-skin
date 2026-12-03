@@ -1323,3 +1323,30 @@ test('a structural rebuild fills new visible rows in the same frame before paint
  const jobs=[...frames.values()];frames.clear();jobs.forEach(fn=>fn());
  assert.equal(painted,1,'visible row content exists before the rebuild frame paints');assert.equal(frames.size,0,'no second-frame fill is left pending');close();
 });
+
+test('three consecutive HotCRP notifications paint one sender and a count of three',()=>{
+  let draw;
+  const headers=['HotCRP','HotCRP','HotCRP','Someone','HotCRP'].map(author=>({
+    author:author+'@example.org',mime2DecodedSubject:'Update #595',folder:{URI:'inbox'}
+  }));
+  const rows=headers.map((_,index)=>{
+    let badge;
+    const sender={append(node){badge=node;node.parentNode=sender;}};
+    return {index,dataset:{},hasAttribute:()=>false,toggleAttribute(_,value){this.folded=value;},
+      querySelector:selector=>selector==='.gm-thread-count'?badge:sender,get badge(){return badge;}};
+  });
+  const tree={querySelectorAll:()=>rows,addEventListener(){},removeEventListener(){}};
+  const win={document:{createElement:()=>({remove(){}})},gDBView:{getMsgHdrAt:i=>headers[i]},
+    requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class {observe(){} disconnect(){}}};
+  const saved=scope.MailServices;
+  scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
+  try{
+    const controller=scope.installConsecutiveInboxRows(win,tree);
+    controller.schedule();draw();
+    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,false]);
+    assert.equal(rows[0].badge.textContent,'3');
+    headers[1].mime2DecodedSubject='Different notification';
+    controller.schedule();draw();
+    assert.deepEqual(rows.map(r=>r.folded),[false,false,false,false,false]);
+  }finally{scope.MailServices=saved;}
+});

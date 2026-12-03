@@ -14,6 +14,7 @@ test('native keyword notifications refresh open conversations and unsubscribe on
     installGmailSearchStatus:()=>({close(){}}),installGmailSearch:()=>({close(){}}),
     createSnoozeOrder:()=>({close(){}}),
     createNativeSnooze:()=>({close(){}}),
+    installReaderTagChecks:()=>({close(){}}),
     installConversationLabelInheritance:()=>({close(){}}),
     createComposeAutosave:()=>({set(enabled,minutes){assert.equal(enabled,true);assert.equal(minutes,1)},close(){}}),
     installMailZoom:()=>({close(){}}),
@@ -94,6 +95,7 @@ test('mail-window startup uses the packaged logo, runs once and closes on unload
     installGmailSearchStatus:()=>({close(){}}),installGmailSearch:()=>({close(){}}),
     createSnoozeOrder:()=>({close(){}}),
     createNativeSnooze:()=>({close(){}}),
+    installReaderTagChecks:()=>({close(){}}),
     installConversationLabelInheritance:()=>({close(){}}),
     createComposeAutosave:()=>({set(){},close(){}}),installMailZoom:()=>({close(){}}),
     installStartupSplash(win,options){const record={win,options,closed:0,refreshed:0};startups.push(record);return {close(){record.closed++},refresh(){record.refreshed++}}}});
@@ -101,7 +103,7 @@ test('mail-window startup uses the packaged logo, runs once and closes on unload
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8'),scope);
   const api=new scope.inlineLabels().getAPI({extension:{id:'test',baseURI:{resolve:path=>'moz-extension://test/'+path}},callOnClose(value){cleanup=value}});
   await api.inlineLabels.start();
-  const makeWindow=()=>({document:{documentURI:'chrome://messenger/content/messenger.xhtml',querySelectorAll:()=>[],getElementById:()=>null},
+  const makeWindow=()=>({document:{defaultView:{addEventListener(){},removeEventListener(){},windowUtils:{loadSheetUsingURIString(){},removeSheetUsingURIString(){}}},documentURI:'chrome://messenger/content/messenger.xhtml',querySelectorAll:()=>[],getElementById:()=>null},
     windowUtils:{loadSheetUsingURIString(){},removeSheetUsingURIString(){}},addEventListener(){},removeEventListener(){}});
   const first=makeWindow();windows.onLoadWindow(first);windows.onLoadWindow(first);
   assert.equal(startups.length,1);assert.equal(startups[0].options.logoURI,'moz-extension://test/icons/thunder-g.svg');
@@ -338,6 +340,7 @@ test('closing a settings API context leaves the background snooze runtime alive'
     Services:{prefs:{addObserver(){},removeObserver(){}}},Ci:{nsIMsgFolderNotificationService:{msgPropertyChanged:1}},
     sentReplyLabelTrackers:new Set(),GMAIL_SKIN_CSS:'',GMAIL_CONVERSATIONS_CSS:'',GMAIL_TYPOGRAPHY_CSS:'/* Typography */',
     createNativeSnooze(){started++;return service},createSnoozeOrder:()=>({close(){}}),
+    installReaderTagChecks:()=>({close(){}}),
     installConversationLabelInheritance:()=>({close(){}}),createComposeAutosave:()=>({set(){},close(){}})});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/label-menu.js'),'utf8'),scope);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8'),scope);
@@ -363,6 +366,7 @@ test('a late shutdown of an old background cannot close its replacement snooze s
     sentReplyLabelTrackers:new Set(),GMAIL_SKIN_CSS:'',GMAIL_CONVERSATIONS_CSS:'',GMAIL_TYPOGRAPHY_CSS:'/* Typography */',
     createNativeSnooze(){const value={closed:0,close(){this.closed++}};services.push(value);return value},
     createSnoozeOrder(){const value={closed:0,close(){this.closed++}};orders.push(value);return value},
+    installReaderTagChecks:()=>({close(){}}),
     installConversationLabelInheritance:()=>({close(){}}),createComposeAutosave:()=>({set(){},close(){}})});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/label-menu.js'),'utf8'),scope);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8'),scope);
