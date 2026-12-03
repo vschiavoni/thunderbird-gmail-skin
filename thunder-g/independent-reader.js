@@ -288,6 +288,39 @@ function independentDisplayMessage(frame,win,header) {
   else frame.displayMessage(uri);
 }
 
+// Adjacency is a property of the current folder view, never of a mailbox-wide
+// subject search. A missing header, group heading or expanded child is a boundary.
+function consecutiveConversationKey(header,parser){
+  if(!header?.folder?.URI)return null;
+  const subject=String(header.mime2DecodedSubject ?? header.subject ?? '').normalize('NFC').trim();
+  const sender=independentAddressesForRun(header,parser);
+  return subject && sender ? JSON.stringify([header.folder.URI,sender,subject]) : null;
+}
+function consecutiveConversationRows(view,anchor,index,parser){
+  if(!view || index<0 || index>=view.rowCount || !anchor.folder?.URI)return [];
+  function row(i){
+    if(view.getLevel?.(i)>0 || (view.getFlagsAt?.(i)&0x20000000))return null;
+    return view.getMsgHdrAt(i);
+  }
+  try{
+    const current=row(index),wanted=consecutiveConversationKey(anchor,parser);
+    if(!wanted || !current || independentMessageKey(current)!==independentMessageKey(anchor))return [];
+    const result=[];
+    for(const step of [-1,1]){
+      for(let i=index+step;i>=0 && i<view.rowCount;i+=step){
+        const next=row(i);
+        if(consecutiveConversationKey(next,parser)!==wanted)break;
+        result.push(next);
+      }
+    }
+    return result;
+  }catch(_){return [];}
+}
+function independentAddressesForRun(header,parser){
+  const addresses=independentAddressList(header.author || header.mime2DecodedAuthor,parser);
+  return addresses.length===1 && addresses[0].email.includes('@') ? addresses[0].email.toLowerCase() : '';
+}
+
 function independentFolderThread(header) {
   const messages=[];
   try {
@@ -687,7 +720,7 @@ function createReaderBodyQueue(win,host,onPriorityReady=()=>{}){
 function installIndependentReader(win) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
-  let warm=null,warmTimer=null,openedKey=null,openedFocus=false;
+  let warm=null,warmTimer=null,openedKey=null,openedFocus=false,openedRun=null;
   const host=doc.createElement('section');host.className='gm-independent-reader';host.hidden=true;
   gmBindAttribute(host, 'aria-label', () => gmText("Thunder-G conversation"));layout.append(host);
   const root=host.attachShadow({mode:'open'});
@@ -1898,8 +1931,15 @@ function installIndependentReader(win) {
     async open(header,options={}){
       const {focusMessage=false}=options || {},draft=options?.folder?options:options?.draft || null;
       if(closed)return;
+      const view=win.gDBView;
+      let neighbors=[];
+      if(view?.findIndexOfMsgHdr && !draft){
+        const index=view.findIndexOfMsgHdr(header,false);
+        neighbors=consecutiveConversationRows(view,header,index,MailServices.headerParser);
+      }
+      const runSignature=JSON.stringify(neighbors.map(independentMessageKey));
       if(warm){
-        const reuse=!draft && warm.key===independentMessageKey(header) && warm.focus===focusMessage &&
+        const reuse=warm.runSignature===runSignature && !draft && warm.key===independentMessageKey(header) && warm.focus===focusMessage &&
           warm.folder===win.gFolder?.URI && warm.expires>Date.now() && warm.signature===warmSignature();
         const scroll=warm.scroll;
         if(reuse){
@@ -1911,14 +1951,14 @@ function installIndependentReader(win) {
         }
         dropWarm();
       }
-      openedKey=independentMessageKey(header);openedFocus=focusMessage;
+      openedRun=runSignature;openedKey=independentMessageKey(header);openedFocus=focusMessage;
       if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}const token=++ticket;query?.cancel();
       finishOpening?.();finishOpening=typeof beginMessageOpening==='function'?beginMessageOpening(win):null;
       historyExpanded=false;resolving=true;host.hidden=false;layout.classList.add('gm-independent-open');host.scrollTop=0;
       gmBindValue(title, "textContent", () => header.mime2DecodedSubject || gmText("(No subject)"));title.append(titleTags);status.hidden=false;gmBindValue(status, "textContent", () => gmText("Loading conversation…"));
       // Start the native viewer immediately. Index/Sent lookups enrich the
       // conversation asynchronously rather than holding the body behind them.
-      render(independentFolderThread(header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI),header,token,focusMessage);
+      render(independentMessages([header,...neighbors].flatMap(independentFolderThread),header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI),header,token,focusMessage);
       let gloda=null;
       try {if(Services.prefs.getBoolPref('mailnews.database.global.indexer.enabled',true))gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
       query=independentConversation(win,header,gloda,independentSentFolders(),sentCache);
@@ -1956,7 +1996,7 @@ function installIndependentReader(win) {
       cancelHideCleanup();
       if(immediate){clearCards();return;}
       if(keep){
-        warm={key:openedKey,focus:openedFocus,folder:win.gFolder?.URI,signature:warmSignature(),scroll:host.scrollTop,expires:Date.now()+8000};
+        warm={runSignature:openedRun,key:openedKey,focus:openedFocus,folder:win.gFolder?.URI,signature:warmSignature(),scroll:host.scrollTop,expires:Date.now()+8000};
         const retained=warm;warmTimer=win.setTimeout(()=>{if(warm===retained)dropWarm();},8000);
         return;
       }

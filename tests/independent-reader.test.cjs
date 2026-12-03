@@ -1653,3 +1653,19 @@ test('Sandra reply with repeated external warnings and German reply prefixes rem
  const isolated=await scope.independentConversation({},unrelated,null).promise;
  assert.equal(isolated.messages.length,1,'normalizing prefixes never discovers unrelated messages by subject');
 });
+
+test('consecutive same-sender subjects stop at an intervening row in either direction',async()=>{
+ const f=readerFixture(),rows=[f.anchor,...[2,3,4,5].map(i=>f.prepare(message(i,String(i))))];
+ for(const row of rows)row.author='sender@example.org';
+ rows[2].author='different@example.org';
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ f.win.gDBView={rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.indexOf(h)};
+ await f.reader.open(rows[1]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2]);
+ await f.reader.open(rows[3]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4,5]);
+ rows[4].mime2DecodedSubject='Different subject';
+ await f.reader.open(rows[3]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4]);
+ f.reader.close();
+});

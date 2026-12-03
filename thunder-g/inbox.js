@@ -181,6 +181,60 @@ function nativeThreadMessages(view,index) {
   }catch(_){return [];}
 }
 
+// Fold adjacent rendered rows without changing Thunderbird's message indexes.
+function installConsecutiveInboxRows(win,tree){
+  if(!win.requestAnimationFrame)return {schedule(){},close(){}};
+  let frame=null,closed=false;
+  function refresh(){
+    frame=null;
+    const view=win.gDBView;
+    const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
+    let run=[],lastKey=null;
+    function finish(){
+      for(const [offset,row] of run.entries()){
+        row.toggleAttribute('data-gm-folded-member',offset>0);
+        if(offset===0 && run.length>1){
+          row.dataset.gmRunCount=String(run.length);
+          renderThreadCount(win,row,run.length);
+        }else if(row.dataset.gmRunCount){
+          delete row.dataset.gmRunCount;
+          renderThreadCount(win,row);
+        }
+      }
+      run=[];
+    }
+    for(const row of rows){
+      let key=null;
+      try{
+        if(view && !row.hasAttribute('data-gm-outside-page') && !win.gViewWrapper?.showGroupedBySort && !view.getLevel?.(row.index) &&
+           !(view.getFlagsAt?.(row.index)&0x20000000) && !(view.isContainer?.(row.index) && view.isContainerOpen(row.index))){
+          const header=view.getMsgHdrAt(row.index);
+          key=consecutiveConversationKey(header,MailServices.headerParser);
+        }
+      }catch(_){/* A recycled or non-container row may not have a header yet. */}
+      if(!key || key!==lastKey || row.index!==run.at(-1)?.index+1)finish();
+      run.push(row);lastKey=key;
+    }
+    finish();
+  }
+  function schedule(){
+    if(!closed && frame===null)frame=win.requestAnimationFrame(refresh);
+  }
+  const events=['viewchange','rowcountchange','gm-page-changed','scroll'];
+  for(const event of events)tree.addEventListener(event,schedule);
+  const observer=new win.MutationObserver(records=>{
+    if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.localName==='tr')))schedule();
+  });
+  observer.observe(tree,{childList:true,subtree:true});
+  return {schedule,close(){
+    closed=true;observer.disconnect();if(frame!==null)win.cancelAnimationFrame(frame);
+    for(const event of events)tree.removeEventListener(event,schedule);
+    for(const row of tree.querySelectorAll('[data-gm-folded-member],[data-gm-run-count]')){
+      row.removeAttribute('data-gm-folded-member');delete row.dataset.gmRunCount;
+    }
+  }};
+}
+
 function renderThreadCount(win,row,total) {
   let badge=row.querySelector('.gm-thread-count');
   try {
@@ -189,7 +243,7 @@ function renderThreadCount(win,row,total) {
     let count=1;
     if(sender && view && !(view.isContainer?.(row.index) && view.isContainerOpen(row.index)) &&
         !(view.getLevel?.(row.index)>0) && !(row.dataset.properties || '').split(' ').includes('dummy'))
-      count=total ?? (view.isContainer?.(row.index)?view.getThreadContainingIndex(row.index)?.numChildren:1);
+      count=Number(row.dataset.gmRunCount) || (total ?? (view.isContainer?.(row.index)?view.getThreadContainingIndex(row.index)?.numChildren:1));
     if(!(count>1)){badge?.remove();return;}
     if(badge?.parentNode && badge.parentNode!==sender){badge.remove();badge=null;}
     if(!badge){badge=win.document.createElement('span');badge.className='gm-thread-count';sender.append(badge);recordInboxRowUpdate(win,'badgeCreates');}
@@ -1578,6 +1632,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   const stars=installColoredStars(win,coloredStars);
   const drafts = installSenderDraftLabels(win);
   const conversationCounts=installConversationCounts(win);
+  const consecutiveRows=installConsecutiveInboxRows(win,tree);
   reader?.setDraftOpener?.(drafts.openRow,drafts.getRowDraft);
   const compose = installComposeLabel(doc);
   const uniformColumns=installUniformColumns(win);
@@ -1607,6 +1662,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   if (filter?._showFilterBar) filter._showFilterBar(false);
   const style = doc.createElement('style');
   style.textContent = `
+    #threadTree tr[data-gm-folded-member] { display:none !important; }
     #threadTree[data-gm-hide-thread-arrows] tr:not([data-properties~="dummy"]) .twisty { display: none !important; }
     .gm-inbox-settings {
       appearance:none;
@@ -1837,6 +1893,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     stars.render(row);
     drafts.render(row);
     conversationCounts.render(row);
+    consecutiveRows.schedule();
     actionTargets.delete(row);
     if ((row.dataset.properties || '').split(' ').includes('dummy')) {
       row.querySelector('.gm-row-actions')?.remove();
@@ -2008,6 +2065,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     folderToggle.close();
     stars.close();
     drafts.close();
+    consecutiveRows.close();
     conversationCounts.close();
     compose.close();
     responsive.close();
