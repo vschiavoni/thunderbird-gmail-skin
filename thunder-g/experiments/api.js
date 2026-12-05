@@ -580,6 +580,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setSearchResultsAsList(enabled){searchResultsAsList=enabled!==false;},
       async getConversationCacheStats(){return conversationCacheStats();},
       async clearConversationCache(){clearConversationLookupCaches();return conversationCacheStats();},
+      async setConversationPreparation(enabled){conversationPreparationEnabled=enabled===true;},
       async setConversationCacheSize(value){setConversationCacheSize(value);},
       async setSearchNewestFirst(enabled){searchNewestFirst=enabled!==false;},
       async setShowColumnHeaders(enabled) {

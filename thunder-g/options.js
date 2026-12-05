@@ -436,3 +436,17 @@ clearConversationCacheButton.addEventListener('click',async()=>{
  finally{clearConversationCacheButton.disabled=false;}
 });
 refreshConversationCacheStats();
+
+const conversationPreparationInput=document.getElementById('conversation-preparation');
+let savedConversationPreparation=false;
+conversationPreparationInput.disabled=true;
+browser.storage.local.get({conversationPreparation:false}).then(settings=>{
+ savedConversationPreparation=settings.conversationPreparation===true;
+ conversationPreparationInput.checked=savedConversationPreparation;conversationPreparationInput.disabled=false;
+}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+conversationPreparationInput.addEventListener('change',async()=>{
+ conversationPreparationInput.disabled=true;
+ try{await browser.storage.local.set({conversationPreparation:conversationPreparationInput.checked});savedConversationPreparation=conversationPreparationInput.checked;reportStatus(gmText('Saved.'));}
+ catch(_){conversationPreparationInput.checked=savedConversationPreparation;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{conversationPreparationInput.disabled=false;}
+});
