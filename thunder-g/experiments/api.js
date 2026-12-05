@@ -399,6 +399,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       readers.set(doc,reader); reader.setIndependent(independentReader);
       const pages = installNativePagination(doc.defaultView,reader);
       pagedDocuments.set(doc,pages); pages.setSize(messagesPerPage);
+      const history = installNavigationHistory(doc.defaultView, { reader, pages });
       const zoom = installMailZoom(doc.defaultView,fontSize,action=>reader.zoom(action));
       const dates = installCompactDates(doc.defaultView);
       const inbox = installInboxControls(doc.defaultView,{threadGuides,threadExpandArrows,personalIndicators,coloredStars,previewTrimming,reader,openSettings:()=>settingsFire?.async().catch(console.error)});
@@ -411,7 +412,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         searchStatus.close();folderSize.close();
         readers.delete(doc);
         snoozeOrder?.close();
-        pages.close(); pagedDocuments.delete(doc); zoom.close();
+        pages.close(); pagedDocuments.delete(doc); history.close(); zoom.close();
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
         nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
@@ -600,6 +601,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       },
       async setThreadGuides(enabled){threadGuides=enabled===true;for(const controller of documents.values())controller.setThreadGuides(threadGuides);},
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
+      async setMouseNavigationHistory(enabled){mouseNavigationHistoryEnabled=enabled!==false;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},
