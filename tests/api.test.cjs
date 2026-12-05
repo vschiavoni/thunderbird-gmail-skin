@@ -396,3 +396,15 @@ test('each standard search list gets its selected date order without changing na
   assert.equal(tabmail.openTab,openTab,'temporary tab hook is always restored');controller.close();
  }
 });
+
+
+test('conversation cache limit restores at startup and follows local settings with safe defaults',async()=>{
+ let changed;const limits=[];
+ const scope=require('./localization-context.cjs').createContext({console,browser:{
+  storage:{local:{async get(defaults){return {...defaults,conversationCacheSize:500}}},onChanged:{addListener(fn){changed=fn}}},
+  inlineLabels:{onDkimRequest:{addListener(){}},async setCompactConversations(){},async setIndependentReader(){},async setHideTodayPane(){},async setComposeAutosave(){},async setMessagesPerPage(){},async setConversationCacheSize(value){limits.push(value)},async start(){}}}});
+ await vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/background.js'),'utf8'),scope);
+ assert.deepEqual(limits,[500]);changed({conversationCacheSize:{newValue:0}},'local');
+ changed({conversationCacheSize:{newValue:1001}},'local');changed({conversationCacheSize:{}},'local');
+ changed({conversationCacheSize:{newValue:50}},'sync');assert.deepEqual(limits,[500,0,200,200]);
+});

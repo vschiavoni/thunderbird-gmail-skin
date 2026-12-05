@@ -480,6 +480,77 @@ function independentConversation(win, header, gloda, sentFolders=[],sentCache=nu
   });
   return {promise,cancel(){finish()}};
 }
+// Share metadata only, never message bodies or native viewer contexts.
+function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=30000){
+  const entries=new Map();let closed=false;
+  function clear(){for(const entry of entries.values())entry.job.cancel?.();entries.clear();}
+  return {
+    get(header,context){
+      const key=JSON.stringify([independentMessageKey(header),context]);
+      let entry=entries.get(key);
+      if(entry && entry.expires<=now()){entries.delete(key);entry=null;}
+      if(!entry){
+        if(limit===0 && !closed)return {...resolve(header),cached:null};
+        if(closed)return {promise:Promise.resolve({messages:[header],indexed:false}),cancel(){}};
+        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);victim.job.cancel?.();}
+        const job=resolve(header),item={job,result:null,expires:Infinity};entry=item;entries.set(key,item);
+        item.promise=job.promise.then(result=>{
+          if(entries.get(key)===item && result.messages.length<=200){item.result={...result,messages:result.messages.slice()};item.expires=now()+ttl;}else if(entries.get(key)===item)entries.delete(key);
+          return result;
+        },error=>{if(entries.get(key)===item)entries.delete(key);throw error;});
+      }
+      // Results are caller-owned: the reader enriches its array after resolving.
+      const copy=result=>({...result,messages:result.messages.slice()});
+      return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),cancel(){}};
+    },
+    stats(){
+      let cached=0,pending=0;
+      for(const [key,entry] of entries){
+        if(entry.expires<=now()){entries.delete(key);continue;}
+        if(entry.result)cached++;else pending++;
+      }
+      return {cached,pending};
+    },
+    invalidate:clear,
+    setLimit(value){limit=value;clear();},
+    close(){closed=true;clear();}
+  };
+}
+var sharedConversationLookups=new WeakMap();
+var conversationCacheSize=200,activeConversationCaches=new Set();
+function setConversationCacheSize(value){
+  conversationCacheSize=Number.isInteger(value) && value>=0 && value<=1000?value:200;
+  for(const cache of activeConversationCaches)cache.setLimit(conversationCacheSize);
+}
+function conversationCacheStats(){
+  let cached=0,pending=0;
+  for(const cache of activeConversationCaches){const stats=cache.stats();cached+=stats.cached;pending+=stats.pending;}
+  return {cached,pending,windows:activeConversationCaches.size,limit:conversationCacheSize};
+}
+function clearConversationLookupCaches(){for(const cache of activeConversationCaches)cache.invalidate();}
+function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=typeof Ci==='undefined'?null:Ci){
+  let state=sharedConversationLookups.get(win);
+  if(!state){
+    const sent=createSentCandidateCache(win);
+    const cache=createConversationLookupCache(header=>{
+      let gloda=null;
+      try{if(Services.prefs.getBoolPref('mailnews.database.global.indexer.enabled',true))gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
+      return independentConversation(win,header,gloda,independentSentFolders(),sent);
+    });
+    cache.setLimit(conversationCacheSize);activeConversationCaches.add(cache);
+    const invalidate=()=>{cache.invalidate();sent.invalidate?.();};
+    const listener={};let flags=0;
+    for(const name of ['msgAdded','msgsDeleted','msgsMoveCopyCompleted','msgKeyChanged','folderDeleted']){
+      listener[name]=invalidate;flags|=interfaces?.nsIMsgFolderNotificationService?.[name] || 0;
+    }
+    mail?.mfn?.addListener(listener,flags);
+    const pressure={observe:invalidate};try{Services.obs?.addObserver(pressure,'memory-pressure')}catch(_){}
+    state={users:0,cache,close(){mail?.mfn?.removeListener(listener);try{Services.obs?.removeObserver(pressure,'memory-pressure')}catch(_){}activeConversationCaches.delete(cache);cache.close();sent.close();}};
+    sharedConversationLookups.set(win,state);
+  }
+  state.users++;let released=false;
+  return {get(header){return state.cache.get(header,win.gFolder?.URI || '');},close(){if(released)return;released=true;if(--state.users===0){state.close();sharedConversationLookups.delete(win);}}};
+}
 // Measure the contents, not body.scrollHeight: the latter includes the current
 // viewport and leaves an artificial blank area when a short message is loaded.
 function independentContentHeight(content) {
@@ -726,6 +797,7 @@ function installIndependentReader(win) {
   const root=host.attachShadow({mode:'open'});
   const previews=createPreviewQueue(win);
   const sentCache=createSentCandidateCache(win);
+  const lookups=acquireConversationLookups(win);
   const style=doc.createElement('style');style.textContent=`
     :host { grid-area:message; display:block; min-width:0; min-height:0; overflow:auto;
       color:var(--layout-color-0,#202124); background:var(--layout-background-0,white);
@@ -1956,12 +2028,10 @@ function installIndependentReader(win) {
       finishOpening?.();finishOpening=typeof beginMessageOpening==='function'?beginMessageOpening(win):null;
       historyExpanded=false;resolving=true;host.hidden=false;layout.classList.add('gm-independent-open');host.scrollTop=0;
       gmBindValue(title, "textContent", () => header.mime2DecodedSubject || gmText("(No subject)"));title.append(titleTags);status.hidden=false;gmBindValue(status, "textContent", () => gmText("Loading conversation…"));
-      // Start the native viewer immediately. Index/Sent lookups enrich the
-      // conversation asynchronously rather than holding the body behind them.
-      render(independentMessages([header,...neighbors].flatMap(independentFolderThread),header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI),header,token,focusMessage);
-      let gloda=null;
-      try {if(Services.prefs.getBoolPref('mailnews.database.global.indexer.enabled',true))gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
-      query=independentConversation(win,header,gloda,independentSentFolders(),sentCache);
+      query=lookups.get(header);
+      // Cached membership avoids first rendering an incomplete folder-only list.
+      const initial=[...(query.cached?.messages || []),...[header,...neighbors].flatMap(independentFolderThread)];
+      render(independentMessages(initial,header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI),header,token,focusMessage);
       const result=await query.promise;
       if(closed || token!==ticket)return;
       resolving=false;
@@ -2009,7 +2079,7 @@ function installIndependentReader(win) {
         },0);
       });
     },
-    close(){this.hide(true);bodyQueue.close();closed=true;win.removeEventListener?.('folderURIChanged',dropWarm);try{Services.obs?.removeObserver(pressureObserver,'memory-pressure');}catch(_){}stopSnooze?.();contextMenu.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
+    close(){this.hide(true);bodyQueue.close();closed=true;win.removeEventListener?.('folderURIChanged',dropWarm);try{Services.obs?.removeObserver(pressureObserver,'memory-pressure');}catch(_){}stopSnooze?.();contextMenu.close();lookups.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
     refresh:refreshTags,
     navigateMessage(direction){
       if(resolving || !currentHeaders.length)return;
@@ -2140,7 +2210,8 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   try{if(Services.prefs.getBoolPref('mailnews.database.global.indexer.enabled',true))
     gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
   const sentCache=createSentCandidateCache(win,Date.now,10000,30000,true);
-  const cache=createConversationCountCache(header=>independentConversation(win,header,gloda,independentSentFolders(),sentCache),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
+  const lookups=acquireConversationLookups(win,mail,interfaces);
+  const cache=createConversationCountCache(header=>lookups.get(header),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
   function render(row){
     let count,messages=null;
     try{
@@ -2205,7 +2276,7 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
     closed=true;rowUpdates?.close();dirtyHeaders.clear();dirtyIds.clear();mail.mfn?.removeListener(listener);
     if(frame!==null)win.cancelAnimationFrame(frame);
     if(invalidation!==null)win.clearTimeout(invalidation);
-    cache.close();sentCache.close();
+    cache.close();lookups.close();sentCache.close();
     for(const node of win.document.querySelectorAll('.gm-thread-count, .gm-participants'))node.remove();
     for(const node of win.document.querySelectorAll('.gm-native-thread-sender'))node.replaceWith(...node.childNodes);
   }};

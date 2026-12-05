@@ -115,6 +115,8 @@ until it is reopened and online. This does not activate Gmail's native snooze.
 
 ## Conversations
 
+**Conversation cache size** controls how many recent conversation lookups Thunder-G shares between the Inbox and reader. Choose 0–1000; the default is 200. Zero disables this metadata cache. Changes apply immediately. This does not retain message bodies or increase the warm viewer cache; entries expire after 30 seconds and are cleared on mailbox changes or memory pressure. The live count shows cached conversations and pending lookups across open mail views. **Clear cache** evicts these lookups immediately; Inbox activity can refill it. Open conversations and message bodies are unaffected.
+
 - **Use Thunder-G’s conversation reader** *(experimental, off by default)* — Read
   related messages together, including locally available sent replies. The newest
   message opens expanded; click earlier messages to read them. A slim marker identifies the active message used to determine numeric tag

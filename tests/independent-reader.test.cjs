@@ -1357,7 +1357,7 @@ test('warm reopening reuses the attached native viewer and reading position with
 test('warm cache is evicted by mailbox notifications, folder changes and memory pressure',async()=>{
  for(const invalidate of [f=>f.tagListener.msgAdded(message(77,'new')),f=>f.tagListener.msgsDeleted([f.anchor]),
    f=>f.tagListener.msgPropertyChanged(f.anchor,'keywords'),f=>f.windowEvents.get('folderURIChanged')(),
-   f=>[...f.pressureObservers][0].observe()]){
+   f=>{for(const observer of [...f.pressureObservers])observer.observe()}]){
    const f=readerFixture();f.anchor.isRead=true;await f.reader.open(f.anchor);f.loaded();const old=f.browsers[0];
    f.reader.hide(false);invalidate(f);assert.equal(old.removed,true);assert.equal(f.timers.size,0);
    await f.reader.open(f.anchor);assert.equal(f.browsers.length,2);f.reader.close();
@@ -1668,4 +1668,69 @@ test('consecutive same-sender subjects stop at an intervening row in either dire
  await f.reader.open(rows[3]);
  assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4]);
  f.reader.close();
+});
+
+
+test('shared conversation lookups coalesce work, isolate results and expire or invalidate membership',async()=>{
+ const scope=context(),anchor=message(1,'root');let now=0,calls=0,finish,cancelled=0;
+ const cache=scope.createConversationLookupCache(()=>{calls++;return {promise:new Promise(resolve=>finish=resolve),cancel(){cancelled++}}},()=>now,2,30);
+ const row=cache.get(anchor,'inbox'),reader=cache.get(anchor,'inbox');
+ assert.equal(calls,1);row.cancel();assert.equal(cancelled,0,'closing a row consumer cannot cancel the reader lookup');
+ finish({messages:[anchor],indexed:true});const first=await row.promise,second=await reader.promise;
+ first.messages.length=0;assert.equal(second.messages.length,1);
+ const hit=cache.get(anchor,'inbox');assert.equal(hit.cached.messages.length,1);assert.equal(calls,1);
+ hit.cached.messages.length=0;assert.equal((await hit.promise).messages.length,1);
+ now=31;cache.get(anchor,'inbox');assert.equal(calls,2,'expired membership is queried again');
+ cache.invalidate();cache.get(anchor,'inbox');assert.equal(calls,3,'mailbox changes discard pending membership');
+ finish({messages:[anchor],indexed:true});await Promise.resolve();cache.close();
+});
+
+test('conversation lookup capacity bounds retained metadata and does not retain oversized results',async()=>{
+ const scope=context();let calls=0,cancels=0;
+ const cache=scope.createConversationLookupCache(header=>{calls++;return {promise:Promise.resolve({messages:Array(header.messageKey===9?201:1).fill(header),indexed:true}),cancel(){cancels++}}},()=>0,2);
+ const a=message(1,'a'),b=message(2,'b'),c=message(3,'c'),large=message(9,'large');
+ await cache.get(a,'').promise;await cache.get(b,'').promise;await cache.get(c,'').promise;
+ await cache.get(a,'').promise;assert.equal(calls,4,'oldest entry was evicted');assert.ok(cancels>0);
+ await cache.get(large,'').promise;await cache.get(large,'').promise;assert.equal(calls,6,'large conversations are usable without retaining their metadata');cache.close();
+});
+
+
+test('Inbox and reader leases share one lookup service and release notification listeners together',async()=>{
+ const scope=context(),listeners=new Set(),pressure=new Set(),anchor=message(1,'a');let calls=0,closed=0;
+ scope.Services={obs:{addObserver:value=>pressure.add(value),removeObserver:value=>pressure.delete(value)}};
+ scope.createSentCandidateCache=()=>({invalidate(){},close(){closed++}});
+ scope.independentConversation=()=>{calls++;return {promise:Promise.resolve({messages:[anchor],indexed:true}),cancel(){}}};
+ const mail={mfn:{addListener:value=>listeners.add(value),removeListener:value=>listeners.delete(value)}};
+ const win={gFolder:{URI:'inbox'}},types={nsIMsgFolderNotificationService:{}};
+ const inbox=scope.acquireConversationLookups(win,mail,types),reader=scope.acquireConversationLookups(win,mail,types);
+ await inbox.get(anchor).promise;assert.equal(reader.get(anchor).cached.messages.length,1);assert.equal(calls,1);assert.equal(listeners.size,1);
+ [...listeners][0].msgAdded(anchor);await reader.get(anchor).promise;assert.equal(calls,2,'membership invalidates synchronously on new mail');
+ inbox.close();assert.equal(listeners.size,1);assert.equal(closed,0,'reader still owns the service');
+ reader.close();reader.close();assert.equal(listeners.size,0);assert.equal(pressure.size,0);assert.equal(closed,1);
+});
+
+
+test('cache size changes resize active services and zero disables metadata retention',async()=>{
+ const scope=context(),win={},anchor=message(1,'a');let calls=0;
+ scope.createSentCandidateCache=()=>({invalidate(){},close(){}});
+ scope.independentConversation=()=>{calls++;return {promise:Promise.resolve({messages:[anchor],indexed:true}),cancel(){}}};
+ const lease=scope.acquireConversationLookups(win);
+ await lease.get(anchor).promise;assert.ok(lease.get(anchor).cached);
+ scope.setConversationCacheSize(0);await lease.get(anchor).promise;await lease.get(anchor).promise;assert.equal(calls,3);
+ scope.setConversationCacheSize(50);await lease.get(anchor).promise;assert.ok(lease.get(anchor).cached);assert.equal(calls,4);
+ scope.setConversationCacheSize(-1);assert.equal(vm.runInContext('conversationCacheSize',scope),200);
+ lease.close();assert.equal(vm.runInContext('activeConversationCaches.size',scope),0);
+});
+
+
+test('cache occupancy excludes expired entries and manual eviction forces a fresh lookup',async()=>{
+ const scope=context(),anchor=message(1,'a');let now=0,finish,calls=0;
+ const cache=scope.createConversationLookupCache(()=>{calls++;return {promise:new Promise(resolve=>finish=resolve),cancel(){}}},()=>now,10,30);
+ const pending=cache.get(anchor,'');assert.equal(cache.stats().pending,1);assert.equal(cache.stats().cached,0);
+ finish({messages:[anchor],indexed:true});await pending.promise;assert.equal(cache.stats().cached,1);assert.equal(cache.stats().pending,0);
+ now=31;assert.equal(cache.stats().cached,0,'expired entries are evicted when inspected');
+ const next=cache.get(anchor,'');finish({messages:[anchor],indexed:true});await next.promise;
+ vm.runInContext('activeConversationCaches.add(globalThis.statsTestCache)',Object.assign(scope,{statsTestCache:cache}));
+ assert.equal(scope.conversationCacheStats().cached,1);scope.clearConversationLookupCaches();assert.equal(scope.conversationCacheStats().cached,0);
+ cache.get(anchor,'');assert.equal(calls,3,'manual clearing forces a new lookup');cache.close();
 });

@@ -578,6 +578,9 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setDockIcon(enabled,options={}){if(enabled)dockIcon ||= createNativeDockIcon(context.extension);await dockIcon?.setEnabled(enabled===true,options);},
       async setInPlaceSearch(enabled){inPlaceSearch=enabled===true;for(const search of gmailSearchWindows.values())search.settingsChanged?.();},
       async setSearchResultsAsList(enabled){searchResultsAsList=enabled!==false;},
+      async getConversationCacheStats(){return conversationCacheStats();},
+      async clearConversationCache(){clearConversationLookupCaches();return conversationCacheStats();},
+      async setConversationCacheSize(value){setConversationCacheSize(value);},
       async setSearchNewestFirst(enabled){searchNewestFirst=enabled!==false;},
       async setShowColumnHeaders(enabled) {
         showColumnHeaders = enabled === true;

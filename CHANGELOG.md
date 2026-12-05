@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Show live conversation-cache occupancy and pending lookups in settings, with a Clear cache button for manual eviction.
+
+- Make the shared conversation metadata cache limit configurable in Conversations settings (0–1000, default 200), applying changes immediately.
+
+- Share bounded conversation metadata and pending lookups between Inbox rows and the reader, reusing cached membership on opening and invalidating on mailbox changes or memory pressure.
+
 ## 0.36.0
 
 - Keep conversation recipients in a separate header row and make recipient text selectable.

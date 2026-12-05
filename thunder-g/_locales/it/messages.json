@@ -1,4 +1,28 @@
 {
+  "conversation_cache_scope": {
+    "message": "I conteggi includono tutte le viste di posta aperte. Il limite si applica a ogni vista. Svuotare la cache elimina le ricerche condivise, senza modificare i corpi dei messaggi o le conversazioni aperte."
+  },
+  "clear_conversation_cache": {
+    "message": "Svuota cache"
+  },
+  "conversation_cache_stats": {
+    "message": "$1 conversazioni in cache; $2 ricerche in corso."
+  },
+  "conversation_cache_stats_error": {
+    "message": "Impossibile caricare le statistiche della cache."
+  },
+  "conversation_cache_cleared": {
+    "message": "Cache delle conversazioni svuotata."
+  },
+  "conversation_cache_clear_error": {
+    "message": "Impossibile svuotare la cache delle conversazioni."
+  },
+  "conversation_cache_size": {
+    "message": "Dimensione cache conversazioni"
+  },
+  "conversation_cache_help": {
+    "message": "Numero massimo di ricerche di conversazioni memorizzate (0–1000). Predefinito: 200. Solo metadati, non i corpi dei messaggi. Valori maggiori utilizzano più memoria. Applicato immediatamente."
+  },
   "list_details": {
     "message": "Anteprime, stelle e indicatori dei thread"
   },

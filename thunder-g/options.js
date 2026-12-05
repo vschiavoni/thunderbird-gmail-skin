@@ -17,6 +17,7 @@ function reportStatus(message) {
 window.addEventListener('pagehide', () => {
   if (statusTimer !== null) clearTimeout(statusTimer);
   statusTimer = null;
+  cacheStatsClosed=true;if(cacheStatsTimer!==null)clearTimeout(cacheStatsTimer);
 });
 const manifest = browser.runtime.getManifest();
 document.getElementById('version').textContent = `v${manifest.version}`;
@@ -397,3 +398,41 @@ searchNewestFirst.addEventListener('change',async()=>{
  catch(_){searchNewestFirst.checked=savedSearchNewestFirst;reportStatus(gmText('Unable to save. Please try again.'));}
  finally{searchNewestFirst.disabled=false;}
 });
+
+const conversationCacheInput=document.getElementById('conversation-cache-size');
+let savedConversationCacheSize=200;
+conversationCacheInput.disabled=true;
+browser.storage.local.get({conversationCacheSize:200}).then(settings=>{
+ const value=settings.conversationCacheSize;
+ savedConversationCacheSize=Number.isInteger(value) && value>=0 && value<=1000?value:200;
+ conversationCacheInput.value=String(savedConversationCacheSize);conversationCacheInput.disabled=false;
+}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+conversationCacheInput.addEventListener('change',async()=>{
+ const value=Number(conversationCacheInput.value);
+ if(conversationCacheInput.value.trim()==='' || !Number.isInteger(value) || value<0 || value>1000){conversationCacheInput.reportValidity();conversationCacheInput.value=String(savedConversationCacheSize);return;}
+ conversationCacheInput.disabled=true;
+ try{await browser.storage.local.set({conversationCacheSize:value});savedConversationCacheSize=value;reportStatus(gmText('Saved.'));}
+ catch(_){conversationCacheInput.value=String(savedConversationCacheSize);reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{conversationCacheInput.disabled=false;}
+});
+
+const conversationCacheStatus=document.getElementById('conversation-cache-status');
+const clearConversationCacheButton=document.getElementById('clear-conversation-cache');
+let cacheStatsTimer=null,cacheStatsClosed=false,cacheStatsBusy=false;
+function showConversationCacheStats(stats){
+ conversationCacheStatus.textContent=gmText('$1 cached conversations; $2 lookups in progress.',String(stats.cached),String(stats.pending));
+}
+async function refreshConversationCacheStats(){
+ if(cacheStatsClosed || cacheStatsBusy || !browser.inlineLabels?.getConversationCacheStats)return;
+ cacheStatsBusy=true;
+ try{if(!document.hidden){const stats=await browser.inlineLabels.getConversationCacheStats();if(!cacheStatsClosed){showConversationCacheStats(stats);clearConversationCacheButton.disabled=false;}}}
+ catch(_){if(!cacheStatsClosed)conversationCacheStatus.textContent=gmText('Unable to load cache statistics.');}
+ finally{cacheStatsBusy=false;if(!cacheStatsClosed)cacheStatsTimer=setTimeout(refreshConversationCacheStats,2000);}
+}
+clearConversationCacheButton.addEventListener('click',async()=>{
+ clearConversationCacheButton.disabled=true;
+ try{const stats=await browser.inlineLabels.clearConversationCache();if(!cacheStatsClosed){showConversationCacheStats(stats);reportStatus(gmText('Conversation cache cleared.'));}}
+ catch(_){reportStatus(gmText('Unable to clear the conversation cache.'));}
+ finally{clearConversationCacheButton.disabled=false;}
+});
+refreshConversationCacheStats();

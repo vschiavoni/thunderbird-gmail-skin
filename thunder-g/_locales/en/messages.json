@@ -1,4 +1,28 @@
 {
+  "conversation_cache_scope": {
+    "message": "Counts cover all open mail views. The size limit applies to each view. Clear cache removes shared conversation lookups; message bodies and open conversations are unaffected."
+  },
+  "clear_conversation_cache": {
+    "message": "Clear cache"
+  },
+  "conversation_cache_stats": {
+    "message": "$1 cached conversations; $2 lookups in progress."
+  },
+  "conversation_cache_stats_error": {
+    "message": "Unable to load cache statistics."
+  },
+  "conversation_cache_cleared": {
+    "message": "Conversation cache cleared."
+  },
+  "conversation_cache_clear_error": {
+    "message": "Unable to clear the conversation cache."
+  },
+  "conversation_cache_size": {
+    "message": "Conversation cache size"
+  },
+  "conversation_cache_help": {
+    "message": "Maximum cached conversation lookups (0–1000). Default: 200. Metadata only, not message bodies. Larger values use more memory. Applies immediately."
+  },
   "list_details": {
     "message": "Previews, stars and thread markers"
   },

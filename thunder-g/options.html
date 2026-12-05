@@ -190,6 +190,14 @@
             <div class="setting-copy"><label for="compact-conversations">Compact long conversations</label><p id="compact-help">For conversations with 6 or more messages, keep the first and last two visible. Click the counter to show the messages in between. Applies to Thunder-G’s reader when opening a conversation.</p></div>
             <input class="switch" id="compact-conversations" type="checkbox" role="switch" aria-describedby="compact-help">
           </div>
+          <div class="setting-row">
+            <div class="setting-copy"><label for="conversation-cache-size" data-i18n="conversation_cache_size">Conversation cache size</label><p id="conversation-cache-help" data-i18n="conversation_cache_help">Maximum cached conversation lookups (0–1000). Default: 200. Metadata only, not message bodies. Larger values use more memory. Applies immediately.</p></div>
+            <input id="conversation-cache-size" type="number" min="0" max="1000" step="1" value="200" aria-describedby="conversation-cache-help">
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><p id="conversation-cache-status" role="status"></p><p data-i18n="conversation_cache_scope">Counts cover all open mail views. The size limit applies to each view. Clear cache removes shared conversation lookups; message bodies and open conversations are unaffected.</p></div>
+            <button id="clear-conversation-cache" type="button" data-i18n="clear_conversation_cache" disabled>Clear cache</button>
+          </div>
           <details><summary><span data-i18n="how_conversations_work_b782f81">How conversations work</span></summary><div class="details-content"><p><span data-i18n="messages_are_grouped_using_thunderbird_s_local_index_d236247">Messages are grouped using Thunderbird’s local index, with a folder-thread fallback when indexing is unavailable. Message bodies, attachments, Reply, Forward and Print use Thunderbird’s native viewer and commands.</span></p><p><span data-i18n="changing_readers_returns_to_the_list_the_conversatio_601190b">Changing readers returns to the list. The conversation toolbar acts on messages selected in the list, even when the reader finds additional messages in other folders.</span></p></div></details>
         </section>
 

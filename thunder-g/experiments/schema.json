@@ -412,6 +412,58 @@
         ]
       },
       {
+        "name": "getConversationCacheStats",
+        "type": "function",
+        "async": true,
+        "parameters": [],
+        "returns": {
+          "type": "object",
+          "properties": {
+            "cached": {
+              "type": "integer"
+            },
+            "pending": {
+              "type": "integer"
+            },
+            "windows": {
+              "type": "integer"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      {
+        "name": "clearConversationCache",
+        "type": "function",
+        "async": true,
+        "parameters": [],
+        "returns": {
+          "type": "object",
+          "properties": {
+            "cached": {
+              "type": "integer"
+            },
+            "pending": {
+              "type": "integer"
+            },
+            "windows": {
+              "type": "integer"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      {
+        "name": "setConversationCacheSize",
+        "type": "function",
+        "async": true,
+        "parameters": [{"name": "value", "type": "integer", "minimum": 0, "maximum": 1000}]
+      },
+      {
         "name": "setSearchNewestFirst",
         "type": "function",
         "async": true,
