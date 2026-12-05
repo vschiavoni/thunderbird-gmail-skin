@@ -2418,5 +2418,11 @@
   },
   "search_order_help": {
     "message": "Sort search result lists by date, newest to oldest. Turn off for oldest first. Applies to new searches."
+  },
+  "mouse_navigation_history": {
+    "message": "Mouse Back/Forward navigation"
+  },
+  "mouse_navigation_history_help": {
+    "message": "Use your mouse Back and Forward buttons to step through open messages, inbox pages, label views, and folders (up to 50 steps per tab)."
   }
 }

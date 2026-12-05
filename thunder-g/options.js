@@ -330,6 +330,16 @@ gmailShortcuts.addEventListener('change',async()=>{
  finally{gmailShortcuts.disabled=false;}
 });
 
+const mouseNavigationHistory=document.getElementById('mouse-navigation-history');
+mouseNavigationHistory.disabled=true;
+browser.storage.local.get({mouseNavigationHistory:true}).then(settings=>{mouseNavigationHistory.checked=settings.mouseNavigationHistory!==false;mouseNavigationHistory.disabled=false;}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+mouseNavigationHistory.addEventListener('change',async()=>{
+ mouseNavigationHistory.disabled=true;
+ try{await browser.storage.local.set({mouseNavigationHistory:mouseNavigationHistory.checked});reportStatus(gmText('Saved.'));}
+ catch(_){mouseNavigationHistory.checked=!mouseNavigationHistory.checked;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{mouseNavigationHistory.disabled=false;}
+});
+
 const googleFonts = document.getElementById('google-fonts');
 function renderGoogleFonts(enabled) {
   googleFonts.checked = enabled;

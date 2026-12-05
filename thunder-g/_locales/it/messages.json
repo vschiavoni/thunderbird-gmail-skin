@@ -2418,5 +2418,11 @@
   },
   "search_order_help": {
     "message": "Ordina i risultati di ricerca per data, dal più recente al più vecchio. Disattiva per mostrare prima i più vecchi. Si applica alle nuove ricerche."
+  },
+  "mouse_navigation_history": {
+    "message": "Navigazione con i pulsanti Indietro/Avanti del mouse"
+  },
+  "mouse_navigation_history_help": {
+    "message": "Usa i pulsanti Indietro e Avanti del mouse per spostarti tra messaggi aperti, pagine della Posta in arrivo, viste etichette e cartelle (fino a 50 passaggi per scheda)."
   }
 }
