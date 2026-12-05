@@ -1,4 +1,10 @@
 {
+  "conversation_preparation": {
+    "message": "Prepara le prossime conversazioni probabili (sperimentale)"
+  },
+  "conversation_preparation_help": {
+    "message": "Prepara i metadati dopo una breve pausa del puntatore o della tastiera per aprire più velocemente le conversazioni. Richiede una cache di dimensione maggiore di zero. Non carica i corpi dei messaggi e non li segna come letti. Disattivato per impostazione predefinita; applicato immediatamente."
+  },
   "conversation_cache_scope": {
     "message": "I conteggi includono tutte le viste di posta aperte. Il limite si applica a ogni vista. Svuotare la cache elimina le ricerche condivise, senza modificare i corpi dei messaggi o le conversazioni aperte."
   },

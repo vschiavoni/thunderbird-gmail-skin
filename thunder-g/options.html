@@ -191,6 +191,10 @@
             <input class="switch" id="compact-conversations" type="checkbox" role="switch" aria-describedby="compact-help">
           </div>
           <div class="setting-row">
+            <div class="setting-copy"><label for="conversation-preparation" data-i18n="conversation_preparation">Prepare likely next conversations (experimental)</label><p id="conversation-preparation-help" data-i18n="conversation_preparation_help">Prepare metadata after a short hover or keyboard pause to help conversations open faster. Requires a nonzero conversation cache size. Does not load message bodies or mark messages read. Off by default; applies immediately.</p></div>
+            <input class="switch" id="conversation-preparation" type="checkbox" role="switch" aria-describedby="conversation-preparation-help">
+          </div>
+          <div class="setting-row">
             <div class="setting-copy"><label for="conversation-cache-size" data-i18n="conversation_cache_size">Conversation cache size</label><p id="conversation-cache-help" data-i18n="conversation_cache_help">Maximum cached conversation lookups (0–1000). Default: 200. Metadata only, not message bodies. Larger values use more memory. Applies immediately.</p></div>
             <input id="conversation-cache-size" type="number" min="0" max="1000" step="1" value="200" aria-describedby="conversation-cache-help">
           </div>

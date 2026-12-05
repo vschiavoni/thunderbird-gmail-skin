@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an opt-in Conversations setting for experimental preparation, applying changes immediately.
+- Experimental: prepare shared conversation metadata after a short hover or keyboard pause; suppress preparation during scrolling and reader opening without loading bodies or changing read state.
+
 - Show live conversation-cache occupancy and pending lookups in settings, with a Clear cache button for manual eviction.
 
 - Make the shared conversation metadata cache limit configurable in Conversations settings (0–1000, default 200), applying changes immediately.

@@ -1350,3 +1350,56 @@ test('three consecutive HotCRP notifications paint one sender and a count of thr
     assert.deepEqual(rows.map(r=>r.folded),[false,false,false,false,false]);
   }finally{scope.MailServices=saved;}
 });
+
+function preparationFixture(){
+ const local=require('./localization-context.cjs').createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),local);
+ vm.runInContext('conversationPreparationEnabled=true',local);
+ const events=new Map(),windowEvents=new Map(),timers=new Map(),calls=[];let sequence=0,time=0,readerOpen=false,finish;
+ const headers=[{folder:{URI:'inbox'},messageKey:1},{folder:{URI:'inbox'},messageKey:2}];
+ const view={rowCount:2,getMsgHdrAt:index=>headers[index]};
+ const tree={selectedIndex:0,addEventListener:(name,fn)=>events.set(name,fn),removeEventListener:name=>events.delete(name)};
+ const win={gDBView:view,document:{getElementById:()=>({classList:{contains:()=>readerOpen}})},
+  setTimeout(fn,delay){timers.set(++sequence,{fn,delay});return sequence;},clearTimeout:id=>timers.delete(id),
+  addEventListener:(name,fn)=>windowEvents.set(name,fn),removeEventListener:name=>windowEvents.delete(name)};
+ const ui=local.installConversationPreparation(win,tree,header=>{calls.push(header);return new Promise(resolve=>finish=resolve)},()=>time);
+ const rows=headers.map((_,index)=>({index,isConnected:true}));
+ const hover=index=>events.get('pointerover')({target:{closest:selector=>selector.startsWith('tr.')?rows[index]:null}});
+ const fire=async()=>{const [id,timer]=timers.entries().next().value;timers.delete(id);timer.fn();await Promise.resolve();};
+ return {local,win,tree,events,windowEvents,timers,calls,headers,rows,hover,fire,ui,finish:()=>finish(),time:value=>time=value,readerOpen:value=>readerOpen=value};
+}
+
+test('conversation preparation waits for intent and cancels scrolling, leaving and recycled rows',async()=>{
+ const f=preparationFixture();f.hover(0);assert.equal(f.calls.length,0);assert.equal([...f.timers.values()][0].delay,200);
+ f.hover(1);assert.equal(f.timers.size,1,'new row replaces the previous dwell');f.events.get('pointerleave')();assert.equal(f.timers.size,0);
+ f.hover(0);f.events.get('wheel')();assert.equal(f.timers.size,0);f.hover(1);assert.equal(f.timers.size,0,'scroll quiet period suppresses scheduling');
+ f.time(300);f.hover(0);f.rows[0].index=1;await f.fire();assert.equal(f.calls.length,0,'recycled rows cannot prepare stale messages');
+ f.hover(1);await f.fire();assert.equal(f.calls[0],f.headers[1]);f.finish();await new Promise(setImmediate);f.ui.close();
+ assert.equal(f.events.size,0);assert.equal(f.windowEvents.size,0);assert.equal(f.timers.size,0);
+});
+
+test('keyboard preparation respects the Gmail cursor and serializes speculative work',async()=>{
+ const f=preparationFixture();f.tree._gmKeyboardCursor={view:f.win.gDBView,index:1};
+ f.events.get('keyup')({key:'j'});await f.fire();assert.equal(f.calls[0],f.headers[1]);
+ f.hover(0);assert.equal(f.timers.size,0,'only one speculative lookup runs at a time');
+ f.finish();await new Promise(setImmediate);assert.equal(f.timers.size,1);await f.fire();assert.equal(f.calls[1],f.headers[0]);
+ f.ui.close();f.finish();await new Promise(setImmediate);assert.equal(f.timers.size,0,'completion cannot reschedule after shutdown');
+});
+
+test('preparation skips editing, disabled cache, reader opening and obsolete views',async()=>{
+ const f=preparationFixture();
+ f.events.get('keyup')({key:'j',target:{closest:()=>({})}});assert.equal(f.timers.size,0);
+ vm.runInContext('var conversationCacheSize=0',f.local);f.hover(0);assert.equal(f.timers.size,0);
+ vm.runInContext('conversationCacheSize=200',f.local);f.hover(0);f.readerOpen(true);await f.fire();assert.equal(f.calls.length,0);
+ f.readerOpen(false);f.hover(0);f.win.gDBView={...f.win.gDBView};await f.fire();assert.equal(f.calls.length,0);
+ f.hover(1);f.events.get('viewchange')();assert.equal(f.timers.size,0);f.ui.close();
+});
+
+
+test('turning preparation off suppresses pending intent without disabling the conversation cache',async()=>{
+ const f=preparationFixture();f.hover(0);
+ vm.runInContext('conversationPreparationEnabled=false',f.local);await f.fire();assert.equal(f.calls.length,0);
+ f.hover(1);assert.equal(f.timers.size,0);
+ vm.runInContext('conversationPreparationEnabled=true',f.local);f.hover(1);await f.fire();assert.equal(f.calls.length,1);
+ f.finish();f.ui.close();
+});

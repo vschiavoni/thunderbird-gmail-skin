@@ -65,6 +65,61 @@ function registerInboxRowUpdates(win,render,afterFlush=()=>{}){
   };
 }
 
+var conversationPreparationEnabled=false;
+// Experimental intent hint: metadata only; never select, read, or load a body.
+function installConversationPreparation(win,tree,prepare,now=()=>Date.now()){
+  let timer=null,target=null,running=false,closed=false,quietUntil=0;
+  const doc=win.document;
+  function cancel(){if(timer!==null)win.clearTimeout(timer);timer=null;target=null;}
+  function allowed(){return !closed && conversationPreparationEnabled && (typeof conversationCacheSize==='undefined' || conversationCacheSize>0) &&
+    !(typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win)) &&
+    !doc.getElementById?.('paneLayout')?.classList?.contains('gm-independent-open');}
+  function valid(item){
+    try{return allowed() && now()>=quietUntil && item?.view===win.gDBView &&
+      (!item.row || (item.row.isConnected!==false && item.row.index===item.index)) &&
+      item.view.getMsgHdrAt(item.index)===item.header;}catch(_){return false;}
+  }
+  function arm(){
+    if(timer!==null || !target || running || !allowed())return;
+    const item=target;
+    timer=win.setTimeout(()=>{
+      timer=null;if(target!==item)return;
+      target=null;if(!valid(item))return;
+      running=true;
+      Promise.resolve().then(()=>valid(item)?prepare(item.header):null).catch(()=>{}).finally(()=>{
+        running=false;if(!closed)arm();
+      });
+    },200);
+  }
+  function nominate(index,row=null){
+    if(!allowed() || now()<quietUntil){cancel();return;}
+    const view=win.gDBView;let header;
+    try{if(!Number.isInteger(index) || index<0 || index>=view.rowCount)return;header=view.getMsgHdrAt(index);}catch(_){return;}
+    if(!header?.folder)return;
+    if(target?.view===view && target.index===index && target.header===header)return;
+    cancel();target={view,index,header,row};arm();
+  }
+  function hover(event){
+    if(event.buttons){cancel();return;}
+    if(event.target?.closest?.('button,input,[role="checkbox"]')){cancel();return;}
+    const row=event.target?.closest?.('tr.table-layout,tr.card-layout');
+    if(row)nominate(row.index,row);else cancel();
+  }
+  function keyboard(event){
+    if(!['j','k','ArrowDown','ArrowUp','Home','End','PageDown','PageUp'].includes(event.key) || event.ctrlKey || event.metaKey || event.altKey ||
+      event.target?.closest?.('input,textarea,[contenteditable="true"]'))return;
+    const cursor=tree._gmKeyboardCursor;
+    nominate(cursor?.view===win.gDBView?cursor.index:tree.currentIndex ?? tree.selectedIndex);
+  }
+  function scrolled(){quietUntil=now()+250;cancel();}
+  function focused(){nominate(tree.currentIndex ?? tree.selectedIndex);}
+  const handlers={pointerover:hover,pointermove:hover,pointerleave:cancel,keyup:keyboard,focusin:focused,
+    wheel:scrolled,scroll:scrolled,pointerdown:cancel,dragstart:cancel,viewchange:cancel,'gm-page-changed':cancel};
+  for(const [name,handler] of Object.entries(handlers))tree.addEventListener?.(name,handler,true);
+  win.addEventListener?.('blur',cancel);
+  return {close(){closed=true;cancel();for(const [name,handler] of Object.entries(handlers))tree.removeEventListener?.(name,handler,true);win.removeEventListener?.('blur',cancel);}};
+}
+
 function threadPreviewHeader(view,index,header) {
   try {
     const thread=view?.getThreadContainingIndex?.(index);
@@ -1632,6 +1687,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   const stars=installColoredStars(win,coloredStars);
   const drafts = installSenderDraftLabels(win);
   const conversationCounts=installConversationCounts(win);
+  const preparation=installConversationPreparation(win,tree,header=>conversationCounts.prepare?.(header));
   const consecutiveRows=installConsecutiveInboxRows(win,tree);
   reader?.setDraftOpener?.(drafts.openRow,drafts.getRowDraft);
   const compose = installComposeLabel(doc);
@@ -2066,7 +2122,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     stars.close();
     drafts.close();
     consecutiveRows.close();
-    conversationCounts.close();
+    preparation.close();conversationCounts.close();
     compose.close();
     responsive.close();
     viewCopy.close();
