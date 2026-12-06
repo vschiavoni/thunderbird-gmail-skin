@@ -604,6 +604,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},
       async setBimiEnabled(enabled){independentBimiEnabled=enabled===true;for(const refresh of independentBimiListeners)refresh();},
+      async setHideUnavailableDkim(enabled){hideUnavailableDkimEnabled=enabled!==false;for(const refresh of independentDkimListeners)refresh();},
       onOpenSettings: new ExtensionCommon.EventManager({context,name:'inlineLabels.onOpenSettings',register(fire){
         settingsFire=fire;return()=>{settingsFire=null;};
       }}).api(),

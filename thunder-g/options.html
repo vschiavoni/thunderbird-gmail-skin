@@ -187,6 +187,10 @@
             <input class="switch" id="independent-reader" type="checkbox" role="switch" aria-describedby="reader-help">
           </div>
           <div class="setting-row">
+            <div class="setting-copy"><label for="hide-unavailable-dkim">Hide DKIM badge when DKIM Verifier is unavailable</label><p id="hide-unavailable-dkim-help">Hide the “DKIM unavailable” pill in message headers when the DKIM Verifier integration is not installed. Authentication status remains available in message details. Enabled by default.</p></div>
+            <input class="switch" id="hide-unavailable-dkim" type="checkbox" role="switch" aria-describedby="hide-unavailable-dkim-help">
+          </div>
+          <div class="setting-row">
             <div class="setting-copy"><label for="compact-conversations">Compact long conversations</label><p id="compact-help">For conversations with 6 or more messages, keep the first and last two visible. Click the counter to show the messages in between. Applies to Thunder-G’s reader when opening a conversation.</p></div>
             <input class="switch" id="compact-conversations" type="checkbox" role="switch" aria-describedby="compact-help">
           </div>

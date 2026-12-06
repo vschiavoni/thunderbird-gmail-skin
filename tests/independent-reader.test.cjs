@@ -1734,3 +1734,10 @@ test('cache occupancy excludes expired entries and manual eviction forces a fres
  assert.equal(scope.conversationCacheStats().cached,1);scope.clearConversationLookupCaches();assert.equal(scope.conversationCacheStats().cached,0);
  cache.get(anchor,'');assert.equal(calls,3,'manual clearing forces a new lookup');cache.close();
 });
+test('shouldHideDkimStatus hides unavailable DKIM badge only when enabled and integration is unavailable',()=>{
+ const scope=context();
+ assert.equal(scope.shouldHideDkimStatus(true,true),true);
+ assert.equal(scope.shouldHideDkimStatus(true,false),false);
+ assert.equal(scope.shouldHideDkimStatus(false,true),false);
+ assert.equal(scope.shouldHideDkimStatus(false,false),false);
+});
