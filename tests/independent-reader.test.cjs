@@ -1734,3 +1734,11 @@ test('cache occupancy excludes expired entries and manual eviction forces a fres
  assert.equal(scope.conversationCacheStats().cached,1);scope.clearConversationLookupCaches();assert.equal(scope.conversationCacheStats().cached,0);
  cache.get(anchor,'');assert.equal(calls,3,'manual clearing forces a new lookup');cache.close();
 });
+test('conversationDateText appends relative days ago for recent dates and independentRecipientSummary substitutes me',()=>{
+ const scope=context();
+ const now=new Date(2026,11,6,12,0);
+ const tenDaysAgo=new Date(2026,10,26,22,37);
+ assert.match(scope.conversationDateText(tenDaysAgo,'en-US',now),/\(10 days ago\)$/);
+ const parser={parseDecodedHeader:v=>v.split(',').map(part=>({name:part.trim().split(' <')[0],email:part.includes('<')?part.split('<')[1].replace('>',''):part.trim()}))};
+ assert.equal(scope.independentRecipientSummary('Alice Example <alice@example.com>, Bob <bob@example.com>',parser,{isMe:e=>e==='alice@example.com',meLabel:'me'}),'me, Bob');
+});

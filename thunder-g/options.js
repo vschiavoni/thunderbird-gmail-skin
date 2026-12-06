@@ -268,6 +268,27 @@ searchResultsAsList.addEventListener('change',async()=>{
  finally{searchResultsAsList.disabled=false;}
 });
 
+const relativeHeaderDates = document.getElementById('relative-header-dates');
+if (relativeHeaderDates) {
+  relativeHeaderDates.disabled = true;
+  browser.storage.local.get({relativeHeaderDates:true}).then(settings => {
+    relativeHeaderDates.checked = settings.relativeHeaderDates !== false;
+    relativeHeaderDates.disabled = false;
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  relativeHeaderDates.addEventListener('change', async () => {
+    relativeHeaderDates.disabled = true;
+    try {
+      await browser.storage.local.set({relativeHeaderDates:relativeHeaderDates.checked});
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      relativeHeaderDates.checked = !relativeHeaderDates.checked;
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      relativeHeaderDates.disabled = false;
+    }
+  });
+}
+
 const compactConversations=document.getElementById('compact-conversations');
 compactConversations.disabled=true;
 browser.storage.local.get({compactConversations:true}).then(settings=>{
