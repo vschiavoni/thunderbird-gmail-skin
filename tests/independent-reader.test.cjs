@@ -1807,3 +1807,11 @@ test('headerless Inbox reply bridges through Sent references to an archived orig
  sent.recipients='other@example.org';
  assert.equal(scope.headerlessSentBridges(latest,candidates,[original.folder],parser).length,0);
 });
+
+test('shouldHideDkimStatus hides unavailable DKIM badge only when enabled and integration is unavailable',()=>{
+ const scope=context();
+ assert.equal(scope.shouldHideDkimStatus(true,true),true);
+ assert.equal(scope.shouldHideDkimStatus(true,false),false);
+ assert.equal(scope.shouldHideDkimStatus(false,true),false);
+ assert.equal(scope.shouldHideDkimStatus(false,false),false);
+});

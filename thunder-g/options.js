@@ -373,6 +373,27 @@ if (relativeHeaderDates) {
   });
 }
 
+const hideUnavailableDkim = document.getElementById('hide-unavailable-dkim');
+if (hideUnavailableDkim) {
+  hideUnavailableDkim.disabled = true;
+  browser.storage.local.get({hideUnavailableDkim:true}).then(settings => {
+    hideUnavailableDkim.checked = settings.hideUnavailableDkim !== false;
+    hideUnavailableDkim.disabled = false;
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  hideUnavailableDkim.addEventListener('change', async () => {
+    hideUnavailableDkim.disabled = true;
+    try {
+      await browser.storage.local.set({hideUnavailableDkim:hideUnavailableDkim.checked});
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      hideUnavailableDkim.checked = !hideUnavailableDkim.checked;
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      hideUnavailableDkim.disabled = false;
+    }
+  });
+}
+
 const compactConversations=document.getElementById('compact-conversations');
 compactConversations.disabled=true;
 browser.storage.local.get({compactConversations:true}).then(settings=>{
