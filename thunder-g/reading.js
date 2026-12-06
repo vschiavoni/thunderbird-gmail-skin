@@ -416,6 +416,7 @@ function installReadingMode(win) {
   if (!layout || !tree || !folderTree) return { close() {} };
   let active = false;
   const stateListeners = new Set();
+  const beforeOpenListeners = new Set();
   function notifyState() { for (const listener of stateListeners) try { listener(); } catch (_) {} }
   let draftOpener = null, draftResolver = null;
   let useIndependent = false, independent = null;
@@ -1226,6 +1227,11 @@ function installReadingMode(win) {
       }
       acknowledgeSnoozeReturn(opened);
     }
+    if (!active) {
+      for (const listener of beforeOpenListeners) {
+        try { listener(); } catch (error) { console.error("Thunder-G navigation history:", error); }
+      }
+    }
     previous = {
       index:row.index,
       message:{key:header.messageKey, folderURI:header.folder?.URI},
@@ -1362,6 +1368,7 @@ function installReadingMode(win) {
     snoozeUI?.close();
     toolbar.remove(); style.remove();
     stateListeners.clear();
+    beforeOpenListeners.clear();
     win.removeEventListener('unload', close);
   }
   win.addEventListener('unload', close, {once:true});
@@ -1369,6 +1376,10 @@ function installReadingMode(win) {
     isActive:()=>active,
     isPickerOpen:()=>pickerOpen || shortcutHelp?.open===true,
     getCurrentMessage:()=>active ? (previous?.message || null) : null,
+    onBeforeOpen(listener){
+      beforeOpenListeners.add(listener);
+      return () => beforeOpenListeners.delete(listener);
+    },
     onStateChange(listener){
       if(typeof listener!=='function')return ()=>{};
       stateListeners.add(listener);

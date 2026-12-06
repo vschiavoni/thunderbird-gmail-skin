@@ -53,6 +53,7 @@ test('installNavigationHistory handles mouse Back/Forward across messages, subpa
   const treeListeners = new Map();
   const folderListeners = new Map();
   const readerListeners = new Set();
+  const beforeOpenListeners = new Set();
   const pageListeners = new Set();
 
   let currentFolder = 'imap://a/INBOX';
@@ -93,7 +94,7 @@ test('installNavigationHistory handles mouse Back/Forward across messages, subpa
 
   const win = {
     document: doc,
-    get gFolder() { return { URI: currentFolder }; },
+    get gFolder() { return currentFolder ? { URI: currentFolder } : null; },
     quickFilterBar: {
       filterer: {
         get filterValues() { return filterValues; },
@@ -122,7 +123,9 @@ test('installNavigationHistory handles mouse Back/Forward across messages, subpa
       activeMessage = null;
       for (const fn of readerListeners) fn();
     },
+    onBeforeOpen(fn) { beforeOpenListeners.add(fn); return () => beforeOpenListeners.delete(fn); },
     openMessage(identity) {
+      if (!activeMessage) for (const fn of beforeOpenListeners) fn();
       activeMessage = identity;
       for (const fn of readerListeners) fn();
       return true;
@@ -155,7 +158,7 @@ test('installNavigationHistory handles mouse Back/Forward across messages, subpa
   function fireMouse(listeners, button, extra = {}) {
     let prevented = false, stopped = false;
     const event = {
-      button,
+      type:'mouseup', button,
       ...extra,
       preventDefault() { prevented = true; },
       stopImmediatePropagation() { stopped = true; }
@@ -231,6 +234,47 @@ test('installNavigationHistory handles mouse Back/Forward across messages, subpa
   assert.equal(currentPage, 1);
   for (const { fn } of docListeners.get('auxclick') || []) fn({ type: 'auxclick', button: 3, preventDefault() {}, stopImmediatePropagation() {} });
   assert.equal(currentPage, 1);
+
+  // Negotiating a swipe does not navigate. A committed gesture shares mouse history.
+  function fireSwipe(type, direction) {
+    const event = {type, direction, isTrusted:true, DIRECTION_LEFT:4, DIRECTION_RIGHT:8,
+      allowedDirections:0, preventDefault() {}, stopImmediatePropagation() {}};
+    for (const {fn} of frameListeners.get(type) || []) fn(event);
+    return event;
+  }
+  assert.equal(fireSwipe('MozSwipeGestureMayStart', 4).allowedDirections, 12);
+  assert.equal(currentPage, 1);
+  fireSwipe('MozSwipeGesture', 4);
+  assert.equal(currentPage, 0);
+  fireSwipe('MozSwipeGesture', 8);
+  assert.equal(currentPage, 1);
+  assert.equal(fireMouse(docListeners, 4).prevented, true);
+  assert.equal(activeMessage?.key, 77);
+
+  for (const synthetic of [false, true]) {
+    for (const back of [() => fireMouse(frameListeners, 3), () => fireSwipe('MozSwipeGesture', 4)]) {
+      reader.showList();
+      currentFolder = synthetic ? null : 'imap://a/INBOX';
+      const search = {query:'fattura'};
+      win.gViewWrapper = synthetic ? {_syntheticView:search} : {};
+      filterValues = {text:{text:'fattura', states:{subject:true}}, unread:true};
+      tree.scrollTop = 935;
+      tree.scrollLeft = 19;
+      reader.openMessage({key:77,folderURI:'imap://a/Archive'});
+      tree.scrollTop = tree.scrollLeft = 0;
+      filterValues.text.text = 'changed';
+      back();
+      assert.equal(activeMessage, null);
+      assert.equal(currentFolder, synthetic ? null : 'imap://a/INBOX');
+      if (synthetic) assert.equal(win.gViewWrapper._syntheticView, search);
+      assert.equal(filterValues.text.text, 'fattura');
+      assert.equal(filterValues.unread, true);
+      assert.equal(tree.scrollTop, 935);
+      assert.equal(tree.scrollLeft, 19);
+      assert.equal(fireMouse(docListeners, 4).prevented, true);
+      assert.deepEqual({...activeMessage}, {key:77,folderURI:'imap://a/Archive'});
+    }
+  }
 
   // Cleanup removes listeners.
   controller.close();
