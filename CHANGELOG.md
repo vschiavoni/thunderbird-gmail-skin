@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Highlight hovered conversation label names using their own darker color and lighter text, retaining the removal button’s base color.
+
 - Show live conversation-cache occupancy and pending lookups in settings, with a Clear cache button for manual eviction.
 
 - Make the shared conversation metadata cache limit configurable in Conversations settings (0–1000, default 200), applying changes immediately.
