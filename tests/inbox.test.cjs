@@ -1403,3 +1403,76 @@ test('turning preparation off suppresses pending intent without disabling the co
  vm.runInContext('conversationPreparationEnabled=true',f.local);f.hover(1);await f.fire();assert.equal(f.calls.length,1);
  f.finish();f.ui.close();
 });
+
+test('smartCrop cleans invisible preheader padding, quoted replies, signatures, and crops at word boundaries',()=>{
+  const raw='Hello\u200B world --- update\n> quoted line\n-- \nSignature here';
+  const hdr={getStringProperty:()=>raw};
+  assert.equal(scope.cachedMessagePreview(hdr,{smartCrop:true}),'Hello world update');
+  const longText='Word '.repeat(60).trim();
+  const cropped=scope.cachedMessagePreview({getStringProperty:()=>longText},{smartCrop:true});
+  assert.ok(cropped.endsWith('…'));
+  assert.ok(cropped.length<=240);
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'Hello\u200B\n> quote'},{smartCrop:false}),'Hello\u200B > quote');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'<p data-pm-slice="1 1 ">Hi Alice,</p> <p><strong>Special Offers</strong></p>'},{smartCrop:true}),'Hi Alice, Special Offers');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'<!-- FALL ACCENTS --> <!DOCTYPE html> <html> <head> <meta charset="UTF-8"> <title>Ad</title> </head> <body>Save 50% today</body></html>'},{smartCrop:true}),'Save 50% today');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'[ View in browser ](https://t.media.example.com/mk/123) [Privacy Policy](https://example.com/p) Flash sale starts now'},{smartCrop:true}),'Flash sale starts now');
+  assert.equal(scope.cachedMessagePreview({mime2DecodedSubject:'Final day for Black Friday deals',getStringProperty:()=>'Final day for Black Friday deals - 11:59 p.m. EST This email was sent to you as HTML-only. To view it, please visit: https://uwi.soundestlink.com/ce/v/123'},{smartCrop:true}),'11:59 p.m. EST');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'<!DOCTYPE html><html><head><style>a, a:focus, a:active, img, img:'},{smartCrop:true}),'');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'[ View in browser ](https://t.example.com) ✉️ support@example.com | [Un'},{smartCrop:true}),'');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'TikTok Logo Dear customer, here is your code'},{smartCrop:true}),'Dear customer, here is your code');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'<custom-card><section><font color="red">Sale</font></section><div class="trunc'},{smartCrop:true}),'Sale');
+  assert.equal(scope.cachedMessagePreview({getStringProperty:()=>'<!-- Preview Text --><div style="display:none">Will &quot;The Body&quot; return to Netflix?&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div><!--[if mso]><xml><o:OfficeDocumentSettings/></xml><![endif]--><style>.x{color:red}</style>Banner image Check out the latest updates.'},{smartCrop:true}),'Will "The Body" return to Netflix? Banner image Check out the latest updates.');
+});
+test('extractMimeBody and mimeMessagePreview recover HTML previews when text/plain is empty',()=>{
+  const mime={
+    contentType:'multipart/alternative',
+    parts:[
+      {contentType:'text/plain',body:''},
+      {contentType:'text/html',body:'<!-- Preview Text --><div>Will &quot;The Body&quot; return to Netflix?&#847;&zwnj;&nbsp;</div>'}
+    ],
+    coerceBodyToPlaintext(){return '';}
+  };
+  assert.equal(scope.extractMimeBody(mime,null),'<!-- Preview Text --><div>Will &quot;The Body&quot; return to Netflix?&#847;&zwnj;&nbsp;</div>');
+  const savedChrome=scope.ChromeUtils;
+  try{
+    let seenOpts=null;
+    scope.ChromeUtils={importESModule:()=>({MsgHdrToMimeMessage(_hdr,_sink,cb,_dl,opts){seenOpts=opts;cb(_hdr,mime);}})};
+    let out1='',out2='';
+    assert.equal(scope.mimeMessagePreview({messageSize:135000,folder:{}},{smartCrop:true},t=>{out1=t;}),true);
+    assert.equal(out1,'Will "The Body" return to Netflix?');
+    assert.equal(seenOpts.saneBodySize,false);
+    assert.equal(scope.mimeMessagePreview({messageSize:135000,folder:{}},{smartCrop:false},t=>{out2=t;}),true);
+    assert.equal(out2,'Will "The Body" return to Netflix?');
+  }finally{scope.ChromeUtils=savedChrome;}
+});
+test('extractMimeBody skips padding-only text/plain, localMessagePreview bypasses padded native previews, and fetchGuard recovers stalled fetches',()=>{
+  const mimeWithPadPlain={
+    contentType:'multipart/alternative',
+    parts:[
+      {contentType:'text/plain',body:'&#8199; &#847; '.repeat(20)},
+      {contentType:'text/html',body:'<div>Real order update for you</div>'}
+    ],
+    coerceBodyToPlaintext(){return '&#8199; &#847; '.repeat(20);}
+  };
+  assert.equal(scope.extractMimeBody(mimeWithPadPlain,null),'<div>Real order update for you</div>');
+
+  const paddedPreview='Example Brand '+'\u200E \u3164'.repeat(80);
+  const paddedHeader={charset:'utf-8',getStringProperty:()=>paddedPreview,folder:{getMsgInputStream:()=>({close(){}}),getMsgTextFromStream:()=>'Example Brand \u200E\u3164 Full order details are ready for review.'}};
+  assert.equal(scope.localMessagePreview(paddedHeader,{smartCrop:true}),'Example Brand Full order details are ready for review.');
+
+  const timers=new Map();let nextId=0;
+  const win={setTimeout(fn,ms){const id=++nextId;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);}};
+  const queue=scope.createPreviewQueue(win);
+  let ready1=0,ready2=0;
+  const h1={messageKey:10,flags:0,getStringProperty:()=>'',folder:{URI:'imap://x/INBOX',fetchMsgPreviewText:()=>true}};
+  const h2={messageKey:11,flags:0,getStringProperty:()=>'',folder:{URI:'imap://x/INBOX',getMsgInputStream:()=>({close(){}}),getMsgTextFromStream:()=>'Second message body'}};
+  queue.get(h1,()=>true,()=>ready1++,true,{smartCrop:true});
+  queue.get(h2,()=>true,()=>ready2++,true,{smartCrop:true});
+  const drainTimer=[...timers.entries()][0];timers.delete(drainTimer[0]);drainTimer[1].fn();
+  const guardTimer=[...timers.entries()].find(([,t])=>t.ms===5000);
+  assert.ok(guardTimer,'arms fetch guard when native fetch stays pending');
+  timers.delete(guardTimer[0]);guardTimer[1].fn();
+  const nextDrain=[...timers.entries()][0];timers.delete(nextDrain[0]);nextDrain[1].fn();
+  assert.equal(ready2,1,'subsequent preview continues after stalled fetch timeout');
+  queue.close();
+});
