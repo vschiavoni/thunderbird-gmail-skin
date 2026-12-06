@@ -199,9 +199,14 @@
     color: var(--gm-muted) !important;
   }
 
+  :root[data-gm-unread-contrast] {
+    --gm-read: #e6edf6;
+  }
+
   #threadTree tbody > tr.table-layout {
     background: var(--gm-read) !important;
     color: var(--gm-ink) !important;
+    font-weight: 400 !important;
     box-shadow: inset 0 -1px var(--gm-row-separator) !important;
   }
 
@@ -351,6 +356,12 @@
     --listbox-selected-color: var(--gm-selection-ink) !important;
     --thread-pane-flag-fill: #fdd663 !important;
     --thread-pane-flag-stroke: #fdd663 !important;
+  }
+
+  :root[data-gm-unread-contrast] {
+    --gm-shell: #14161a;
+    --gm-read: #191b1f;
+    --gm-surface: #2c2f36;
   }
 }
 
