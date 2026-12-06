@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Highlight hovered conversation label names using their own darker color and lighter text, retaining the removal button’s base color.
+
 - Add an opt-in Conversations setting for experimental preparation, applying changes immediately.
 - Experimental: prepare shared conversation metadata after a short hover or keyboard pause; suppress preparation during scrolling and reader opening without loading bodies or changing read state.
 
