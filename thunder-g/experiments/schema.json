@@ -29,6 +29,30 @@
         ]
       },
       {
+        "name": "getAddressDisplayFormat",
+        "type": "function",
+        "async": true,
+        "parameters": [],
+        "returns": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "openAddressDisplaySettings",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "setNameOnlyAddressDisplay",
+        "type": "function",
+        "async": true,
+        "parameters": [],
+        "returns": {
+          "type": "boolean"
+        }
+      },
+      {
         "name": "readTiming",
         "type": "function",
         "async": true,
@@ -487,6 +511,16 @@
       }
     ],
     "events": [
+      {
+        "name": "onAddressDisplayFormatChanged",
+        "type": "function",
+        "parameters": [
+          {
+            "name": "format",
+            "type": "integer"
+          }
+        ]
+      },
       {
         "name": "onOpenSettings",
         "type": "function",

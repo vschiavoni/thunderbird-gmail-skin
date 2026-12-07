@@ -34,7 +34,7 @@ test('settings confirmations expire, newer feedback replaces timers, and errors 
 });
 
 for(const fail of [false,true])test(`recommended preset updates settings atomically and preserves unrelated choices (save failure: ${fail})`,async()=>{
- const elements=new Map(),writes=[];
+ const elements=new Map(),writes=[];let nameOnlyCalls=0;
  const fonts=new Set();let onStorageChanged;
  const settings={interfaceLanguage:'it',bimiEnabled:true,hideTodayPane:false,independentReader:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false,messagesPerPage:0,composeAutosave:false,composeAutosaveMinutes:10};
  const element=id=>{
@@ -42,7 +42,7 @@ for(const fail of [false,true])test(`recommended preset updates settings atomica
   return elements.get(id);
  };
  const scope=require('./localization-context.cjs').createContext({document:{getElementById:element,querySelectorAll:()=>[],documentElement:{toggleAttribute(name,enabled){if(enabled)fonts.add(name);else fonts.delete(name)}}},window:{addEventListener(){}},
- browser:{runtime:{getPlatformInfo:async()=>({os:'mac'}),getManifest:()=>({version:'test'})},storage:{onChanged:{addListener(fn){onStorageChanged=fn}},local:{get:async defaults=>({...defaults,...settings}),set:async values=>{writes.push(values);if(fail)throw Error('storage failure')}}}},setTimeout(){},clearTimeout(){}});
+ browser:{runtime:{getPlatformInfo:async()=>({os:'mac'}),getManifest:()=>({version:'test'})},inlineLabels:{async setNameOnlyAddressDisplay(){nameOnlyCalls++;return true;}},storage:{onChanged:{addListener(fn){onStorageChanged=fn}},local:{get:async defaults=>({...defaults,...settings}),set:async values=>{writes.push(values);if(fail)throw Error('storage failure')}}}},setTimeout(){},clearTimeout(){}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/options.js'),'utf8'),scope);
  await Promise.resolve();await Promise.resolve();
  await element('apply-recommended').events.click();
@@ -52,9 +52,11 @@ for(const fail of [false,true])test(`recommended preset updates settings atomica
  assert.equal(element('bimi-enabled').checked,true);assert.equal(element('interface-language').value,'it');
  assert.equal(element('apply-recommended').disabled,false);
  if(fail){
+  assert.equal(nameOnlyCalls,0);
   assert.equal(element('independent-reader').checked,false);assert.equal(element('messages-per-page').value,'0');
   assert.equal(element('recommended-status').dataset.kind,'error');
  }else{
+  assert.equal(nameOnlyCalls,1);
   for(const id of ['independent-reader','inline-reply-enabled','inline-new-message','hide-today-pane','compose-autosave'])assert.equal(element(id).checked,true,id);
   assert.equal(element('messages-per-page').value,'50');assert.equal(element('compose-autosave-timing').value,'auto');assert.equal(element('compose-autosave-timing').disabled,false);
   assert.equal(element('show-column-headers').checked,false);assert.equal(element('recommended-status').dataset.kind,'success');
@@ -70,4 +72,48 @@ for(const fail of [false,true])test(`recommended preset updates settings atomica
  assert.equal(googleFonts.checked,false);
  assert.equal(fonts.size,0);
 
+});
+
+test('open-address-display-settings opens Thunderbird settings, displays current format, and updates live',async()=>{
+  const elements=new Map(),winEvents={};
+  let calls=0,shouldFail=false,currentFormat=0,onFormatChanged=null;
+  const element=id=>{
+    if(!elements.has(id))elements.set(id,{dataset:{},_text:'',get textContent(){return this._text;},set textContent(v){this._text=v;this.children=[];},children:[],append(...nodes){this.children.push(...nodes);this._text=this.children.map(n=>typeof n==='string'?n:n.textContent).join('');},disabled:false,events:{},addEventListener(name,fn){this.events[name]=fn}});
+    return elements.get(id);
+  };
+  const scope=require('./localization-context.cjs').createContext({
+    document:{getElementById:element,querySelectorAll:()=>[],createElement:tag=>({tagName:tag.toUpperCase(),textContent:''})},window:{addEventListener(name,fn){winEvents[name]=fn;}},
+    browser:{
+      runtime:{getPlatformInfo:async()=>({os:'mac'}),getManifest:()=>({version:'test'})},
+      storage:{onChanged:{addListener(){}},local:{get:()=>new Promise(()=>{})}},
+      inlineLabels:{
+        async getAddressDisplayFormat(){return currentFormat;},
+        onAddressDisplayFormatChanged:{addListener(fn){onFormatChanged=fn;}},
+        async openAddressDisplaySettings(){calls++;if(shouldFail)throw Error('Open a mail window to view Thunderbird Settings.');}
+      }
+    },
+    setTimeout(){},clearTimeout(){}
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/options.js'),'utf8'),scope);
+  await new Promise(resolve=>setImmediate(resolve));
+  const button=element('open-address-display-settings');
+  const current=element('address-display-current');
+  const status=element('address-display-status');
+  assert.equal(current.textContent,'Current Thunderbird setting: Full name and email address');
+  onFormatChanged(2);
+  assert.equal(current.textContent,'Current Thunderbird setting: Name only');
+  assert.equal(current.children[1].tagName,'STRONG');
+  assert.equal(current.children[1].textContent,'Name only');
+  currentFormat=1;
+  await winEvents.focus();
+  assert.equal(current.textContent,'Current Thunderbird setting: Email only');
+  await button.events.click();
+  assert.equal(calls,1);
+  assert.equal(status.textContent,'');
+  assert.equal(button.disabled,false);
+  shouldFail=true;
+  await button.events.click();
+  assert.equal(calls,2);
+  assert.equal(status.textContent,'Open a mail window to view Thunderbird Settings.');
+  assert.equal(button.disabled,false);
 });
