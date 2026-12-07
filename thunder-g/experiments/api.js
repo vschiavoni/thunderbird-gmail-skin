@@ -266,7 +266,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       "chrome://messenger/content/glodaFacetView.xhtml",
       "chrome://conversations/content/experiment-api/stub.html",
     ]);
-    let hideTodayPane = false, showColumnHeaders = false, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
+    let hideTodayPane = false, showColumnHeaders = false, unreadRowContrast = true, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
     const searchViews=new Map();
     let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
@@ -318,10 +318,12 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     function loadSkin(win, cssURI = skinURI) {
       if (skinWindows.has(win)) return;
       loadWindowSheet(win,cssURI);
+      win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast", unreadRowContrast);
       skinWindows.set(win, cssURI);
     }
     function unloadSkin(win) {
       win.document?.documentElement?.removeAttribute("data-gm-hide-column-headers");
+      win.document?.documentElement?.removeAttribute("data-gm-unread-contrast");
       const cssURI = skinWindows.get(win);
       if (!skinWindows.delete(win)) return;
       try { win.windowUtils.removeSheetUsingURIString(cssURI, Ci.nsIDOMWindowUtils.USER_SHEET); }
@@ -599,6 +601,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         }
       },
       async setThreadGuides(enabled){threadGuides=enabled===true;for(const controller of documents.values())controller.setThreadGuides(threadGuides);},
+      async setUnreadRowContrast(enabled){
+        unreadRowContrast=enabled!==false;
+        for(const win of skinWindows.keys())win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast",unreadRowContrast);
+      },
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},

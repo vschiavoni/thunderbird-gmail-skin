@@ -14,9 +14,9 @@ async function startThunderG() {
   let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200;
   let coloredStars=null,dockIconEnabled=false,dockIconPreferences={};
   let googleFontsEnabled = false;
-  let defaultReplyBehavior='reply',gmailShortcuts=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, inlineReplyEnabled = false, inlineNewMessageEnabled = false;
+  let defaultReplyBehavior='reply',gmailShortcuts=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = true, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, inlineReplyEnabled = false, inlineNewMessageEnabled = false;
   try {
-    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
+    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:true,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
     searchResultsAsList=settings.searchResultsAsList!==false;
     inPlaceSearch=settings.inPlaceSearch===true;
     searchNewestFirst=settings.searchNewestFirst!==false;
@@ -30,6 +30,7 @@ async function startThunderG() {
     gmailLabelIcons=settings.gmailLabelIcons===true;
     showNewMessageSymbol=settings.showNewMessageSymbol===true;
     showColumnHeaders = settings.showColumnHeaders === true;
+    unreadRowContrast = settings.unreadRowContrast !== false;
     googleFontsEnabled = settings.googleFontsEnabled === true;
     threadGuides = settings.threadGuides !== false;
     bimiEnabled = settings.bimiEnabled === true;
@@ -59,6 +60,7 @@ async function startThunderG() {
   await browser.inlineLabels.setShowNewMessageSymbol?.(showNewMessageSymbol);
   await browser.inlineLabels.setGoogleFontsEnabled?.(googleFontsEnabled);
   await browser.inlineLabels.setThreadGuides?.(threadGuides);
+  await browser.inlineLabels.setUnreadRowContrast?.(unreadRowContrast);
   await browser.inlineLabels.setHideTodayPane(hideTodayPane);
   await browser.inlineLabels.setComposeAutosave(composeAutosave,composeAutosaveMinutes || 1,composeAutosaveMode);
   await browser.inlineLabels.setMessagesPerPage(messagesPerPage || 0);
@@ -88,6 +90,7 @@ async function startThunderG() {
     if(area==='local' && changes.threadExpandArrows)browser.inlineLabels.setThreadExpandArrows?.(changes.threadExpandArrows.newValue===true)?.catch(console.error);
     if(area==='local' && changes.googleFontsEnabled)browser.inlineLabels.setGoogleFontsEnabled(changes.googleFontsEnabled.newValue===true).catch(console.error);
     if(area==='local' && changes.threadGuides)browser.inlineLabels.setThreadGuides(changes.threadGuides.newValue!==false).catch(console.error);
+    if(area==='local' && changes.unreadRowContrast)browser.inlineLabels.setUnreadRowContrast?.(changes.unreadRowContrast.newValue!==false)?.catch(console.error);
     if (area === 'local' && (changes.composeAutosave || changes.composeAutosaveMinutes || changes.composeAutosaveMode)) {
       if(changes.composeAutosaveMode)composeAutosaveMode=changes.composeAutosaveMode.newValue==='fixed'?'fixed':'auto';
       if (changes.composeAutosave) composeAutosave = changes.composeAutosave.newValue !== false;

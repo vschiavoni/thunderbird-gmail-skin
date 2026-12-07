@@ -199,9 +199,14 @@
     color: var(--gm-muted) !important;
   }
 
+  :root[data-gm-unread-contrast] {
+    --gm-read: #e6edf6;
+  }
+
   #threadTree tbody > tr.table-layout {
     background: var(--gm-read) !important;
     color: var(--gm-ink) !important;
+    font-weight: 400 !important;
     box-shadow: inset 0 -1px var(--gm-row-separator) !important;
   }
 
@@ -219,6 +224,14 @@
     z-index: 1;
     box-shadow: 0 -1px 3px var(--gm-shadow),
       0 2px 4px var(--gm-shadow), inset 0 -1px var(--gm-row-separator) !important;
+  }
+
+  :root[data-gm-unread-contrast] #threadTree tbody > tr.table-layout:is(:hover,[data-gm-keyboard-cursor="true"]):not(.selected) {
+    box-shadow: inset 1px 0 0 light-dark(#dadce0, rgba(255, 255, 255, .22)),
+      inset -1px 0 0 light-dark(#dadce0, rgba(255, 255, 255, .22)),
+      inset 0 1px 0 light-dark(#dadce0, rgba(255, 255, 255, .18)),
+      inset 0 -1px 0 light-dark(#dadce0, rgba(255, 255, 255, .22)),
+      0 2px 5px 0 light-dark(rgba(60, 64, 67, .24), rgba(255, 255, 255, .15)) !important;
   }
 
   #threadTree tbody > tr.table-layout.selected {
@@ -351,6 +364,12 @@
     --listbox-selected-color: var(--gm-selection-ink) !important;
     --thread-pane-flag-fill: #fdd663 !important;
     --thread-pane-flag-stroke: #fdd663 !important;
+  }
+
+  :root[data-gm-unread-contrast] {
+    --gm-shell: #14161a;
+    --gm-read: #191b1f;
+    --gm-surface: #2c2f36;
   }
 }
 

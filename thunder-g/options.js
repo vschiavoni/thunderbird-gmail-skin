@@ -122,6 +122,27 @@ inlineNewMessage.addEventListener('change',async()=>{
  finally{inlineNewMessage.disabled=false;}
 });
 
+const unreadRowContrast = document.getElementById('unread-row-contrast');
+if (unreadRowContrast) {
+  unreadRowContrast.disabled = true;
+  browser.storage.local.get({unreadRowContrast:true}).then(settings => {
+    unreadRowContrast.checked = settings.unreadRowContrast !== false;
+    unreadRowContrast.disabled = false;
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  unreadRowContrast.addEventListener('change', async () => {
+    unreadRowContrast.disabled = true;
+    try {
+      await browser.storage.local.set({unreadRowContrast:unreadRowContrast.checked});
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      unreadRowContrast.checked = !unreadRowContrast.checked;
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      unreadRowContrast.disabled = false;
+    }
+  });
+}
+
 const threadGuides = document.getElementById('thread-guides');
 threadGuides.disabled = true;
 browser.storage.local.get({threadGuides:true}).then(settings => {

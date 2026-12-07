@@ -364,6 +364,17 @@
         ]
       },
       {
+        "name": "setUnreadRowContrast",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "setShowColumnHeaders",
         "type": "function",
         "async": true,
