@@ -93,6 +93,27 @@
             <div id="sidebar-options"></div><div id="sidebar-mode-order"></div>
             <p id="sidebar-options-status" role="status"></p>
           </div></details>
+          <fieldset class="density-picker" id="inbox-density" aria-describedby="inbox-density-help">
+            <legend>Display density <span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></legend>
+            <p id="inbox-density-help">Choose the message list row density or keep Thunderbird’s default spacing. Compact fits more rows; Comfortable adds extra vertical room.</p>
+            <div class="density-choices">
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="compact">
+                <span class="density-label">Compact</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="3.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="4.5" width="58" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="10" x2="82" y2="10" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="12.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="13.5" width="48" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="19" x2="82" y2="19" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="21.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="22.5" width="54" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="28" x2="82" y2="28" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="30.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="31.5" width="44" height="2" rx="1" fill="currentColor" fill-opacity=".26"/></svg>
+              </label>
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="native">
+                <span class="density-label">Thunderbird Default</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="7" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="18" y="8" width="54" height="4" rx="2" fill="currentColor" fill-opacity=".24"/><line x1="2" y1="19" x2="82" y2="19" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="25" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="18" y="26" width="42" height="4" rx="2" fill="currentColor" fill-opacity=".24"/></svg>
+              </label>
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="comfortable">
+                <span class="density-label">Comfortable</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="10.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="19" y="11.5" width="54" height="5" rx="2.5" fill="currentColor" fill-opacity=".24"/><line x1="2" y1="27" x2="82" y2="27" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="32" width="7" height="4" rx="1" fill="none" stroke="currentColor" stroke-opacity=".35"/><rect x="19" y="32.5" width="44" height="3.5" rx="1.75" fill="currentColor" fill-opacity=".16"/></svg>
+              </label>
+            </div>
+          </fieldset>
           <div class="setting-row">
             <div class="setting-copy"><label for="show-column-headers"><span data-i18n="show_column_headers_fc67495">Show column headers</span></label><p id="column-headers-help"><span data-i18n="hidden_by_default_for_a_gmail_style_list_show_header_ed5b98c">Hidden by default for a Gmail-style list. Show headers to sort, resize, or choose columns. Applies immediately.</span></p></div>
             <input class="switch" id="show-column-headers" type="checkbox" role="switch" aria-describedby="column-headers-help">

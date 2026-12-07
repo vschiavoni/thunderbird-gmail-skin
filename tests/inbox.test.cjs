@@ -1403,3 +1403,9 @@ test('turning preparation off suppresses pending intent without disabling the co
  vm.runInContext('conversationPreparationEnabled=true',f.local);f.hover(1);await f.fire();assert.equal(f.calls.length,1);
  f.finish();f.ui.close();
 });
+
+test('densityRowHeightOffset returns larger height for comfortable and tighter for compact',()=>{
+  assert.equal(scope.densityRowHeightOffset('compact'),0);
+  assert.equal(scope.densityRowHeightOffset('native'),6);
+  assert.equal(scope.densityRowHeightOffset('comfortable'),14);
+});

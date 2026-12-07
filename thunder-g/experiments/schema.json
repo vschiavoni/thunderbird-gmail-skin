@@ -410,6 +410,17 @@
         ]
       },
       {
+        "name": "setInboxDensity",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "preset",
+            "type": "string"
+          }
+        ]
+      },
+      {
         "name": "gmailLabelImport",
         "type": "function",
         "async": true,

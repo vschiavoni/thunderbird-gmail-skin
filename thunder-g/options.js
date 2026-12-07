@@ -57,6 +57,36 @@ async function saveAutosave(){
 }
 autosave.addEventListener('change',saveAutosave);autosaveTiming.addEventListener('change',saveAutosave);
 
+const inboxDensity = document.getElementById('inbox-density');
+if (inboxDensity?.querySelectorAll) {
+  const densityRadios = Array.from(inboxDensity.querySelectorAll('input[name="inbox-density"]'));
+  const setDisabled = disabled => { for (const r of densityRadios) r.disabled = disabled; };
+  const showDensity = value => { for (const r of densityRadios) r.checked = r.value === value; };
+  setDisabled(true);
+  let savedDensity = 'native';
+  browser.storage.local.get({inboxDensity:'native'}).then(settings => {
+    savedDensity = ['compact','comfortable'].includes(settings.inboxDensity) ? settings.inboxDensity : 'native';
+    showDensity(savedDensity);
+    setDisabled(false);
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  inboxDensity.addEventListener('change', async event => {
+    const target = event.target;
+    if (!target || target.name !== 'inbox-density') return;
+    setDisabled(true);
+    try {
+      const value = ['compact','comfortable'].includes(target.value) ? target.value : 'native';
+      await browser.storage.local.set({inboxDensity:value});
+      savedDensity = value;
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      showDensity(savedDensity);
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      setDisabled(false);
+    }
+  });
+}
+
 const pageSize = document.getElementById('messages-per-page');
 pageSize.disabled = true;
 let savedPageSize = 0;
