@@ -903,7 +903,11 @@ function installIndependentReader(win) {
     .tag { display:inline-flex; align-items:center; gap:4px; max-inline-size:100%;
       box-sizing:border-box; font:400 .85em/1.25 var(--gm-ui-font, Arial,sans-serif);
       border-radius:.35em; padding:2px 6px; }
-    .tag-label { display:inline-flex; align-items:center; min-block-size:1.25em; overflow-wrap:anywhere; }
+    .tag-label { display:inline-flex; align-items:center; min-block-size:1.25em; overflow-wrap:anywhere;
+      padding:2px 4px 2px 6px; margin:-2px -4px -2px -6px; border-radius:.35em 0 0 .35em; }
+    .tag-label:hover,.tag:focus-visible > .tag-label {
+      background:color-mix(in srgb,var(--gm-chip-fg,#444746) 85%,var(--gm-chip-bg,#e0e3e1));
+      color:var(--gm-chip-bg,#e0e3e1); }
     .tag-remove { appearance:none; display:inline-flex; align-items:center; justify-content:center; flex:none;
       box-sizing:border-box; inline-size:1.25em; block-size:1.25em;
       min-inline-size:0; min-block-size:0; margin:0; padding:0; border:0; border-radius:50%;
@@ -1180,9 +1184,11 @@ function installIndependentReader(win) {
     titleTagSignature=signature;
     titleTags.replaceChildren();
     if(inbox){
-      const chip=text('span','tag gm-inbox-chip',gmText("Inbox"));
+      const chip=text('span','tag gm-inbox-chip','');chip.append(text('span','tag-label',gmText("Inbox")));
       chip.style.backgroundColor='light-dark(#e0e3e1,#444746)';
       chip.style.color='inherit';
+      chip.style.setProperty('--gm-chip-bg','light-dark(#e0e3e1,#444746)');
+      chip.style.setProperty('--gm-chip-fg','light-dark(#444746,#e0e3e1)');
       chip.setAttribute('role','link');
       chip.setAttribute('tabindex','0');
       chip.title=gmText("Open Inbox");
@@ -1218,8 +1224,9 @@ function installIndependentReader(win) {
     if(typeof assignedTags!=='function')return;
     for(const tag of tags.values()) {
       if(!common.has(tag.key))continue;
-      const chip=text('span','tag',tag.tag),colors=chipColors(tag.color);
+      const chip=text('span','tag',''),colors=chipColors(tag.color);chip.append(text('span','tag-label',tag.tag));
       chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
+      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);
       chip.title=tag.tag;bindLabelNavigation(chip,tag,win);
       const remove=text('button','tag-remove','×');remove.type='button';
       remove.title=`Remove ${tag.tag} from this conversation`;remove.setAttribute('aria-label',remove.title);
@@ -1486,7 +1493,8 @@ function installIndependentReader(win) {
       messageTags.replaceChildren();
       for(const tag of tags){
         const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color);
-        chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;bindLabelNavigation(label,tag,win);
+        chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
+      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);bindLabelNavigation(label,tag,win);
         const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);
         remove.addEventListener('click',event=>{
           event.preventDefault();event.stopPropagation();if(closed || token!==ticket)return;

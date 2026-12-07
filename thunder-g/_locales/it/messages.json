@@ -1,4 +1,5 @@
 {
+  "drop_files_here": {"message": "Trascina qui i file"},
   "conversation_cache_scope": {
     "message": "I conteggi includono tutte le viste di posta aperte. Il limite si applica a ogni vista. Svuotare la cache elimina le ricerche condivise, senza modificare i corpi dei messaggi o le conversazioni aperte."
   },

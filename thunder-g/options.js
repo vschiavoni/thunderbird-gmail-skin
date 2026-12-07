@@ -122,6 +122,27 @@ inlineNewMessage.addEventListener('change',async()=>{
  finally{inlineNewMessage.disabled=false;}
 });
 
+const unreadRowContrast = document.getElementById('unread-row-contrast');
+if (unreadRowContrast) {
+  unreadRowContrast.disabled = true;
+  browser.storage.local.get({unreadRowContrast:false}).then(settings => {
+    unreadRowContrast.checked = settings.unreadRowContrast === true;
+    unreadRowContrast.disabled = false;
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  unreadRowContrast.addEventListener('change', async () => {
+    unreadRowContrast.disabled = true;
+    try {
+      await browser.storage.local.set({unreadRowContrast:unreadRowContrast.checked});
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      unreadRowContrast.checked = !unreadRowContrast.checked;
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      unreadRowContrast.disabled = false;
+    }
+  });
+}
+
 const threadGuides = document.getElementById('thread-guides');
 threadGuides.disabled = true;
 browser.storage.local.get({threadGuides:true}).then(settings => {
@@ -325,6 +346,8 @@ recommendedButton.addEventListener('click',async()=>{
   let applied=false;
   try{
     await browser.storage.local.set({...THUNDER_G_RECOMMENDED_SETTINGS});
+    await browser.inlineLabels?.setNameOnlyAddressDisplay?.();
+    await refreshAddressDisplayFormat?.();
     const switches={hideTodayPane:checkbox,composeAutosave:autosave,independentReader,inlineReplyEnabled:inlineReply,
       inlineNewMessageEnabled:inlineNewMessage,threadGuides,showColumnHeaders:columnHeaders,searchResultsAsList};
     for(const [name,control] of Object.entries(switches))control.checked=THUNDER_G_RECOMMENDED_SETTINGS[name];
@@ -457,3 +480,41 @@ clearConversationCacheButton.addEventListener('click',async()=>{
  finally{clearConversationCacheButton.disabled=false;}
 });
 refreshConversationCacheStats();
+
+const openAddressDisplayButton = document.getElementById('open-address-display-settings');
+const addressDisplayCurrent = document.getElementById('address-display-current');
+const addressDisplayStatus = document.getElementById('address-display-status');
+const ADDRESS_DISPLAY_LABELS = ['Full name and email address', 'Email only', 'Name only'];
+function showAddressDisplayFormat(format) {
+  if (!addressDisplayCurrent) return;
+  const label = ADDRESS_DISPLAY_LABELS[format];
+  addressDisplayCurrent.textContent = '';
+  if (!label) return;
+  if (typeof addressDisplayCurrent.append === 'function' && typeof document.createElement === 'function') {
+    const strong = document.createElement('strong');
+    strong.textContent = label;
+    addressDisplayCurrent.append('Current Thunderbird setting: ', strong);
+  } else {
+    addressDisplayCurrent.textContent = `Current Thunderbird setting: ${label}`;
+  }
+}
+async function refreshAddressDisplayFormat() {
+  if (!browser.inlineLabels?.getAddressDisplayFormat) return;
+  try { showAddressDisplayFormat(await browser.inlineLabels.getAddressDisplayFormat()); }
+  catch (_) {}
+}
+refreshAddressDisplayFormat();
+browser.inlineLabels?.onAddressDisplayFormatChanged?.addListener?.(showAddressDisplayFormat);
+window.addEventListener('focus', refreshAddressDisplayFormat);
+document.addEventListener?.('visibilitychange', () => { if (!document.hidden) refreshAddressDisplayFormat(); });
+openAddressDisplayButton?.addEventListener('click', async () => {
+  openAddressDisplayButton.disabled = true;
+  if (addressDisplayStatus) addressDisplayStatus.textContent = '';
+  try {
+    await browser.inlineLabels.openAddressDisplaySettings();
+  } catch (error) {
+    if (addressDisplayStatus) addressDisplayStatus.textContent = error?.message || gmText('Unable to open Thunderbird Settings.');
+  } finally {
+    openAddressDisplayButton.disabled = false;
+  }
+});

@@ -664,3 +664,23 @@ test('experimental HTML send captures rich content once while ordinary sends kee
  finally{delete scope.permanentSentCardsEnabled;f.status.close();}
  const ordinary=sendFixture();ordinary.native.gMsgCompose.composeHTML=true;ordinary.start();assert.equal(ordinary.states[0].richBody,null);ordinary.status.close();
 });
+
+
+test('embedded attachment overlay follows file drags and clears on leave, cancel, drop and disposal',()=>{
+ const panel=composeEventTarget(),editor=Object.assign(composeEventTarget(),{document:{}}),native=composeEventTarget(),nodes=[],timers=new Map();let sequence=0,added=0;
+ const doc={documentElement:{append:node=>nodes.push(node)},createElementNS:()=>({style:{},setAttribute(){},remove(){this.removed=true}}),
+  getElementById:id=>id==='messageEditor'?{contentWindow:editor,getBoundingClientRect:()=>({left:10,top:100,width:600,height:300,bottom:400})}:id==='FormatToolbox'?{getBoundingClientRect:()=>({bottom:440})}:null};
+ Object.assign(native,{document:doc,gMsgCompose:{},setTimeout(fn){timers.set(++sequence,fn);return sequence},clearTimeout:id=>timers.delete(id),
+  envelopeDragObserver:{getValidAttachments:()=>[{name:'file.pdf'}],_hideDropOverlay(){}},AddAttachments(){added++}});
+ const hook=scope.installEmbeddedAttachmentDrop(native,panel);
+ const file=()=>({dataTransfer:{types:['application/x-moz-file']},preventDefault(){},stopImmediatePropagation(){}});
+ editor.emit('dragenter',file());const overlay=nodes[0];assert.equal(overlay.textContent,'Drop files here');assert.equal(overlay.hidden,false);assert.equal(overlay.style.height,'332px');assert.match(overlay.style.cssText,/pointer-events:none/);assert.match(overlay.style.cssText,/dashed/);
+ native.emit('dragleave',{relatedTarget:{ownerDocument:editor.document}});assert.equal(overlay.hidden,false,'crossing embedded documents keeps the hint');
+ panel.emit('dragleave');assert.equal(overlay.style.display,'none');assert.equal(timers.size,0);
+ native.emit('dragover',file());editor.emit('keydown',{key:'Escape'});assert.equal(overlay.hidden,true);
+ native.emit('dragover',file());native.emit('drop',file());assert.equal(added,1);assert.equal(overlay.hidden,true);
+ native.emit('dragover',file());[...timers.values()][0]();assert.equal(overlay.hidden,true,'watchdog clears cancelled external drags');
+ native.emit('dragover',{dataTransfer:{types:['text/plain']}});assert.equal(overlay.hidden,true);
+ editor.emit('dragover',file());hook.close();assert.equal(overlay.removed,true);assert.equal(timers.size,0);
+ for(const target of [panel,native,editor])assert.equal(target.listeners.size,0);
+});
