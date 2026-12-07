@@ -637,6 +637,11 @@ function independentTagKey(event) {
     target?.isContentEditable || target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))return null;
   return /^[0-9]$/.test(event.key || '')?Number(event.key):null;
 }
+var hideUnavailableDkimEnabled=true;
+var independentDkimListeners=new Set();
+function shouldHideDkimStatus(dkimUnavailable,hideEnabled=hideUnavailableDkimEnabled){
+  return Boolean(dkimUnavailable && hideEnabled);
+}
 function independentDkimStatus(header, live) {
   let data=live;
   if(!data)try {data=JSON.parse(header.getStringProperty('dkim_verifier@pl-result') || 'null')}catch(_){}
@@ -1406,7 +1411,8 @@ function installIndependentReader(win) {
     }
     if(typeof independentBimiListeners!=='undefined'){independentBimiListeners.add(refreshBimi);cleanups.add(()=>{bimiTicket++;independentBimiListeners.delete(refreshBimi);});}
     let liveDkim=null,dkimPending=typeof verifyIndependentDkim==='function',dkimUnavailable=false;
-    function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ')}
+    function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ');dkim.hidden=shouldHideDkimStatus(dkimUnavailable,hideUnavailableDkimEnabled);}
+    independentDkimListeners.add(renderDkim);cleanups.add(()=>{independentDkimListeners.delete(renderDkim);});
     securityRenderers.add(renderDkim);renderDkim();meta.append(time,dkim);
     const recipientDetails=doc.createElement('details');recipientDetails.className='recipient-details';
     const recipientSummary=doc.createElement('summary');recipientSummary.className='recipient-summary';
