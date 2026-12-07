@@ -115,6 +115,8 @@ until it is reopened and online. This does not activate Gmail's native snooze.
 
 ## Conversations
 
+**Prepare likely next conversations (experimental)** starts a metadata lookup after a 200 ms hover or keyboard pause. It is off by default, requires a nonzero conversation cache size, and applies immediately. It does not load message bodies or mark messages read.
+
 **Conversation cache size** controls how many recent conversation lookups Thunder-G shares between the Inbox and reader. Choose 0–1000; the default is 200. Zero disables this metadata cache. Changes apply immediately. This does not retain message bodies or increase the warm viewer cache; entries expire after 30 seconds and are cleared on mailbox changes or memory pressure. The live count shows cached conversations and pending lookups across open mail views. **Clear cache** evicts these lookups immediately; Inbox activity can refill it. Open conversations and message bodies are unaffected.
 
 - **Use Thunder-G’s conversation reader** *(experimental, off by default)* — Read

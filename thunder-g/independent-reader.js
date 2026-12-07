@@ -2280,7 +2280,7 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   let flags=0;
   for(const name of Object.keys(listener))flags|=interfaces.nsIMsgFolderNotificationService[name] || 0;
   mail.mfn?.addListener(listener,flags);
-  return {render,close(){
+  return {render,prepare(header){return lookups.get(header).promise;},close(){
     closed=true;rowUpdates?.close();dirtyHeaders.clear();dirtyIds.clear();mail.mfn?.removeListener(listener);
     if(frame!==null)win.cancelAnimationFrame(frame);
     if(invalidation!==null)win.clearTimeout(invalidation);

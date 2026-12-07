@@ -11,16 +11,17 @@ async function startThunderG() {
   await ThunderGI18n.ready;
   await browser.inlineLabels.setLanguage?.(ThunderGI18n.language);
   // Optional settings must never prevent the companion from starting.
-  let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200;
+  let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200,conversationPreparation=false;
   let coloredStars=null,dockIconEnabled=false,dockIconPreferences={};
   let googleFontsEnabled = false;
   let defaultReplyBehavior='reply',gmailShortcuts=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, inlineReplyEnabled = false, inlineNewMessageEnabled = false;
   try {
-    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
+    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
     searchResultsAsList=settings.searchResultsAsList!==false;
     inPlaceSearch=settings.inPlaceSearch===true;
     searchNewestFirst=settings.searchNewestFirst!==false;
     conversationCacheSize=normalizeConversationCacheSize(settings.conversationCacheSize);
+    conversationPreparation=settings.conversationPreparation===true;
     coloredStars=settings.coloredStars;
     previewTrimming=settings.previewTrimming;
     dockIconEnabled=settings.dockIconEnabled===true;
@@ -49,6 +50,7 @@ async function startThunderG() {
   await browser.inlineLabels.setInPlaceSearch?.(inPlaceSearch);
   await browser.inlineLabels.setSearchNewestFirst?.(searchNewestFirst);
   await browser.inlineLabels.setConversationCacheSize?.(conversationCacheSize);
+  await browser.inlineLabels.setConversationPreparation?.(conversationPreparation);
   await browser.inlineLabels.setSearchResultsAsList?.(searchResultsAsList);
   await browser.inlineLabels.setShowColumnHeaders?.(showColumnHeaders);
   await browser.inlineLabels.setPreviewTrimming?.(previewTrimming);
@@ -74,6 +76,7 @@ async function startThunderG() {
   await browser.inlineLabels.start();
   browser.storage.onChanged.addListener((changes, area) => {
     if(area==='local' && changes.defaultReplyBehavior)browser.inlineLabels.setDefaultReplyBehavior?.(changes.defaultReplyBehavior.newValue==='reply-all'?'reply-all':'reply')?.catch(console.error);
+    if(area==='local' && changes.conversationPreparation)browser.inlineLabels.setConversationPreparation?.(changes.conversationPreparation.newValue===true)?.catch(console.error);
     if(area==='local' && changes.conversationCacheSize)browser.inlineLabels.setConversationCacheSize?.(normalizeConversationCacheSize(changes.conversationCacheSize.newValue))?.catch(console.error);
     if(area==='local' && changes.searchNewestFirst)browser.inlineLabels.setSearchNewestFirst?.(changes.searchNewestFirst.newValue!==false)?.catch(console.error);
     if(area==='local' && changes.inPlaceSearch)browser.inlineLabels.setInPlaceSearch?.(changes.inPlaceSearch.newValue===true)?.catch(console.error);
