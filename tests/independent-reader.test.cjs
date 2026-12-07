@@ -1409,7 +1409,7 @@ test('count invalidation reports only related row anchors for a newly arrived re
 });
 
  test('compact message headers disclose addresses safely and keep actions outside the folding button',async()=>{
-  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
+  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.dateInSeconds=new Date(1970,0,15,12).getTime()/1000;f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
   await f.reader.open(f.anchor);f.loaded();
   const card=f.cards.children[0],header=card.children[0],details=header.children[2];
   assert.equal(details.className,'recipient-details');assert.match(details.children[0].children[0].textContent,/recipient@example.org/);

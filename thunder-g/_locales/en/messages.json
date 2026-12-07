@@ -5,6 +5,7 @@
   "conversation_preparation_help": {
     "message": "Prepare metadata after a short hover or keyboard pause to help conversations open faster. Requires a nonzero conversation cache size. Does not load message bodies or mark messages read. Off by default; applies immediately."
   },
+  "drop_files_here": {"message": "Drop files here"},
   "conversation_cache_scope": {
     "message": "Counts cover all open mail views. The size limit applies to each view. Clear cache removes shared conversation lookups; message bodies and open conversations are unaffected."
   },
