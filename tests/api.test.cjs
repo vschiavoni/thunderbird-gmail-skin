@@ -408,3 +408,25 @@ test('conversation cache limit restores at startup and follows local settings wi
  changed({conversationCacheSize:{newValue:1001}},'local');changed({conversationCacheSize:{}},'local');
  changed({conversationCacheSize:{newValue:50}},'sync');assert.deepEqual(limits,[500,0,200,200]);
 });
+
+test('openNativePreferences opens Thunderbird settings via openPreferencesTab or tabmail fallback',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8');
+  const scope=require('./localization-context.cjs').createContext({console});
+  vm.runInContext(source.slice(source.indexOf('function openNativePreferences'),source.indexOf('function findFolderSettingsDocument')),scope);
+  const calls=[];
+  scope.openNativePreferences({openPreferencesTab:(p,s)=>calls.push(['pref',p,s]),focus:()=>calls.push(['focus'])});
+  assert.deepEqual(calls,[['pref','paneGeneral','readingAndDisplayCategory'],['focus']]);
+  const tabCalls=[];
+  scope.openNativePreferences({document:{getElementById:id=>id==='tabmail'?{openTab:(t,o)=>tabCalls.push([t,o])}:null},focus:()=>tabCalls.push(['focus'])});
+  assert.deepEqual(JSON.parse(JSON.stringify(tabCalls)),[['preferencesTab',{paneID:'paneGeneral',scrollPaneTo:'readingAndDisplayCategory'}],['focus']]);
+  assert.throws(()=>scope.openNativePreferences(null),/Open a mail window/);
+
+  let format=0,writes=0;
+  const prefs={getIntPref:(k,d)=>k==='mail.addressDisplayFormat'?format:d,setIntPref:(k,v)=>{writes++;if(k==='mail.addressDisplayFormat')format=v;}};
+  assert.equal(scope.readAddressDisplayFormat({getIntPref:()=>99}),0);
+  assert.equal(scope.applyNameOnlyAddressDisplay(prefs),true);
+  assert.equal(scope.readAddressDisplayFormat(prefs),2);
+  assert.equal(format,2);assert.equal(writes,1);
+  assert.equal(scope.applyNameOnlyAddressDisplay(prefs),false);
+  assert.equal(writes,1,'does not rewrite when already Name only');
+});

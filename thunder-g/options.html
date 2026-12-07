@@ -148,6 +148,17 @@
             <div class="setting-copy"><label for="thread-guides"><span data-i18n="show_thread_connection_lines_419dbd7">Show thread connection lines</span></label><p id="thread-guides-help"><span data-i18n="a_subtle_line_connects_messages_in_expanded_threads__34c9431">A subtle line connects messages in expanded threads. Enabled by default; applies immediately.</span></p></div>
             <input class="switch" id="thread-guides" type="checkbox" role="switch" aria-describedby="thread-guides-help">
           </div>
+          <div class="setting-row address-display-row">
+            <div class="setting-copy">
+              <label for="open-address-display-settings">Preferred address display format</label>
+              <p id="address-display-help">Choose Full name and email address, Email only, or Name only in Thunderbird’s Settings (<em>General → Reading &amp; Display → Message list</em>).</p>
+              <div class="notice address-display-bar">
+                <span id="address-display-current"></span>
+                <button id="open-address-display-settings" class="setting-action-button" type="button" aria-describedby="address-display-help address-display-current">Open Thunderbird Settings</button>
+              </div>
+              <p id="address-display-status" role="status"></p>
+            </div>
+          </div>
           </details>
           <details class="settings-group"><summary data-i18n="search_details">Search results</summary>
           <div class="setting-row">

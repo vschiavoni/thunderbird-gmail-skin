@@ -24,6 +24,33 @@ function cancelNativeReadTimers(windows) {
   for (const win of windows) visit(win);
 }
 
+function openNativePreferences(win, paneID = "paneGeneral", scrollPaneTo = "readingAndDisplayCategory") {
+  if (!win) throw new Error("Open a mail window to view Thunderbird Settings.");
+  if (typeof win.openPreferencesTab === "function") {
+    win.openPreferencesTab(paneID, scrollPaneTo);
+    win.focus?.();
+    return;
+  }
+  const tabmail = win.document?.getElementById("tabmail");
+  if (typeof tabmail?.openTab === "function") {
+    tabmail.openTab("preferencesTab", { paneID, scrollPaneTo });
+    win.focus?.();
+    return;
+  }
+  throw new Error("Thunderbird Settings could not be opened.");
+}
+
+function readAddressDisplayFormat(prefs) {
+  const format = prefs.getIntPref("mail.addressDisplayFormat", 0);
+  return [0, 1, 2].includes(format) ? format : 0;
+}
+
+function applyNameOnlyAddressDisplay(prefs) {
+  if (readAddressDisplayFormat(prefs) === 2) return false;
+  prefs.setIntPref("mail.addressDisplayFormat", 2);
+  return true;
+}
+
 function findFolderSettingsDocument(windows) {
   for (const win of windows) {
     const tabmail = win.document.getElementById("tabmail");
@@ -537,6 +564,17 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       documents.clear(); windows.clear();
     }});
     return { inlineLabels: {
+      async getAddressDisplayFormat() {
+        return readAddressDisplayFormat(Services.prefs);
+      },
+      async openAddressDisplaySettings() {
+        openNativePreferences(Services.wm.getMostRecentWindow("mail:3pane"));
+      },
+      async setNameOnlyAddressDisplay() {
+        if (!applyNameOnlyAddressDisplay(Services.prefs)) return false;
+        for (const doc of documents.keys()) doc.getElementById("threadTree")?.invalidate?.();
+        return true;
+      },
       async readTiming(seconds) {
         // Optional experiment arguments arrive as null when omitted.
         if (seconds === null) seconds = undefined;
@@ -604,6 +642,11 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},
       async setBimiEnabled(enabled){independentBimiEnabled=enabled===true;for(const refresh of independentBimiListeners)refresh();},
+      onAddressDisplayFormatChanged: new ExtensionCommon.EventManager({context,name:'inlineLabels.onAddressDisplayFormatChanged',register(fire){
+        const observer=()=>{fire.async(readAddressDisplayFormat(Services.prefs));};
+        Services.prefs.addObserver('mail.addressDisplayFormat',observer);
+        return()=>{Services.prefs.removeObserver('mail.addressDisplayFormat',observer);};
+      }}).api(),
       onOpenSettings: new ExtensionCommon.EventManager({context,name:'inlineLabels.onOpenSettings',register(fire){
         settingsFire=fire;return()=>{settingsFire=null;};
       }}).api(),
