@@ -1,4 +1,5 @@
 {
+  "drop_files_here": {"message": "Drop files here"},
   "conversation_cache_scope": {
     "message": "Counts cover all open mail views. The size limit applies to each view. Clear cache removes shared conversation lookups; message bodies and open conversations are unaffected."
   },
