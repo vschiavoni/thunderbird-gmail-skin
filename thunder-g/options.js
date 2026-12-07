@@ -125,8 +125,8 @@ inlineNewMessage.addEventListener('change',async()=>{
 const unreadRowContrast = document.getElementById('unread-row-contrast');
 if (unreadRowContrast) {
   unreadRowContrast.disabled = true;
-  browser.storage.local.get({unreadRowContrast:true}).then(settings => {
-    unreadRowContrast.checked = settings.unreadRowContrast !== false;
+  browser.storage.local.get({unreadRowContrast:false}).then(settings => {
+    unreadRowContrast.checked = settings.unreadRowContrast === true;
     unreadRowContrast.disabled = false;
   }).catch(() => reportStatus(gmText("Unable to load settings.")));
   unreadRowContrast.addEventListener('change', async () => {

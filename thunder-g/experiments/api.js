@@ -266,7 +266,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       "chrome://messenger/content/glodaFacetView.xhtml",
       "chrome://conversations/content/experiment-api/stub.html",
     ]);
-    let hideTodayPane = false, showColumnHeaders = false, unreadRowContrast = true, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
+    let hideTodayPane = false, showColumnHeaders = false, unreadRowContrast = false, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
     const searchViews=new Map();
     let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
@@ -602,7 +602,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       },
       async setThreadGuides(enabled){threadGuides=enabled===true;for(const controller of documents.values())controller.setThreadGuides(threadGuides);},
       async setUnreadRowContrast(enabled){
-        unreadRowContrast=enabled!==false;
+        unreadRowContrast=enabled===true;
         for(const win of skinWindows.keys())win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast",unreadRowContrast);
       },
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
