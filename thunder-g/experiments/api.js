@@ -647,6 +647,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
+      async setGmailInlineReplyHeader(enabled){gmailInlineReplyHeader=enabled!==false;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},
       async setBimiEnabled(enabled){independentBimiEnabled=enabled===true;for(const refresh of independentBimiListeners)refresh();},
       onAddressDisplayFormatChanged: new ExtensionCommon.EventManager({context,name:'inlineLabels.onAddressDisplayFormatChanged',register(fire){

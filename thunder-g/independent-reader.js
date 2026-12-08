@@ -909,7 +909,8 @@ function installIndependentReader(win) {
       font:inherit; line-height:1.25; background:transparent; color:inherit; cursor:pointer; }
     .tag-remove:hover { background:light-dark(#0002,#fff2); }
     .preview { display:block; margin:2px 0 0; font-size:.9em; font-weight:400; opacity:.75; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-    .actions { display:flex; flex-wrap:wrap; gap:.5em; margin:16px 0 4px var(--message-inset); }
+    .actions { position:sticky; bottom:0; z-index:10; display:flex; flex-wrap:wrap; gap:.5em; margin:16px 0 0; padding:10px 0 8px var(--message-inset); background:var(--layout-background-0,#fff); }
+    :has(> .gm-inline-compose[data-presentation="inline"]:not([hidden])) > .actions { display:none; }
     .actions button,.fallback { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-block-size:36px; min-inline-size:104px; font:inherit;color:inherit; background:transparent; border:1px solid var(--layout-border-0,#dadce0); border-radius:1.5em; padding:6px 18px; cursor:pointer; }
     .gm-pending-recipients { background:var(--layout-background-1,#f8f9fa); border-bottom:1px solid var(--layout-border-0,#dadce0); padding:12px 10px; margin-bottom:12px; font-size:.9em; }
     .gm-permanent-sent-card .gm-permanent-reply{appearance:none;border:0;border-radius:50%;background:transparent;color:inherit;inline-size:32px;block-size:32px;padding:6px;cursor:pointer}

@@ -103,6 +103,20 @@ bimi.addEventListener('change',async()=>{
 });
 
 const inlineReply=document.getElementById('inline-reply-enabled');
+const gmailInlineReplyHeader=document.getElementById('gmail-inline-reply-header');
+if(gmailInlineReplyHeader){
+  gmailInlineReplyHeader.disabled=true;
+  browser.storage.local.get({gmailInlineReplyHeader:true}).then(settings=>{
+    gmailInlineReplyHeader.checked=settings.gmailInlineReplyHeader!==false;
+    gmailInlineReplyHeader.disabled=false;
+  }).catch(()=>reportStatus(gmText("Unable to load settings.")));
+  gmailInlineReplyHeader.addEventListener('change',async ()=>{
+    gmailInlineReplyHeader.disabled=true;
+    try{await browser.storage.local.set({gmailInlineReplyHeader:gmailInlineReplyHeader.checked});reportStatus(gmText("Saved."));}
+    catch(_){gmailInlineReplyHeader.checked=!gmailInlineReplyHeader.checked;reportStatus(gmText("Unable to save. Please try again."));}
+    finally{gmailInlineReplyHeader.disabled=false;}
+  });
+}
 inlineReply.disabled=true;
 browser.storage.local.get({inlineReplyEnabled:false}).then(settings=>{inlineReply.checked=settings.inlineReplyEnabled===true;inlineReply.disabled=false;}).catch(()=>{reportStatus(gmText("Unable to load settings."));});
 inlineReply.addEventListener('change',async()=>{
