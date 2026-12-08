@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Declare Thunderbird 162 compatibility so upgrades no longer disable the extension before startup.
+
 - Show a Gmail-style dashed attachment drop area in embedded composers while dragging files, clearing it on drop or cancellation.
 
 - Highlight hovered conversation label names using their own darker color and lighter text, retaining the removal button’s base color.
