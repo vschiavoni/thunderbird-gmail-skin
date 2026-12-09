@@ -1,7 +1,35 @@
+var relativeHeaderDatesEnabled=true;
+function conversationRelativeAge(date,now=new Date(),locale) {
+  const diffMs=now.getTime()-date.getTime();
+  if(!Number.isFinite(diffMs) || diffMs<0)return '';
+  const diffMinutes=Math.floor(diffMs/60000);
+  if(diffMinutes<60){
+    const value=-diffMinutes;
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(value,'minute');}
+    catch(_){return diffMinutes===1?'1 minute ago':`${diffMinutes} minutes ago`;}
+  }
+  const diffHours=Math.floor(diffMinutes/60);
+  if(diffHours<24){
+    const value=-diffHours;
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(value,'hour');}
+    catch(_){return diffHours===1?'1 hour ago':`${diffHours} hours ago`;}
+  }
+  const nowDay=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const dateDay=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const diffDays=Math.round((nowDay.getTime()-dateDay.getTime())/86400000);
+  if(diffDays>=1 && diffDays<=14){
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(-diffDays,'day');}
+    catch(_){return diffDays===1?'1 day ago':`${diffDays} days ago`;}
+  }
+  return '';
+}
 function conversationDateText(date,locale,now=new Date()) {
   const options={weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};
   if(date.getFullYear()!==now.getFullYear())options.year='numeric';
-  return date.toLocaleString(locale,options);
+  const base=date.toLocaleString(locale,options);
+  if(!relativeHeaderDatesEnabled)return base;
+  const age=conversationRelativeAge(date,now,locale);
+  return age?`${base} (${age})`:base;
 }
 
 function independentAddressList(value,parser){
@@ -16,8 +44,12 @@ function independentUniqueAddresses(value,parser){
     if(!key || seen.has(key))return false;seen.add(key);return true;
   });
 }
-function independentRecipientSummary(value,parser){
-  return independentUniqueAddresses(value,parser).map(item=>item.name || item.email).join(', ');
+function independentRecipientSummary(value,parser,{isMe=()=>false,meLabel='me'}={}){
+  return independentUniqueAddresses(value,parser).map(item=>{
+    const email=String(item.email || '').trim().toLowerCase();
+    if(email && isMe(email))return meLabel;
+    return item.name || item.email;
+  }).join(', ');
 }
 
 // Small, weakly held summaries only; never retain complete MIME trees or bodies.
@@ -1439,8 +1471,9 @@ function installIndependentReader(win) {
     function headerField(key,fallback=''){return browser?.contentWindow?.currentHeaderData?.[key]?.headerValue || fallback || '';}
     function renderRecipientDetails(){
       const to=headerField('to',header.mime2DecodedRecipients || header.recipients),cc=headerField('cc',header.ccList),bcc=headerField('bcc',header.bccList);
-      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser);
-      recipientLabel.textContent=gmText('To $1',recipients || gmText('undisclosed recipients'));
+      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>id.email?.toLowerCase()).filter(Boolean));
+      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(email),meLabel:gmText('me')});
+      recipientLabel.textContent=gmText('to $1',recipients || gmText('undisclosed recipients'));
       if(!recipientDetails.open)return;
       recipientPopup.replaceChildren();
       const addresses=value=>independentUniqueAddresses(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');
