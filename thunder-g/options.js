@@ -355,7 +355,7 @@ gmailShortcuts.addEventListener('change',async()=>{
 
 const mouseNavigationHistory=document.getElementById('mouse-navigation-history');
 mouseNavigationHistory.disabled=true;
-browser.storage.local.get({mouseNavigationHistory:true}).then(settings=>{mouseNavigationHistory.checked=settings.mouseNavigationHistory!==false;mouseNavigationHistory.disabled=false;}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+browser.storage.local.get({mouseNavigationHistory:false}).then(settings=>{mouseNavigationHistory.checked=settings.mouseNavigationHistory===true;mouseNavigationHistory.disabled=false;}).catch(()=>reportStatus(gmText('Unable to load settings.')));
 mouseNavigationHistory.addEventListener('change',async()=>{
  mouseNavigationHistory.disabled=true;
  try{await browser.storage.local.set({mouseNavigationHistory:mouseNavigationHistory.checked});reportStatus(gmText('Saved.'));}

@@ -22,6 +22,7 @@ test('same-tab search replaces the native view and Back restores folder, selecti
  f.buttons[0].events.click();assert.equal(f.pane.gFolder,f.folder);assert.equal(f.pane.threadTree.scrollTop,123);assert.equal(f.pane.threadTree.selectedIndex,2);assert.equal(f.unsubscribed,1);assert.equal(view.aborts,1);assert.equal(f.buttons[0].removed,true);
 });
 test('Forward recreates the same-tab search after Back to mail and restores its scroll position',()=>{
+ scope.mouseNavigationHistoryEnabled=true;
  const f=fixture(), history=scope.installNavigationHistory(f.pane), original=f.view();
  f.adapter.open(original,'from:alice');
  f.pane.threadTree.scrollTop=400;

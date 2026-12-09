@@ -65,7 +65,7 @@ and reduced-motion preference.
   page. Flat and grouped-by-sort views count individual messages.
 - **Hide Today Pane** *(off by default)* — Hide the calendar pane and its toggle
   to make room for mail. Turning this off restores Thunderbird’s visibility setting.
-- **Mouse Back/Forward navigation** *(on by default)* — Use your mouse Back and
+- **Mouse Back/Forward navigation** *(off by default)* — Use your mouse Back and
   Forward buttons to step through open messages, inbox subpages, label views,
   and folders (up to 50 steps per mail tab).
 - **Show thread connection lines** *(on by default)* — Draw a subtle line between

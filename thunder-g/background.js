@@ -14,9 +14,9 @@ async function startThunderG() {
   let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200,conversationPreparation=false;
   let coloredStars=null,dockIconEnabled=false,dockIconPreferences={};
   let googleFontsEnabled = false;
-  let defaultReplyBehavior='reply',gmailShortcuts=false, mouseNavigationHistory=true, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, inlineReplyEnabled = false, inlineNewMessageEnabled = false;
+  let defaultReplyBehavior='reply',gmailShortcuts=false, mouseNavigationHistory=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, inlineReplyEnabled = false, inlineNewMessageEnabled = false;
   try {
-    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:true,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
+    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,inlineReplyEnabled:false,inlineNewMessageEnabled:false});
     searchResultsAsList=settings.searchResultsAsList!==false;
     inPlaceSearch=settings.inPlaceSearch===true;
     searchNewestFirst=settings.searchNewestFirst!==false;
@@ -36,7 +36,7 @@ async function startThunderG() {
     threadGuides = settings.threadGuides !== false;
     bimiEnabled = settings.bimiEnabled === true;
     gmailShortcuts=settings.gmailShortcuts===true;
-    mouseNavigationHistory=settings.mouseNavigationHistory!==false;
+    mouseNavigationHistory=settings.mouseNavigationHistory===true;
     defaultReplyBehavior=settings.defaultReplyBehavior==='reply-all'?'reply-all':'reply';
     inlineReplyEnabled = settings.inlineReplyEnabled === true;
     inlineNewMessageEnabled = settings.inlineNewMessageEnabled === true;
@@ -84,7 +84,7 @@ async function startThunderG() {
     if(area==='local' && changes.inPlaceSearch)browser.inlineLabels.setInPlaceSearch?.(changes.inPlaceSearch.newValue===true)?.catch(console.error);
     if(area==='local' && (changes.dockIconEnabled||changes.dockIconPreferences))browser.storage.local.get({dockIconEnabled:false,dockIconPreferences:{}}).then(settings=>browser.inlineLabels.setDockIcon(settings.dockIconEnabled===true,settings.dockIconPreferences)).catch(console.error);
     if(area==='local' && changes.gmailShortcuts)browser.inlineLabels.setGmailShortcuts(changes.gmailShortcuts.newValue===true).catch(console.error);
-    if(area==='local' && changes.mouseNavigationHistory)browser.inlineLabels.setMouseNavigationHistory?.(changes.mouseNavigationHistory.newValue!==false)?.catch(console.error);
+    if(area==='local' && changes.mouseNavigationHistory)browser.inlineLabels.setMouseNavigationHistory?.(changes.mouseNavigationHistory.newValue===true)?.catch(console.error);
     if(area==='local' && changes.interfaceLanguage){ThunderGI18n.setPreference(changes.interfaceLanguage.newValue);browser.inlineLabels.setLanguage(ThunderGI18n.language).catch(console.error);}
     if(area==='local' && changes.searchResultsAsList)browser.inlineLabels.setSearchResultsAsList(changes.searchResultsAsList.newValue!==false).catch(console.error);
     if(area==='local' && changes.showColumnHeaders)browser.inlineLabels.setShowColumnHeaders(changes.showColumnHeaders.newValue===true).catch(console.error);

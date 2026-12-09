@@ -646,7 +646,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         for(const win of skinWindows.keys())win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast",unreadRowContrast);
       },
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
-      async setMouseNavigationHistory(enabled){mouseNavigationHistoryEnabled=enabled!==false;},
+      async setMouseNavigationHistory(enabled){mouseNavigationHistoryEnabled=enabled===true;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},

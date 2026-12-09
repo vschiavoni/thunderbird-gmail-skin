@@ -47,6 +47,8 @@ test('createNavigationHistory tracks bounded Back/Forward states and deduplicate
 });
 
 test('installNavigationHistory handles mouse Back/Forward across messages, subpages, folders, and nested frames', () => {
+  assert.equal(scope.mouseNavigationHistoryEnabled,false,'mouse navigation is opt-in');
+  scope.mouseNavigationHistoryEnabled=true;
   const docListeners = new Map();
   const frameListeners = new Map();
   const winListeners = new Map();

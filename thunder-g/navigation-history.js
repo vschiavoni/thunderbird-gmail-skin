@@ -1,4 +1,4 @@
-var mouseNavigationHistoryEnabled = true;
+var mouseNavigationHistoryEnabled = false;
 const MAX_NAVIGATION_HISTORY = 50;
 
 function normalizeHistoryFilters(filters) {
