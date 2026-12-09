@@ -415,6 +415,9 @@ function installReadingMode(win) {
   const folderTree = doc.getElementById('folderTree');
   if (!layout || !tree || !folderTree) return { close() {} };
   let active = false;
+  const stateListeners = new Set();
+  const beforeOpenListeners = new Set();
+  function notifyState() { for (const listener of stateListeners) try { listener(); } catch (_) {} }
   let draftOpener = null, draftResolver = null;
   let useIndependent = false, independent = null;
   let closed = false;
@@ -1219,6 +1222,7 @@ function installReadingMode(win) {
         if (!active && !closed) tree.scrollTop = previous.scrollTop;
       });
     }
+    notifyState();
   }
   function open(row) {
     if (closed || !win.gDBView || row.index < 0) return;
@@ -1237,6 +1241,11 @@ function installReadingMode(win) {
         try{const thread=win.gDBView.getThreadContainingMsgHdr(header);for(let i=0;i<thread.numChildren;i++)opened.push(thread.getChildHdrAt(i));}catch(_){}
       }
       acknowledgeSnoozeReturn(opened);
+    }
+    if (!active) {
+      for (const listener of beforeOpenListeners) {
+        try { listener(); } catch (error) { console.error("Thunder-G navigation history:", error); }
+      }
     }
     previous = {
       index:row.index,
@@ -1276,6 +1285,7 @@ function installReadingMode(win) {
       win.threadPane?._onSelect(new win.Event('select'));
     }
     back.focus({preventScroll:true});
+    notifyState();
   }
   function click(event) {
     if(event.target.closest('.twisty')) {
@@ -1372,10 +1382,38 @@ function installReadingMode(win) {
     for (const popup of popups) popup.remove();
     snoozeUI?.close();
     toolbar.remove(); style.remove();
+    stateListeners.clear();
+    beforeOpenListeners.clear();
     win.removeEventListener('unload', close);
   }
   win.addEventListener('unload', close, {once:true});
   return {close,getActiveMessage:()=>active && useIndependent ? independent?.getActiveMessage() : null,zoom:zoomReading,showList(){leave(false);},
+    isActive:()=>active,
+    isPickerOpen:()=>pickerOpen || shortcutHelp?.open===true,
+    getCurrentMessage:()=>active ? (previous?.message || null) : null,
+    onBeforeOpen(listener){
+      beforeOpenListeners.add(listener);
+      return () => beforeOpenListeners.delete(listener);
+    },
+    onStateChange(listener){
+      if(typeof listener!=='function')return ()=>{};
+      stateListeners.add(listener);
+      return ()=>stateListeners.delete(listener);
+    },
+    openMessage(identity){
+      const view=win.gDBView;
+      if(closed || !view || !identity?.folderURI || identity.key==null)return false;
+      for(let i=0;i<(view.rowCount || 0);i++){
+        try{
+          if(sameMessage(view.getMsgHdrAt(i),identity)){
+            tree.selectedIndex=i;
+            open({index:i,dataset:{}});
+            return active;
+          }
+        }catch(_){}
+      }
+      return false;
+    },
     setSelectionControl(control,home=null){
       if(selectionControl && selectionControlHome)selectionControlHome.prepend(selectionControl);
       selectionControl=control;selectionControlHome=home;

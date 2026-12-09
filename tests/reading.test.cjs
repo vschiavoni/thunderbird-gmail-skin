@@ -123,9 +123,13 @@ test('single click opens the current-tab reader, back restores the list, and dou
   assert.equal(layout.messagePaneVisible,false,'opening a draft keeps the conversation reader closed');
   assert.equal(refreshes,0,'draft editing does not render the conversation');
   controller.setDraftOpener(null);
+  let origin;
+  const unsubscribeOrigin = controller.onBeforeOpen(() => { origin = [controller.isActive(), tree.scrollTop]; });
   tree.events.click({button:0,target:{closest:selector=>selector==='tr.card-layout'?row:null}});
   frameQueue.shift()();
   assert.equal(layout.messagePaneVisible,true,'clicking a card row outside its subject opens the native reader');
+  assert.deepEqual(origin, [false,120], 'capture the visible list before opening the message');
+  unsubscribeOrigin();
   assert.equal(refreshes,1,'first single click explicitly displays the selected message');
   for(const action of ['increaseSize','reduceSize','resetSize'])assert.equal(controller.zoom(action),true);
   assert.deepEqual(zoomCalls,[['enlarge',messagePane],['reduce',messagePane],['reset',messagePane]],'the native reader zooms its message browser, never the chrome');
