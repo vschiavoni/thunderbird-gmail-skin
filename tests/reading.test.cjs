@@ -442,6 +442,18 @@ for(const independentMode of [false,true]) test(`label picker covers the full ac
   scope.MailServices.tags.getKeyForTag=()=> 'new-child-key';
   newName.value='Project One';form.events.submit[0]({preventDefault(){}});
   assert.equal(additions.length,0,'duplicate label must not be created');
+  const parentSearch=form.children.find(n=>n.getAttribute('aria-label')==='Search labels');
+  assert.equal(parentSearch.hidden,true);nest.checked=true;for(const changed of nest.events.change)changed();
+  assert.equal(parentSearch.disabled,false);assert.equal(doc.activeElement,parentSearch);
+  assert.equal(parentSelect.multiple,undefined,'only one parent can be selected');
+  parentSearch.value='pRoJeCt';parentSearch.events.input[0]();
+  assert.deepEqual(parentSelect.children.map(n=>n.value),['','Project One','Project One/Child','Project One/Child/Leaf']);
+  parentSelect.value='Project One/Child';parentSearch.value='child';parentSearch.events.input[0]();
+  assert.equal(parentSelect.value,'Project One/Child','keep the selected parent while it still matches');
+  parentSearch.value='does not exist';parentSearch.events.input[0]();
+  assert.equal(parentSelect.children.length,1);assert.equal(parentSelect.children[0].textContent,'No matching labels');
+  assert.equal(parentSelect.value,'');assert.equal(createButton.disabled,true,'search text alone is not a parent selection');
+  parentSearch.value='';parentSearch.events.input[0]();
   newName.value='New Child';nest.checked=true;parentSelect.value='Project One';
   form.events.submit[0]({preventDefault(){}});
   assert.deepEqual(additions,[['Project One/New Child','','']]);
