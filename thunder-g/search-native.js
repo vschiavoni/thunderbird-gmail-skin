@@ -187,7 +187,7 @@ function createGmailSearchView(query,ast,environment) {
 }
 
 // Experimental presentation adapter: reuse the native list, never copy mail.
-function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}) {
+function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}, replay = null) {
   let active = null, closed = false, restoring = false;
   const tree = pane.document.getElementById('folderTree');
   const host = pane.document.querySelector('.list-header-bar-container-start');
@@ -218,6 +218,8 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
   tree.addEventListener('select', folderSelected, true);
   function open(view, source) {
     if (closed) throw new Error('Search pane is closed.');
+    // Capture the folder (or previous query) before replacing its native view.
+    pane._gmNavigationHistory?.record();
     // Keep only the initial return point across repeated searches.
     const previous = active || {folderURI:pane.gFolder?.URI, scrollTop:pane.threadTree.scrollTop,
       selected:pane.gDBView?.hdrForFirstSelectedMessage,
@@ -228,18 +230,26 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
     const back=pane.document.createElement('button');back.type='button';back.className='gm-search-return';
     back.textContent='← Back to mail';back.title='Return to the previous folder';
     back.style.cssText='border:0;border-radius:18px;padding:8px 12px;background:transparent;color:inherit;cursor:pointer;';
-    back.addEventListener('click',()=>release(true));
-    active={...previous,view,back,status:null};
+    back.addEventListener('click',()=>{
+      if (!pane._gmNavigationHistory?.backFromSearch()) release(true);
+    });
+    active={...previous,view,source,back,status:null};
     try {
       pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:'Search · '+source});
       // Synthetic tabs normally disable sidebar navigation; this pane retains it.
       pane.paneLayout.folderPaneSplitter.isDisabled=false;
       host.prepend(back);active.status=installGmailSearchStatus(pane);
+      pane._gmNavigationHistory?.record();
       return true;
     } catch(error) {release(true);throw error;}
   }
-  function unload(){closed=true;release(false);tree.removeEventListener('select',folderSelected,true);pane.removeEventListener('unload',unload);onUnload();}
+  function unload(){delete pane._gmSearchHistory;closed=true;release(false);tree.removeEventListener('select',folderSelected,true);pane.removeEventListener('unload',unload);onUnload();}
   pane.addEventListener('unload',unload,{once:true});
+  pane._gmSearchHistory = {
+    get query(){return active?.source ?? null;},
+    reset(){release(true);},
+    reopen(source){return !closed && replay?.(source) === true;}
+  };
   return {open,reset(){release(true)},close(){release(true);unload()}};
 }
 
@@ -336,7 +346,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
       }catch(error){signal.removeEventListener('abort',abort);reject(error);}
     });
   }
-  function run(source){
+  function run(source, targetPane=null){
     const ast=parseGmailSearch(source);
     const includeAll=gmailSearchAtoms(ast).some(atom=>atom.field==='in' &&
       ['anywhere','spam','trash'].includes(atom.value.toLowerCase()));
@@ -394,13 +404,14 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
     view.getDefaultSetting=function(name){return name==='columns'?this.DEFAULT_COLUMN_STATES:getDefault(name)};
     views.add(view);
     if (configuration.enabled?.()) {
-      const pane=tabmail.currentAbout3Pane;
+      const pane=targetPane || tabmail.currentAbout3Pane;
       if (pane) {
         let adapter=inPlacePanes.get(pane);
-        if (!adapter) {adapter=installInPlaceSearch(pane,configuration.beforeSearch,()=>inPlacePanes.delete(pane));if(adapter)inPlacePanes.set(pane,adapter);}
-        if (adapter) {instrumentInPlaceSearch(view,pane);if(adapter.open(view,source))return;}
+        if (!adapter) {adapter=installInPlaceSearch(pane,configuration.beforeSearch,()=>inPlacePanes.delete(pane),source=>run(source,pane));if(adapter)inPlacePanes.set(pane,adapter);}
+        if (adapter) {instrumentInPlaceSearch(view,pane);if(adapter.open(view,source))return true;}
       }
     }
+    if(targetPane){views.delete(view);view.abortSearch();return false;}
     tabmail.openTab('mail3PaneTab',{folderPaneVisible:false,syntheticView:view,
       title:'Local search · '+source});
   }

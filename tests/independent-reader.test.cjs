@@ -1742,3 +1742,13 @@ test('conversationDateText appends relative days ago for recent dates and indepe
  const parser={parseDecodedHeader:v=>v.split(',').map(part=>({name:part.trim().split(' <')[0],email:part.includes('<')?part.split('<')[1].replace('>',''):part.trim()}))};
  assert.equal(scope.independentRecipientSummary('Alice Example <alice@example.com>, Bob <bob@example.com>',parser,{isMe:e=>e==='alice@example.com',meLabel:'me'}),'me, Bob');
 });
+
+
+test('changed-subject replies retain their explicit parent chain without joining distant-reference branches',()=>{
+ const scope=context(),root=message(1,'forward'),mine=references(message(2,'mine','sent'),'forward');
+ root.mime2DecodedSubject=mine.mime2DecodedSubject='Fwd: [!] CUSO Winter School on Sustainable Computing, Champéry, January 2027';
+ const reply=references(message(3,'latest'),'forward','mine');reply.mime2DecodedSubject='CUSO winter school';
+ const unrelated=references(message(4,'unrelated'),'forward','missing-parent');unrelated.mime2DecodedSubject='Another discussion';
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],root),m=>m.messageId),['forward','mine','latest']);
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],reply),m=>m.messageId),['forward','mine','latest']);
+});

@@ -293,8 +293,30 @@ function independentMessages(messages, anchor) {
   const subject=header=>String(header?.mime2DecodedSubject ?? header?.subject ?? '')
     .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'').normalize('NFC').trim().toLocaleLowerCase();
   const anchorSubject=subject(anchor);
-  for(const message of [anchor,...messages]) {
-    if(subject(message)!==anchorSubject)continue;
+  const candidates=[anchor,...messages];
+  const normalizeId=value=>String(value || '').trim().replace(/^<|>$/g,'');
+  const byId=new Map(),edges=new Map(),accepted=new Set();
+  for(const message of candidates){
+    const id=normalizeId(message.messageId);
+    if(id)byId.set(id,message);
+    if(subject(message)===anchorSubject)accepted.add(message);
+  }
+  // A changed subject does not break an explicit reply. Use only the immediate
+  // parent, not a shared distant ancestor that can join unrelated branches.
+  for(const message of candidates){
+    let parent='';
+    try{if(message.numReferences)parent=normalizeId(message.getStringReference(message.numReferences-1));}catch(_){}
+    const other=byId.get(parent);if(!other)continue;
+    for(const [a,b] of [[message,other],[other,message]]){
+      if(!edges.has(a))edges.set(a,[]);edges.get(a).push(b);
+    }
+  }
+  const pending=[...accepted];
+  for(let i=0;i<pending.length;i++)for(const next of edges.get(pending[i]) || []){
+    if(!accepted.has(next)){accepted.add(next);pending.push(next);}
+  }
+  for(const message of candidates) {
+    if(!accepted.has(message))continue;
     if(message?.folder?.URI && message.messageKey !== undefined) physical.set(independentMessageKey(message),message);
   }
   const logical=new Map();
