@@ -298,6 +298,27 @@ searchResultsAsList.addEventListener('change',async()=>{
  finally{searchResultsAsList.disabled=false;}
 });
 
+const relativeHeaderDates = document.getElementById('relative-header-dates');
+if (relativeHeaderDates) {
+  relativeHeaderDates.disabled = true;
+  browser.storage.local.get({relativeHeaderDates:true}).then(settings => {
+    relativeHeaderDates.checked = settings.relativeHeaderDates !== false;
+    relativeHeaderDates.disabled = false;
+  }).catch(() => reportStatus(gmText("Unable to load settings.")));
+  relativeHeaderDates.addEventListener('change', async () => {
+    relativeHeaderDates.disabled = true;
+    try {
+      await browser.storage.local.set({relativeHeaderDates:relativeHeaderDates.checked});
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      relativeHeaderDates.checked = !relativeHeaderDates.checked;
+      reportStatus(gmText("Unable to save. Please try again."));
+    } finally {
+      relativeHeaderDates.disabled = false;
+    }
+  });
+}
+
 const compactConversations=document.getElementById('compact-conversations');
 compactConversations.disabled=true;
 browser.storage.local.get({compactConversations:true}).then(settings=>{
@@ -381,6 +402,16 @@ gmailShortcuts.addEventListener('change',async()=>{
  try{await browser.storage.local.set({gmailShortcuts:gmailShortcuts.checked});reportStatus(gmText('Saved.'));}
  catch(_){gmailShortcuts.checked=!gmailShortcuts.checked;reportStatus(gmText('Unable to save. Please try again.'));}
  finally{gmailShortcuts.disabled=false;}
+});
+
+const mouseNavigationHistory=document.getElementById('mouse-navigation-history');
+mouseNavigationHistory.disabled=true;
+browser.storage.local.get({mouseNavigationHistory:false}).then(settings=>{mouseNavigationHistory.checked=settings.mouseNavigationHistory===true;mouseNavigationHistory.disabled=false;}).catch(()=>reportStatus(gmText('Unable to load settings.')));
+mouseNavigationHistory.addEventListener('change',async()=>{
+ mouseNavigationHistory.disabled=true;
+ try{await browser.storage.local.set({mouseNavigationHistory:mouseNavigationHistory.checked});reportStatus(gmText('Saved.'));}
+ catch(_){mouseNavigationHistory.checked=!mouseNavigationHistory.checked;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{mouseNavigationHistory.disabled=false;}
 });
 
 const googleFonts = document.getElementById('google-fonts');

@@ -1,7 +1,35 @@
+var relativeHeaderDatesEnabled=true;
+function conversationRelativeAge(date,now=new Date(),locale) {
+  const diffMs=now.getTime()-date.getTime();
+  if(!Number.isFinite(diffMs) || diffMs<0)return '';
+  const diffMinutes=Math.floor(diffMs/60000);
+  if(diffMinutes<60){
+    const value=-diffMinutes;
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(value,'minute');}
+    catch(_){return diffMinutes===1?'1 minute ago':`${diffMinutes} minutes ago`;}
+  }
+  const diffHours=Math.floor(diffMinutes/60);
+  if(diffHours<24){
+    const value=-diffHours;
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(value,'hour');}
+    catch(_){return diffHours===1?'1 hour ago':`${diffHours} hours ago`;}
+  }
+  const nowDay=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const dateDay=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const diffDays=Math.round((nowDay.getTime()-dateDay.getTime())/86400000);
+  if(diffDays>=1 && diffDays<=14){
+    try{return new Intl.RelativeTimeFormat(locale,{numeric:'always'}).format(-diffDays,'day');}
+    catch(_){return diffDays===1?'1 day ago':`${diffDays} days ago`;}
+  }
+  return '';
+}
 function conversationDateText(date,locale,now=new Date()) {
   const options={weekday:'short',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};
   if(date.getFullYear()!==now.getFullYear())options.year='numeric';
-  return date.toLocaleString(locale,options);
+  const base=date.toLocaleString(locale,options);
+  if(!relativeHeaderDatesEnabled)return base;
+  const age=conversationRelativeAge(date,now,locale);
+  return age?`${base} (${age})`:base;
 }
 
 function independentAddressList(value,parser){
@@ -16,8 +44,12 @@ function independentUniqueAddresses(value,parser){
     if(!key || seen.has(key))return false;seen.add(key);return true;
   });
 }
-function independentRecipientSummary(value,parser){
-  return independentUniqueAddresses(value,parser).map(item=>item.name || item.email).join(', ');
+function independentRecipientSummary(value,parser,{isMe=()=>false,meLabel='me'}={}){
+  return independentUniqueAddresses(value,parser).map(item=>{
+    const email=String(item.email || '').trim().toLowerCase();
+    if(email && isMe(email))return meLabel;
+    return item.name || item.email;
+  }).join(', ');
 }
 
 // Small, weakly held summaries only; never retain complete MIME trees or bodies.
@@ -261,8 +293,30 @@ function independentMessages(messages, anchor) {
   const subject=header=>String(header?.mime2DecodedSubject ?? header?.subject ?? '')
     .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'').normalize('NFC').trim().toLocaleLowerCase();
   const anchorSubject=subject(anchor);
-  for(const message of [anchor,...messages]) {
-    if(subject(message)!==anchorSubject)continue;
+  const candidates=[anchor,...messages];
+  const normalizeId=value=>String(value || '').trim().replace(/^<|>$/g,'');
+  const byId=new Map(),edges=new Map(),accepted=new Set();
+  for(const message of candidates){
+    const id=normalizeId(message.messageId);
+    if(id)byId.set(id,message);
+    if(subject(message)===anchorSubject)accepted.add(message);
+  }
+  // A changed subject does not break an explicit reply. Use only the immediate
+  // parent, not a shared distant ancestor that can join unrelated branches.
+  for(const message of candidates){
+    let parent='';
+    try{if(message.numReferences)parent=normalizeId(message.getStringReference(message.numReferences-1));}catch(_){}
+    const other=byId.get(parent);if(!other)continue;
+    for(const [a,b] of [[message,other],[other,message]]){
+      if(!edges.has(a))edges.set(a,[]);edges.get(a).push(b);
+    }
+  }
+  const pending=[...accepted];
+  for(let i=0;i<pending.length;i++)for(const next of edges.get(pending[i]) || []){
+    if(!accepted.has(next)){accepted.add(next);pending.push(next);}
+  }
+  for(const message of candidates) {
+    if(!accepted.has(message))continue;
     if(message?.folder?.URI && message.messageKey !== undefined) physical.set(independentMessageKey(message),message);
   }
   const logical=new Map();
@@ -1417,8 +1471,9 @@ function installIndependentReader(win) {
     function headerField(key,fallback=''){return browser?.contentWindow?.currentHeaderData?.[key]?.headerValue || fallback || '';}
     function renderRecipientDetails(){
       const to=headerField('to',header.mime2DecodedRecipients || header.recipients),cc=headerField('cc',header.ccList),bcc=headerField('bcc',header.bccList);
-      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser);
-      recipientLabel.textContent=gmText('To $1',recipients || gmText('undisclosed recipients'));
+      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>id.email?.toLowerCase()).filter(Boolean));
+      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(email),meLabel:gmText('me')});
+      recipientLabel.textContent=gmText('to $1',recipients || gmText('undisclosed recipients'));
       if(!recipientDetails.open)return;
       recipientPopup.replaceChildren();
       const addresses=value=>independentUniqueAddresses(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');

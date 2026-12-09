@@ -267,7 +267,29 @@
         ]
       },
       {
+        "name": "setRelativeHeaderDates",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "setGmailShortcuts",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "setMouseNavigationHistory",
         "type": "function",
         "async": true,
         "parameters": [

@@ -28,8 +28,8 @@ function createSnoozeOrder() {
     });
   }
   function attach(win){
-    let busy=false,lastView=null,lastSignature='',lastRevision=-1,lastFolder=null;
-    const signature=view=>[win.gFolder?.URI,view.rowCount,view.viewFlags,view.sortType,view.sortOrder,view.curCustomColumn,thunderGSnooze.orderRevision||0].join('|');
+    let busy=false,lastView=null,lastSignature='',lastRevision=-1,lastFolder=null,mailRevision=0,lastMailRevision=0;
+    const signature=view=>[win.gFolder?.URI,view.rowCount,view.viewFlags,view.sortType,view.sortOrder,view.curCustomColumn,thunderGSnooze.orderRevision||0,mailRevision].join('|');
     function refresh(force=false){
       if(busy||!win.gDBView||!win.gViewWrapper)return;
       // Native drag/drop and Betterbird keyboard rethreading retain row indices.
@@ -68,20 +68,28 @@ function createSnoozeOrder() {
         const revision=thunderGSnooze.orderRevision||0;
         // Expanding a thread changes rowCount, but not its ordering keys. Keep
         // the native expansion and selection intact for Betterbird rethreading.
-        if(custom&&column===view.curCustomColumn&&view===lastView&&folder?.URI===lastFolder&&revision===lastRevision){lastSignature=currentSignature;return;}
+        if(custom&&column===view.curCustomColumn&&view===lastView&&folder?.URI===lastFolder&&revision===lastRevision&&mailRevision===lastMailRevision){lastSignature=currentSignature;return;}
         // Native views cache custom sort keys. Invalidate them when a reminder
         // returns or the asynchronous unified view changes, even at equal size.
         if(custom&&inbox)win.gViewWrapper.sort('dateCol',order);
         win.gViewWrapper.sort(column,order);
-        lastView=win.gDBView;lastSignature=signature(lastView);lastRevision=revision;lastFolder=folder?.URI;
+        lastView=win.gDBView;lastSignature=signature(lastView);lastRevision=revision;lastMailRevision=mailRevision;lastFolder=folder?.URI;
       }finally{busy=false;}
     }
     const changed=()=>refresh(true);
+    // New children of collapsed threads do not change the visible row count.
+    // Invalidate custom keys after native processing, using the existing poll.
+    const notifications=typeof MailServices!=='undefined'?MailServices.mfn:null;
+    const listener={msgAdded(header){
+      if(header?.folder?.URI===win.gFolder?.URI || win.gFolder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Virtual,false))mailRevision++;
+    }};
+    const addedFlag=Ci.nsIMsgFolderNotificationService?.msgAdded;
+    if(notifications && addedFlag)notifications.addListener(listener,addedFlag);
     win.addEventListener('folderURIChanged',changed);
     const unsubscribe=thunderGSnooze.subscribe(changed);
     // Some native views complete their asynchronous load after folderURIChanged.
     const timer=win.setInterval(()=>refresh(false),2000);panes.add(win);refresh();
-    return {close(){unsubscribe();win.clearInterval(timer);win.removeEventListener('folderURIChanged',changed);panes.delete(win);if(owns(win.gDBView?.curCustomColumn))win.gViewWrapper.sort('dateCol',win.gDBView.sortOrder);}};
+    return {close(){if(notifications && addedFlag)notifications.removeListener(listener);unsubscribe();win.clearInterval(timer);win.removeEventListener('folderURIChanged',changed);panes.delete(win);if(owns(win.gDBView?.curCustomColumn))win.gViewWrapper.sort('dateCol',win.gDBView.sortOrder);}};
   }
   return {attach,close(){for(const win of panes){try{if(owns(win.gDBView?.curCustomColumn))win.gViewWrapper.sort('dateCol',win.gDBView.sortOrder);}catch(_){/* A closed mail tab has no live view to restore. */}}panes.clear();for(const id of columns)if(owns(id))ThreadPaneColumns.removeCustomColumn(id);}};
 }
