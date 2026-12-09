@@ -1,3 +1,11 @@
+function conversationDateHeader(view,index,header){
+  if(!view?.isContainer?.(index) || view.isContainerOpen?.(index))return header;
+  let latest=header;
+  try{const thread=view.getThreadContainingMsgHdr(header);for(let i=0;i<thread.numChildren;i++){
+    const child=thread.getChildHdrAt(i);if((child.dateInSeconds || child.date/1000000 || 0)>(latest.dateInSeconds || latest.date/1000000 || 0))latest=child;
+  }}catch(_){}
+  return latest;
+}
 /* Presentation only: never changes stored dates, sorting, or message metadata. */
 function compactMessageDate(timestamp, now = new Date(), locale, formatters = new Map()) {
   const date = new Date(timestamp);
@@ -64,7 +72,8 @@ function installCompactDates(win) {
       if(reminder)cell.setAttribute('data-gm-snoozed',reminder.state);else cell.removeAttribute('data-gm-snoozed');
       const returned=!reminder&&win.gFolder&&typeof Ci!=='undefined'&&(win.gFolder.flags&Ci.nsMsgFolderFlags.Inbox)&&typeof snoozeReturnedNotice==='function'?snoozeReturnedNotice(headers):null;
       returnedNotice(row,returned);
-      const timestamp = reminder?.due || (hdr.dateInSeconds ? hdr.dateInSeconds * 1000 : hdr.date / 1000);
+      const dateHeader=conversationDateHeader(view,row.index,hdr);
+      const timestamp = reminder?.due || (dateHeader.dateInSeconds ? dateHeader.dateInSeconds * 1000 : dateHeader.date / 1000);
       const formatted = compactMessageDate(timestamp, new Date(), locale, formatters);
       if (!formatted){clearDate();return;}
       if(reminder)formatted.full=snoozeReminderText(reminder,locale);

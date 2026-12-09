@@ -71,3 +71,44 @@ test('search shortcut focuses Thunderbird 161 shadow input and retains legacy fa
  main.document.getElementById=()=>null;main.goDoCommand=name=>{assert.equal(name,'cmd_searchAllMessages');fallback++};
  assert.equal(s.focusGmailSearch({top:main}),true);assert.equal(fallback,1);
 });
+
+
+test('recipient Delete and Backspace are handled before outer mail commands even with Gmail shortcuts off',()=>{
+ const f=composer();f.s.gmailShortcutsEnabled=false;
+ const handled=[],recipients={handleKeyPress(pill,e){handled.push([pill,e.key,e.repeat]);}};
+ const pill={isEditing:false,hasAttribute:()=>false,closest:selector=>selector==='mail-address-pill'?pill:recipients};
+ for(const key of ['Delete','Backspace']){
+  const e=event(key,{target:pill});f.events.get('keydown')(e);
+  assert.ok(e.prevented && e.stopped);assert.equal(handled.at(-1)[1],key);
+ }
+ const shadow=event('Delete',{target:{},composedPath:()=>[pill]});f.events.get('keydown')(shadow);assert.ok(shadow.prevented);
+ const count=handled.length;
+ for(const extra of [{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true},{isComposing:true},{defaultPrevented:true}]){
+  f.events.get('keydown')(event('Delete',{target:pill,...extra}));
+ }
+ pill.isEditing=true;const editing=event('Delete',{target:pill});f.events.get('keydown')(editing);assert.equal(editing.prevented,undefined);
+ pill.isEditing=false;pill.hasAttribute=()=>true;f.events.get('keydown')(event('Delete',{target:pill}));
+ const body=event('Delete');f.key(body);assert.equal(body.prevented,undefined);
+ assert.equal(handled.length,count);assert.deepEqual(f.commands,[]);
+ f.controller.close();assert.equal(f.events.size,0);
+});
+
+test('recipient undo restores adjacent Cc addresses in order and leaves body undo native',()=>{
+ const f=composer();f.s.gmailShortcutsEnabled=false;let changed=0,labels=0,focused=null;
+ f.native.onRecipientsChanged=()=>changed++;
+ f.native.updateAriaLabelsAndTooltipsOfAllAddressRows=()=>labels++;
+ const row={isConnected:true,children:[],insertBefore(pill,next){const index=this.children.indexOf(next);this.children.splice(index<0?this.children.length:index,0,pill);pill.parentNode=this;}};
+ const area={getAllSelectedPills:()=>row.children.filter(p=>p.selected),deselectAllPills(){for(const p of row.children)p.selected=false;},handleKeyPress(){for(const p of this.getAllSelectedPills()){row.children.splice(row.children.indexOf(p),1);p.parentNode=null;}changed++;}};
+ function pill(name){const p={name,selected:true,isEditing:false,parentNode:row,hasAttribute:()=>false,closest:s=>s==='mail-address-pill'?p:area,toggleAttribute(n,v){this.selected=v;},focus(){focused=this;},get isConnected(){return !!this.parentNode;},get nextSibling(){return row.children[row.children.indexOf(this)+1] || null;}};return p;}
+ const a=pill('a'),b=pill('b'),c=pill('c');c.selected=false;row.children=[a,b,c];
+ const key=e=>f.events.get('keydown')(e);
+ key(event('Delete',{target:a}));assert.deepEqual(row.children.map(p=>p.name),['c']);
+ const bodyUndo=event('z',{metaKey:true});f.key(bodyUndo);assert.equal(bodyUndo.prevented,undefined);
+ const input={closest:()=>area},undo=event('z',{metaKey:true,target:input});key(undo);
+ assert.ok(undo.prevented&&undo.stopped);assert.deepEqual(row.children.map(p=>p.name),['a','b','c']);
+ assert.equal(focused,a);assert.equal(changed,2);assert.equal(labels,1);assert.equal(c.selected,false);
+ const again=event('z',{metaKey:true,target:input});key(again);assert.equal(again.prevented,undefined,'undo is consumed exactly once');
+ key(event('Backspace',{target:a}));f.bodyEvents.get('input')({});
+ const afterTyping=event('z',{metaKey:true,target:input});key(afterTyping);assert.equal(afterTyping.prevented,undefined,'later typing takes precedence over recipient undo');
+ f.controller.close();assert.equal(f.events.size,0);assert.equal(f.bodyEvents.size,0);
+});

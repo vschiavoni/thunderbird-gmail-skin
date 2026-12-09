@@ -705,7 +705,7 @@ function installEmbeddedAttachmentPicker(native,main,classes=Cc,interfaces=Ci) {
 // Accept operating-system files over the entire embedded composer, including
 // its editor subdocument, and leave text, links and attachment reordering native.
 function installEmbeddedAttachmentDrop(native,panel) {
-  let closed=false;
+  let closed=false,overlay=null,expiry=null;
   const editor=native.document.getElementById?.('messageEditor')?.contentWindow;
   const targets=[panel,native,editor].filter(Boolean);
   function accepts(event) {
@@ -717,20 +717,50 @@ function installEmbeddedAttachmentDrop(native,panel) {
     // Keep Thunderbird's explicit insert-inline image target available.
     return !event.target?.closest?.('#addInline');
   }
+  function hide(){
+    if(expiry!==null)native.clearTimeout?.(expiry);expiry=null;
+    if(overlay){overlay.hidden=true;overlay.style.display='none';}
+  }
+  function show(){
+    const doc=native.document,body=doc.getElementById?.('messageEditor'),bounds=body?.getBoundingClientRect?.();
+    if(!bounds || bounds.width<=0 || bounds.height<=0)return;
+    if(!overlay){
+      overlay=doc.createElementNS('http://www.w3.org/1999/xhtml','div');
+      overlay.className='gm-attachment-drop-hint';overlay.setAttribute('aria-hidden','true');
+      gmBindValue(overlay,'textContent',()=>gmText('Drop files here'));
+      overlay.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:3px dashed light-dark(#dadce0,#80868b);background:light-dark(rgb(255 255 255 / .9),rgb(32 33 36 / .9));color:light-dark(#9aa0a6,#bdc1c6);font:400 2em/1.3 Arial,sans-serif;text-align:center;padding:16px;';
+      doc.documentElement.append(overlay);
+    }
+    const format=doc.getElementById?.('FormatToolbox')?.getBoundingClientRect?.();
+    overlay.style.left=`${bounds.left+8}px`;overlay.style.top=`${bounds.top+4}px`;
+    overlay.style.width=`${Math.max(0,bounds.width-16)}px`;
+    overlay.style.height=`${Math.max(0,Math.max(bounds.bottom,format?.bottom || 0)-bounds.top-8)}px`;
+    overlay.hidden=false;overlay.style.display='flex';
+    if(expiry!==null)native.clearTimeout?.(expiry);
+    // Also recover from cancelled external drags that omit dragleave/dragend.
+    expiry=native.setTimeout?.(hide,700) ?? null;
+  }
+  function leave(event){
+    const next=event.relatedTarget;
+    if(next && (panel.contains?.(next) || next.ownerDocument===native.document || next.ownerDocument===editor?.document))return;
+    hide();
+  }
+  function key(event){if(event.key==='Escape')hide();}
   function dragover(event) {
-    if(!accepts(event))return;
-    event.preventDefault();event.stopImmediatePropagation();event.dataTransfer.dropEffect='copy';
+    if(!accepts(event)){hide();return;}
+    show();event.preventDefault();event.stopImmediatePropagation();event.dataTransfer.dropEffect='copy';
   }
   function drop(event) {
-    if(!accepts(event))return;
+    hide();if(!accepts(event))return;
     const attachments=native.envelopeDragObserver.getValidAttachments(event);
     // Unsupported files (such as directories) must not navigate the editor.
     event.preventDefault();event.stopImmediatePropagation();
     native.envelopeDragObserver._hideDropOverlay();
     if(attachments.length)native.AddAttachments(attachments);
   }
-  for(const target of targets){target.addEventListener('dragover',dragover,true);target.addEventListener('drop',drop,true);}
-  return {close(){closed=true;for(const target of targets){target.removeEventListener('dragover',dragover,true);target.removeEventListener('drop',drop,true);}}};
+  const handlers={dragenter:dragover,dragover,drop,dragleave:leave,dragend:hide,keydown:key};
+  for(const target of targets)for(const [name,handler] of Object.entries(handlers))target.addEventListener(name,handler,true);
+  return {close(){closed=true;hide();overlay?.remove();overlay=null;for(const target of targets)for(const [name,handler] of Object.entries(handlers))target.removeEventListener(name,handler,true);}};
 }
 // A saved draft is discarded through Thunderbird's recoverable Trash path.
 // Never use RemoveDraft(), which can permanently delete/expunge the copy.

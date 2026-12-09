@@ -143,12 +143,12 @@ test('title labels have an accessible X that removes the label across the conver
   const f=readerFixture({tagged:true});const sent=f.prepare(message(2,'reply','sent',2));sent.tagged=true;
   f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:2,getChildHdrAt:i=>[f.anchor,sent][i]})};
   await f.reader.open(f.anchor);
-  const tags=f.conversation.children.find(node=>node.tag==='h1').children[0],remove=tags.children[0].children[0];
+  const tags=f.conversation.children.find(node=>node.tag==='h1').children[0],remove=tags.children[0].children.find(node=>node.className==='tag-remove');
   assert.equal(remove.textContent,'×');assert.equal(remove.getAttribute('aria-label'),'Remove Work from this conversation');
   remove.emit('click',{preventDefault(){},stopPropagation(){}});
   assert.equal(f.removals.length,1);assert.equal(f.removals[0].headers.length,2);assert.equal(f.removals[0].key,'work');assert.equal(tags.children.length,0);
   f.anchor.tagged=true;sent.tagged=true;f.tagListener.msgPropertyChanged(f.anchor,'keywords');assert.equal(tags.children.length,1);
-  const stale=tags.children[0].children[0];f.reader.hide();stale.emit('click',{preventDefault(){},stopPropagation(){}});assert.equal(f.removals.length,1);
+  const stale=tags.children[0].children.find(node=>node.className==='tag-remove');f.reader.hide();stale.emit('click',{preventDefault(){},stopPropagation(){}});assert.equal(f.removals.length,1);
   f.reader.close();
 });
 test('sender uses the existing contact photo and falls back to initials when unavailable',async()=>{
@@ -1160,7 +1160,7 @@ test('conversation label refresh is linear and retains unchanged chips while ref
   const commonChip=titleTags.children[0];
   f.reader.refresh();assert.equal(titleTags.children[0],commonChip,'unchanged title chips are retained');
   getTags()[0].tag='Renamed Work';f.reader.refresh();
-  assert.equal(titleTags.children[0].textContent,'Renamed Work','definition changes refresh visible chips');
+  assert.equal(titleTags.children[0].children[0].textContent,'Renamed Work','definition changes refresh visible chips');
   headers.at(-1).tagged=false;f.reader.refresh();
   assert.equal(titleTags.children.length,0,'a label removed from one message stops being common');
   assert.equal(firstTags.children.length,1,'remaining assignments stay visible on individual cards');
@@ -1409,7 +1409,7 @@ test('count invalidation reports only related row anchors for a newly arrived re
 });
 
  test('compact message headers disclose addresses safely and keep actions outside the folding button',async()=>{
-  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
+  const f=readerFixture();f.scope.MailServices.headerParser.parseDecodedHeader=value=>[{name:value,email:value.includes('@')?value:''}];f.anchor.dateInSeconds=new Date(1970,0,15,12).getTime()/1000;f.anchor.mime2DecodedRecipients='recipient@example.org';f.anchor.ccList='copy@example.org';
   await f.reader.open(f.anchor);f.loaded();
   const card=f.cards.children[0],header=card.children[0],details=header.children[2];
   assert.equal(details.className,'recipient-details');assert.match(details.children[0].children[0].textContent,/recipient@example.org/);
@@ -1733,4 +1733,14 @@ test('cache occupancy excludes expired entries and manual eviction forces a fres
  vm.runInContext('activeConversationCaches.add(globalThis.statsTestCache)',Object.assign(scope,{statsTestCache:cache}));
  assert.equal(scope.conversationCacheStats().cached,1);scope.clearConversationLookupCaches();assert.equal(scope.conversationCacheStats().cached,0);
  cache.get(anchor,'');assert.equal(calls,3,'manual clearing forces a new lookup');cache.close();
+});
+
+
+test('changed-subject replies retain their explicit parent chain without joining distant-reference branches',()=>{
+ const scope=context(),root=message(1,'forward'),mine=references(message(2,'mine','sent'),'forward');
+ root.mime2DecodedSubject=mine.mime2DecodedSubject='Fwd: [!] CUSO Winter School on Sustainable Computing, Champéry, January 2027';
+ const reply=references(message(3,'latest'),'forward','mine');reply.mime2DecodedSubject='CUSO winter school';
+ const unrelated=references(message(4,'unrelated'),'forward','missing-parent');unrelated.mime2DecodedSubject='Another discussion';
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],root),m=>m.messageId),['forward','mine','latest']);
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],reply),m=>m.messageId),['forward','mine','latest']);
 });

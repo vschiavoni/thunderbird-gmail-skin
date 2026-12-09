@@ -46,6 +46,11 @@ label .badge { margin-inline-start: 5px; }
 .setting-copy p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
 select { max-width: 100%; flex: none; padding: 8px 30px 8px 11px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--surface); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 select:disabled { cursor: default; opacity: .55; }
+.setting-action-button { flex: none; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.setting-action-button:hover:not(:disabled) { background: light-dark(#eef3fb, #303640); }
+.setting-action-button:disabled { cursor: default; opacity: .55; }
+.address-display-row .setting-copy { flex: 1; }
+.address-display-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-top: 10px; }
 .switch { appearance: none; position: relative; flex: 0 0 38px; width: 38px; height: 22px; margin: 0; border: 1px solid light-dark(#aeb4be, #7a828e); border-radius: 999px; background: light-dark(#e1e5ec, #454b56); cursor: pointer; transition: background-color .12s; }
 .switch::before { content: ''; position: absolute; width: 16px; height: 16px; top: 2px; inset-inline-start: 2px; border-radius: 50%; background: light-dark(#fff, #c6ccd5); box-shadow: 0 1px 2px #0002; }
 .switch:checked { background: light-dark(#0b57d0, #a8c7fa); border-color: light-dark(#0b57d0, #a8c7fa); }
@@ -54,6 +59,9 @@ select:disabled { cursor: default; opacity: .55; }
 :where(a, input, select, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .sub-setting { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 10px; background: light-dark(#f6f8fc, #1c2026); }
 .sub-setting label { flex: 1; color: var(--muted); font-size: 13px; }
+.preview-trimming-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.preview-trimming-fields .preview-field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-weight: 400; font-size: 13px; color: var(--muted); }
+.preview-trimming-fields textarea { width: 100%; max-width: 420px; box-sizing: border-box; }
 .section-note { color: var(--muted); font-size: 12px; margin: 12px 0 4px; }
 .notice { padding: 12px 14px; margin: 16px 0 2px; border-radius: 10px; background: light-dark(#edf3fd, #283549); color: light-dark(#385073, #c7d9f5); font-size: 12px; line-height: 1.65; }
 .notice strong { font-weight: 650; }

@@ -102,3 +102,12 @@ test('returned notice occupies the subject action slot and never replaces the or
  assert.equal(attrs.has('data-gm-snoozed'),false,'the date cell is not styled as a returned notice');
  local.acknowledgeSnoozeReturn([header]);controller.refresh();assert.deepEqual(children,[actions]);controller.close();
 });
+
+
+test('collapsed conversation dates use the newest reply while expanded messages retain their own dates',()=>{
+ const root={dateInSeconds:10},reply={dateInSeconds:300},middle={dateInSeconds:100};
+ let open=false;const view={isContainer:()=>true,isContainerOpen:()=>open,getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[root,reply,middle][i]})};
+ assert.equal(scope.conversationDateHeader(view,0,root),reply);
+ open=true;assert.equal(scope.conversationDateHeader(view,0,root),root);
+ view.isContainer=()=>false;assert.equal(scope.conversationDateHeader(view,1,middle),middle);
+});

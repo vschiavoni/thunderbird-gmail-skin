@@ -261,8 +261,30 @@ function independentMessages(messages, anchor) {
   const subject=header=>String(header?.mime2DecodedSubject ?? header?.subject ?? '')
     .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'').normalize('NFC').trim().toLocaleLowerCase();
   const anchorSubject=subject(anchor);
-  for(const message of [anchor,...messages]) {
-    if(subject(message)!==anchorSubject)continue;
+  const candidates=[anchor,...messages];
+  const normalizeId=value=>String(value || '').trim().replace(/^<|>$/g,'');
+  const byId=new Map(),edges=new Map(),accepted=new Set();
+  for(const message of candidates){
+    const id=normalizeId(message.messageId);
+    if(id)byId.set(id,message);
+    if(subject(message)===anchorSubject)accepted.add(message);
+  }
+  // A changed subject does not break an explicit reply. Use only the immediate
+  // parent, not a shared distant ancestor that can join unrelated branches.
+  for(const message of candidates){
+    let parent='';
+    try{if(message.numReferences)parent=normalizeId(message.getStringReference(message.numReferences-1));}catch(_){}
+    const other=byId.get(parent);if(!other)continue;
+    for(const [a,b] of [[message,other],[other,message]]){
+      if(!edges.has(a))edges.set(a,[]);edges.get(a).push(b);
+    }
+  }
+  const pending=[...accepted];
+  for(let i=0;i<pending.length;i++)for(const next of edges.get(pending[i]) || []){
+    if(!accepted.has(next)){accepted.add(next);pending.push(next);}
+  }
+  for(const message of candidates) {
+    if(!accepted.has(message))continue;
     if(message?.folder?.URI && message.messageKey !== undefined) physical.set(independentMessageKey(message),message);
   }
   const logical=new Map();
@@ -898,7 +920,11 @@ function installIndependentReader(win) {
     .tag { display:inline-flex; align-items:center; gap:4px; max-inline-size:100%;
       box-sizing:border-box; font:400 .85em/1.25 var(--gm-ui-font, Arial,sans-serif);
       border-radius:.35em; padding:2px 6px; }
-    .tag-label { display:inline-flex; align-items:center; min-block-size:1.25em; overflow-wrap:anywhere; }
+    .tag-label { display:inline-flex; align-items:center; min-block-size:1.25em; overflow-wrap:anywhere;
+      padding:2px 4px 2px 6px; margin:-2px -4px -2px -6px; border-radius:.35em 0 0 .35em; }
+    .tag-label:hover,.tag:focus-visible > .tag-label {
+      background:color-mix(in srgb,var(--gm-chip-fg,#444746) 85%,var(--gm-chip-bg,#e0e3e1));
+      color:var(--gm-chip-bg,#e0e3e1); }
     .tag-remove { appearance:none; display:inline-flex; align-items:center; justify-content:center; flex:none;
       box-sizing:border-box; inline-size:1.25em; block-size:1.25em;
       min-inline-size:0; min-block-size:0; margin:0; padding:0; border:0; border-radius:50%;
@@ -1175,9 +1201,11 @@ function installIndependentReader(win) {
     titleTagSignature=signature;
     titleTags.replaceChildren();
     if(inbox){
-      const chip=text('span','tag gm-inbox-chip',gmText("Inbox"));
+      const chip=text('span','tag gm-inbox-chip','');chip.append(text('span','tag-label',gmText("Inbox")));
       chip.style.backgroundColor='light-dark(#e0e3e1,#444746)';
       chip.style.color='inherit';
+      chip.style.setProperty('--gm-chip-bg','light-dark(#e0e3e1,#444746)');
+      chip.style.setProperty('--gm-chip-fg','light-dark(#444746,#e0e3e1)');
       chip.setAttribute('role','link');
       chip.setAttribute('tabindex','0');
       chip.title=gmText("Open Inbox");
@@ -1213,8 +1241,9 @@ function installIndependentReader(win) {
     if(typeof assignedTags!=='function')return;
     for(const tag of tags.values()) {
       if(!common.has(tag.key))continue;
-      const chip=text('span','tag',tag.tag),colors=chipColors(tag.color);
+      const chip=text('span','tag',''),colors=chipColors(tag.color);chip.append(text('span','tag-label',tag.tag));
       chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
+      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);
       chip.title=tag.tag;bindLabelNavigation(chip,tag,win);
       const remove=text('button','tag-remove','×');remove.type='button';
       remove.title=`Remove ${tag.tag} from this conversation`;remove.setAttribute('aria-label',remove.title);
@@ -1480,7 +1509,8 @@ function installIndependentReader(win) {
       messageTags.replaceChildren();
       for(const tag of tags){
         const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color);
-        chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;bindLabelNavigation(label,tag,win);
+        chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
+      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);bindLabelNavigation(label,tag,win);
         const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);
         remove.addEventListener('click',event=>{
           event.preventDefault();event.stopPropagation();if(closed || token!==ticket)return;
@@ -2272,7 +2302,7 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   let flags=0;
   for(const name of Object.keys(listener))flags|=interfaces.nsIMsgFolderNotificationService[name] || 0;
   mail.mfn?.addListener(listener,flags);
-  return {render,close(){
+  return {render,prepare(header){return lookups.get(header).promise;},close(){
     closed=true;rowUpdates?.close();dirtyHeaders.clear();dirtyIds.clear();mail.mfn?.removeListener(listener);
     if(frame!==null)win.cancelAnimationFrame(frame);
     if(invalidation!==null)win.clearTimeout(invalidation);

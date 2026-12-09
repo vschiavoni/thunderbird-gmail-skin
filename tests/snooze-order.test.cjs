@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 test('effective Inbox sort follows native threading without modifying message dates and restores native sort on close',()=>{
   const columns=new Map(),events=new Map(),tasks=new Map();let observer;
   const a={dateInSeconds:10,getStringProperty:()=>''},b={dateInSeconds:20,getStringProperty:()=> '100'};
-  const thread={numChildren:2,getChildHdrAt:i=>[a,b][i]};for(const header of [a,b])header.folder={msgDatabase:{getThreadContainingMsgHdr:()=>thread}};
+  const thread={numChildren:2,getChildHdrAt:i=>[a,b][i]};for(const header of [a,b])header.folder={URI:'unified-inbox',msgDatabase:{getThreadContainingMsgHdr:()=>thread}};
   const native={getCustomColumns:()=>[...columns].map(([id])=>({id})),addCustomColumn:(id,properties)=>columns.set(id,properties),removeCustomColumn:id=>columns.delete(id)};
   const win={gFolder:{URI:'inbox',flags:1},gDBView:{sortType:18,sortOrder:2,viewFlags:1,rowCount:2,getMsgHdrAt:i=>[a,b][i],getThreadContainingMsgHdr:()=>thread},
     gViewWrapper:{showGroupedBySort:false,sort(id){win.gDBView.curCustomColumn=id==='dateCol'?'':id;win.gDBView.sortType=id==='dateCol'?18:34;}},
@@ -22,7 +22,7 @@ test('effective Inbox sort follows native threading without modifying message da
 });
 
 test('late return metadata invalidates native cached keys without changing row count',()=>{
-  const columns=new Map(),calls=[],timers=[];let returned='',observer;
+  const columns=new Map(),calls=[],timers=[];let returned='',observer,mailListener,removedListener;
   const tree={dragging:false,inKeyDnD:false,hasAttribute(){return this.dragging},querySelector(){return null}};
   const header={dateInSeconds:10,getStringProperty:()=>returned};
   const viewThread={numChildren:2,getChildHdrAt:i=>i?{dateInSeconds:200,getStringProperty:()=>''}:header};
@@ -30,9 +30,9 @@ test('late return metadata invalidates native cached keys without changing row c
   const service={orderRevision:0,subscribe(fn){observer=fn;return ()=>{}}};
   const view={sortType:18,sortOrder:2,viewFlags:1,rowCount:1,getMsgHdrAt:()=>header,getThreadContainingMsgHdr:()=>viewThread};
   const win={document:{getElementById:()=>tree},gFolder:{URI:'unified-inbox',flags:1},gDBView:view,gViewWrapper:{sort(id){calls.push(id);view.curCustomColumn=id==='dateCol'?'':id;view.sortType=id==='dateCol'?18:34;}},addEventListener(){},removeEventListener(){},setInterval:fn=>{timers.push(fn);return 1},clearInterval(){}};
-  const scope=vm.createContext({ChromeUtils:{importESModule:()=>({ThreadPaneColumns:{getCustomColumns:()=>[],addCustomColumn:(id,column)=>columns.set(id,column),removeCustomColumn(){}}})},gmText:s=>s,Ci:{nsMsgFolderFlags:{Inbox:1},nsMsgViewSortType:{byDate:18},nsMsgViewFlagsType:{kThreadedDisplay:1}},thunderGSnooze:service});
+  const scope=vm.createContext({MailServices:{mfn:{addListener(listener){mailListener=listener;},removeListener(listener){removedListener=listener;}}},ChromeUtils:{importESModule:()=>({ThreadPaneColumns:{getCustomColumns:()=>[],addCustomColumn:(id,column)=>columns.set(id,column),removeCustomColumn(){}}})},gmText:s=>s,Ci:{nsIMsgFolderNotificationService:{msgAdded:1},nsMsgFolderFlags:{Inbox:1},nsMsgViewSortType:{byDate:18},nsMsgViewFlagsType:{kThreadedDisplay:1}},thunderGSnooze:service});
   vm.runInContext(fs.readFileSync('thunder-g/snooze-order.js','utf8'),scope);
-  const order=scope.createSnoozeOrder();order.attach(win);
+  const order=scope.createSnoozeOrder(),pane=order.attach(win);
   returned='100';service.orderRevision++;timers[0]();
   assert.equal(columns.get('gmSnoozeThreadOrder').sortCallback(header),100,'sorting reads stable database threads rather than querying the view while it sorts');
   returned='300';service.orderRevision++;timers[0]();
@@ -42,7 +42,11 @@ test('late return metadata invalidates native cached keys without changing row c
   view.rowCount++;timers[0]();observer();assert.equal(calls.length,count,'expanding a native thread or unchanged journal updates do not sort and collapse it');
   const beforeDrag=calls.length;tree.dragging=true;service.orderRevision++;timers[0]();observer();assert.equal(calls.length,beforeDrag,'mouse dragging keeps native row indices stable');
   tree.dragging=false;tree.inKeyDnD='rethread';timers[0]();assert.equal(calls.length,beforeDrag,'Betterbird keyboard rethreading is not interrupted');
-  tree.inKeyDnD=false;timers[0]();assert.ok(calls.length>beforeDrag,'deferred ordering resumes after the native operation');order.close();
+  tree.inKeyDnD=false;timers[0]();assert.ok(calls.length>beforeDrag,'deferred ordering resumes after the native operation');
+  const beforeArrival=calls.length;mailListener.msgAdded({folder:{URI:'unified-inbox'}});timers[0]();
+  assert.deepEqual(calls.slice(beforeArrival),['dateCol','gmSnoozeThreadOrder'],'a reply re-sorts a collapsed thread even when rowCount is unchanged');
+  const afterArrival=calls.length;timers[0]();assert.equal(calls.length,afterArrival,'arrival does not cause repeated sorting');
+  pane.close();order.close();assert.equal(removedListener,mailListener);
 });
 
 test('closing an older runtime leaves replacement sort handlers and active views intact',()=>{

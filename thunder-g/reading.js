@@ -758,26 +758,41 @@ function installReadingMode(win) {
   const newName=doc.createElement('input');newName.type='text';gmBindAttribute(newName, 'aria-label', () => gmText("New label name"));nameLabel.append(newName);
   const nestLabel=doc.createElement('label');nestLabel.className='gm-nest-label';
   const nest=doc.createElement('input');nest.type='checkbox';const nestText=doc.createElement('span');gmBindValue(nestText, "textContent", () => gmText("Nest label under:"));nestLabel.append(nest,nestText);
-  const parent=doc.createElement('select');gmBindAttribute(parent, 'aria-label', () => gmText("Parent label"));parent.disabled=true;
+  const parentSearch=doc.createElement('input');parentSearch.type='text';parentSearch.disabled=true;
+  gmBindAttribute(parentSearch,'aria-label',()=>gmText('Search labels'));gmBindAttribute(parentSearch,'placeholder',()=>gmText('Search labels'));
+  const parent=doc.createElement('select');parent.size=6;gmBindAttribute(parent, 'aria-label', () => gmText("Parent label"));parent.disabled=true;
   const error=doc.createElement('p');error.setAttribute('role','alert');error.hidden=true;
   const buttons=doc.createElement('div');buttons.className='gm-new-label-buttons';
   const cancel=doc.createElement('button');cancel.type='button';gmBindValue(cancel, "textContent", () => gmText("Cancel"));
   const create=doc.createElement('button');create.type='submit';gmBindValue(create, "textContent", () => gmText("Create"));
-  buttons.append(cancel,create);form.append(title,nameLabel,nestLabel,parent,error,buttons);createPopup.append(form);
+  buttons.append(cancel,create);form.append(title,nameLabel,nestLabel,parentSearch,parent,error,buttons);createPopup.append(form);
   function validateNewLabel(){
     create.disabled=!newName.value.trim() || (nest.checked && !parent.value);
-    parent.disabled=!nest.checked;
+    parent.disabled=!nest.checked;parentSearch.disabled=!nest.checked;
+    parent.hidden=!nest.checked;parentSearch.hidden=!nest.checked;
   }
   let applyNewLabel=true;
   function showNewLabel(anchor,apply=true,initialName=''){
     applyNewLabel=apply;
-    newName.value=initialName;nest.checked=false;parent.replaceChildren();error.hidden=true;
-    const placeholder=doc.createElement('option');placeholder.value='';gmBindValue(placeholder, "textContent", () => gmText("Choose a parent label"));parent.append(placeholder);
-    for(const entry of nestedLabelRows(MailServices.tags.getAllTags())){
-      const option=doc.createElement('option');option.value=entry.path;option.textContent=entry.path;parent.append(option);
-    }
+    newName.value=initialName;nest.checked=false;parentSearch.value='';error.hidden=true;renderParents();
     validateNewLabel();createPopup.openPopup(apply?labelPickerAnchor(doc,toolbar,labelsButton,anchor):anchor,'after_start',0,0,false,false);
   }
+  function renderParents(){
+    const previous=parent.value,query=parentSearch.value.trim().normalize('NFC').toLocaleLowerCase();
+    const matches=nestedLabelRows(MailServices.tags.getAllTags()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
+    parent.replaceChildren();
+    const placeholder=doc.createElement('option');placeholder.value='';placeholder.disabled=true;
+    gmBindValue(placeholder,'textContent',()=>gmText(matches.length?'Choose a parent label':'No matching labels'));parent.append(placeholder);
+    for(const entry of matches){const option=doc.createElement('option');option.value=entry.path;option.textContent=entry.path;parent.append(option);}
+    parent.value=matches.some(entry=>entry.path===previous)?previous:'';validateNewLabel();
+  }
+  parentSearch.addEventListener('input',renderParents);
+  parentSearch.addEventListener('keydown',event=>{
+    if(event.isComposing)return;
+    if(event.key==='ArrowDown' && parent.options?.length>1){event.preventDefault();parent.selectedIndex=1;validateNewLabel();parent.focus();}
+    if(event.key==='Enter'){event.preventDefault();parent.focus();}
+  });
+  nest.addEventListener('change',()=>{validateNewLabel();if(nest.checked)parentSearch.focus();});
   newName.addEventListener('input',validateNewLabel);nest.addEventListener('change',validateNewLabel);parent.addEventListener('change',validateNewLabel);
   cancel.addEventListener('click',()=>createPopup.hidePopup());
   createPopup.addEventListener('popupshown',()=>newName.focus());

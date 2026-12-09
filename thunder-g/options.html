@@ -114,11 +114,20 @@
             <div class="setting-copy">
               <label for="preview-trimming">Customize message previews</label>
               <p>Skip initial lines, then remove this text if it appears at the beginning of the preview. Only message-list previews are affected.</p>
-              <label>Initial lines to skip <input id="preview-skip-lines" type="number" min="0" max="100" value="0"></label>
-              <label>Leading text to skip <textarea id="preview-skip-text" rows="2" maxlength="2000" placeholder="E-MAIL EXTERNE ¦ Attention aux liens et pièces jointes"></textarea></label>
+              <div class="preview-trimming-fields">
+                <label class="preview-field">Initial lines to skip <input id="preview-skip-lines" type="number" min="0" max="100" value="0"></label>
+                <label class="preview-field">Leading text to skip <textarea id="preview-skip-text" rows="2" maxlength="2000" placeholder="E-MAIL EXTERNE ¦ Attention aux liens et pièces jointes"></textarea></label>
+              </div>
               <p id="preview-trimming-status" role="status"></p>
             </div>
             <input class="switch" id="preview-trimming" type="checkbox" role="switch" disabled>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label for="preview-smart-crop">Clean up and crop message previews</label>
+              <p id="preview-smart-crop-help">Clean up HTML tags, tracking URLs, quoted replies, and crop at word boundaries. Enabled by default.</p>
+            </div>
+            <input class="switch" id="preview-smart-crop" type="checkbox" role="switch" aria-describedby="preview-smart-crop-help">
           </div>
           <div class="setting-row">
             <div class="setting-copy">
@@ -149,8 +158,23 @@
             <input class="switch" id="thread-expand-arrows" type="checkbox" role="switch">
           </div>
           <div class="setting-row">
+            <div class="setting-copy"><label for="unread-row-contrast">Contrast read and unread message rows</label><p id="unread-row-contrast-help">Give read messages a distinctly tinted background and normal weight so unread messages stand out clearly, like Gmail. Disabled by default; applies immediately.</p></div>
+            <input class="switch" id="unread-row-contrast" type="checkbox" role="switch" aria-describedby="unread-row-contrast-help">
+          </div>
+          <div class="setting-row">
             <div class="setting-copy"><label for="thread-guides"><span data-i18n="show_thread_connection_lines_419dbd7">Show thread connection lines</span></label><p id="thread-guides-help"><span data-i18n="a_subtle_line_connects_messages_in_expanded_threads__34c9431">A subtle line connects messages in expanded threads. Enabled by default; applies immediately.</span></p></div>
             <input class="switch" id="thread-guides" type="checkbox" role="switch" aria-describedby="thread-guides-help">
+          </div>
+          <div class="setting-row address-display-row">
+            <div class="setting-copy">
+              <label for="open-address-display-settings">Preferred address display format</label>
+              <p id="address-display-help">Choose Full name and email address, Email only, or Name only in Thunderbird’s Settings (<em>General → Reading &amp; Display → Message list</em>).</p>
+              <div class="notice address-display-bar">
+                <span id="address-display-current"></span>
+                <button id="open-address-display-settings" class="setting-action-button" type="button" aria-describedby="address-display-help address-display-current">Open Thunderbird Settings</button>
+              </div>
+              <p id="address-display-status" role="status"></p>
+            </div>
           </div>
           </details>
           <details class="settings-group"><summary data-i18n="search_details">Search results</summary>
@@ -193,6 +217,10 @@
           <div class="setting-row">
             <div class="setting-copy"><label for="compact-conversations">Compact long conversations</label><p id="compact-help">For conversations with 6 or more messages, keep the first and last two visible. Click the counter to show the messages in between. Applies to Thunder-G’s reader when opening a conversation.</p></div>
             <input class="switch" id="compact-conversations" type="checkbox" role="switch" aria-describedby="compact-help">
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><label for="conversation-preparation" data-i18n="conversation_preparation">Prepare likely next conversations (experimental)</label><p id="conversation-preparation-help" data-i18n="conversation_preparation_help">Prepare metadata after a short hover or keyboard pause to help conversations open faster. Requires a nonzero conversation cache size. Does not load message bodies or mark messages read. Off by default; applies immediately.</p></div>
+            <input class="switch" id="conversation-preparation" type="checkbox" role="switch" aria-describedby="conversation-preparation-help">
           </div>
           <div class="setting-row">
             <div class="setting-copy"><label for="conversation-cache-size" data-i18n="conversation_cache_size">Conversation cache size</label><p id="conversation-cache-help" data-i18n="conversation_cache_help">Maximum cached conversation lookups (0–1000). Default: 200. Metadata only, not message bodies. Larger values use more memory. Applies immediately.</p></div>
