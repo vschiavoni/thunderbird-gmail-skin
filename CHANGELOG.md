@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.37.0
 
 - Declare Thunderbird 162 compatibility so upgrades no longer disable the extension before startup.
 
@@ -16,6 +16,17 @@
 - Make the shared conversation metadata cache limit configurable in Conversations settings (0–1000, default 200), applying changes immediately.
 
 - Share bounded conversation metadata and pending lookups between Inbox rows and the reader, reusing cached membership on opening and invalidating on mailbox changes or memory pressure.
+
+- Add a compact Gmail-style inline reply header, expandable recipient fields, reply-mode switching, and rounded composer corners.
+- Add Compact, Native and Comfortable Inbox density presets, retaining Native as the default.
+- Show relative message ages in conversation headers and identify your own recipient addresses as “me”.
+- Add optional mouse Back/Forward navigation history, disabled by default.
+- Clean and crop message previews, and honor Thunderbird’s sender-name display preferences.
+- Add optional stronger read/unread row contrast, disabled by default.
+- Refresh conversation ordering and displayed dates when new replies arrive.
+- Keep explicitly linked replies visible when their subject changes.
+- Add search to the single-parent selector when creating nested labels.
+- Safely delete selected recipient chips and restore them with Undo in embedded composers.
 
 ## 0.36.0
 
