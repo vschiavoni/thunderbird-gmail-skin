@@ -203,7 +203,20 @@ function installNativeChangeAutosave(native) {
 
 // Keep the full native compose document alive independently of conversation navigation.
 var inlineReplyEnabled=false;
+var gmailInlineReplyHeader=true;
 var inlineNewMessageEnabled=false;
+function formatInlineReplySummary(recipients,fallback=''){
+  const value=String(recipients || '').trim();
+  return value || fallback;
+}
+function formatGmailRecipientSummary(recipients,fallback=''){
+  const value=String(recipients || '').trim();
+  if(!value)return fallback;
+  return value.split(/\s*,\s*/).filter(Boolean).map(entry=>{
+    const match=entry.match(/^"?([^"<]+?)"?\s*<([^>]+)>$/);
+    return match?`${match[1].trim()} (${match[2].trim()})`:entry;
+  }).join(', ') || fallback;
+}
 // Thunderbird sends the editor actor's context menu to the active mail tab.
 // The embedded compose window owns the popup, selection and spelling commands.
 function installComposeContextMenu(win){
@@ -939,13 +952,13 @@ function createInlineCompose(win,hooks={}) {
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
   let restoreChrome=null,loadingTimer=null,inlineContainer=null,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
   let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,bodySheet=null,composeContentBridge=null;
-  let changeAutosave=null,attachmentDrop=null,pendingForward=null,composeShortcuts=null;
+  let changeAutosave=null,attachmentDrop=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
   const main=win.browsingContext.topChromeWindow;
   function stopObserver(){if(observer){Services.obs.removeObserver(observer,'chrome-document-global-created');observer=null;}}
   function dispose(){
     pendingForward=null;
     bodyReadyWatcher?.close();bodyReadyWatcher=null;bodySheet?.close();bodySheet=null;
-    composeShortcuts?.close();composeShortcuts=null;
+    composeShortcuts?.close();composeShortcuts=null;syncInlineReplyChrome=null;
     changeAutosave?.close();changeAutosave=null;
     sendStatus?.close();sendStatus=null;
     draftStatus?.close();draftStatus=null;floatingResize?.close();floatingResize=null;
@@ -1046,8 +1059,9 @@ function createInlineCompose(win,hooks={}) {
   function setPresentation(next){
     if(!panel)return;
     presentation=next;minimized=false;panel.setAttribute('data-presentation',next);if(scrim)scrim.hidden=next!=='full';
-    const common='display:flex;flex-direction:column;min-height:320px;box-sizing:border-box;isolation:isolate;contain:paint;background:light-dark(#ffffff,#18181b);border:1px solid var(--layout-border-0,#dadce0);border-radius:12px;overflow:hidden;';
-    panel.style.cssText=common+(next==='inline'?'position:relative;height:460px;margin:16px 0 20px 56px;box-shadow:none;':next==='full'?'position:fixed;z-index:1000;inset:12px;width:auto;height:calc(100% - 24px);min-height:0;border:0;border-radius:12px;box-shadow:0 8px 32px #0004;':'position:fixed;z-index:1000;inset:auto 16px 12px auto;width:min(600px,calc(100vw - 32px));height:min(640px,80vh);box-shadow:0 4px 22px #0003;');
+    const common='display:flex;flex-direction:column;min-height:320px;box-sizing:border-box;isolation:isolate;background:light-dark(#ffffff,#18181b);border:1px solid var(--layout-border-0,#dadce0);border-radius:12px;overflow:hidden;';
+    panel.style.cssText=common+(next==='inline'?'position:relative;height:460px;margin:16px 0 20px 56px;box-shadow:0 1px 3px #0002;':next==='full'?'position:fixed;z-index:1000;inset:12px;width:auto;height:calc(100% - 24px);min-height:0;border:0;border-radius:12px;box-shadow:0 8px 32px #0004;':'position:fixed;z-index:1000;inset:auto 16px 12px auto;width:min(600px,calc(100vw - 32px));height:min(640px,80vh);box-shadow:0 4px 22px #0003;');
+    if(typeof syncInlineReplyChrome==='function')syncInlineReplyChrome(next);
     if(originalCommand==='cmd_newMessage') {
       labelControl(floatButton,next==='full'?'detach':'window',next==='full'?gmText("Detach message"):gmText("Expand in this window"));
       floatButton.hidden=false;
@@ -1187,24 +1201,243 @@ function createInlineCompose(win,hooks={}) {
         if(['sent','draft-saved','draft-error'].includes(state.state))noticeTimer=win.setTimeout(()=>{noticeTimer=null;hideSendNotice();},state.state==='sent'?6000:12000);
       };
       const isNew=command==='cmd_newMessage';
+      const compactReplyMode=!isNew && gmailInlineReplyHeader && (command!=='cmd_editDraft' || !!placement.container);
+      const initialPlacement=placement;
+      let headersExpanded=!compactReplyMode,replyMenu=null,floatingRecipients=null,floatingRecipientsText=null;
+      function closeReplyMenu(){replyMenu?.remove();replyMenu=null;}
+      function updateReplyModeIcon(cmd){
+        const pathEl=replyModeBtn?.querySelector?.('path');
+        if(!pathEl)return;
+        const iconPaths={
+          cmd_replyall:'M7 8V5l-7 7 7 7v-3l-4-4 4-4zm6 1V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
+          cmd_forwardInline:'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z'
+        };
+        pathEl.setAttribute('d',iconPaths[cmd] || 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z');
+      }
+      function updatePanelTitle(cmd){
+        if(!title)return;
+        gmBindValue(title, "textContent", () => cmd==='cmd_editDraft'?`Draft · ${header.mime2DecodedSubject || gmText("(No subject)")}`:isNew?gmText("New Message"):`${cmd==='cmd_forwardInline'?gmText("Forward"):cmd==='cmd_replyall'?gmText("Reply all"):gmText("Reply")} · ${header.mime2DecodedSubject || gmText("(No subject)")}`);
+      }
+      function resolveReplySourceHeader(){
+        const isDraft=originalCommand==='cmd_editDraft' || !!(originalHeader?.flags & Ci?.nsMsgMessageFlags?.Draft);
+        if(!isDraft)return originalHeader;
+        const thread=placement.labelMessages?.() || [];
+        const refs=String(params?.composeFields?.references || originalHeader?.getStringProperty?.('references') || '').trim().split(/\s+/).map(s=>s.replace(/^<|>$/g,'')).filter(Boolean);
+        if(refs.length){
+          const parentId=refs[refs.length-1];
+          const match=thread.find(h=>h?.messageId?.replace(/^<|>$/g,'')===parentId);
+          if(match)return match;
+        }
+        const nonDrafts=thread.filter(h=>h && !(h.flags & Ci?.nsMsgMessageFlags?.Draft));
+        return nonDrafts[nonDrafts.length-1] || originalHeader;
+      }
+      function switchReplyModeInPlace(nextCommand){
+        const native=browser?.contentWindow,cDoc=browser?.contentDocument;
+        const sourceHeader=resolveReplySourceHeader();
+        if(!native?.gMsgCompose || !cDoc || !sourceHeader)return false;
+        const parse=(raw)=>{try{return MailServices.headerParser.parseDecodedHeader(raw || '');}catch(_){return [];}};
+        const format=(list)=>list.map(a=>a.fullAddress || (a.name?`${a.name} <${a.email}>`:a.email)).filter(Boolean).join(', ');
+        const myEmail=(native.gCurrentIdentity?.email || '').toLowerCase();
+        if(nextCommand==='cmd_replySender' || nextCommand==='cmd_replyall'){
+          let toList=parse(sourceHeader.replyTo || sourceHeader.mime2DecodedAuthor || sourceHeader.author);
+          if(toList.length && toList.every(a=>a.email?.toLowerCase()===myEmail)){
+            const recips=parse(sourceHeader.mime2DecodedTo || sourceHeader.recipients);
+            if(recips.length)toList=recips;
+          }
+          const seen=new Set(toList.map(a=>a.email?.toLowerCase()).filter(Boolean));
+          if(myEmail)seen.add(myEmail);
+          const ccList=[];
+          if(nextCommand==='cmd_replyall'){
+            for(const addr of [...parse(sourceHeader.mime2DecodedTo || sourceHeader.recipients),...parse(sourceHeader.ccList)]){
+              const email=addr.email?.toLowerCase();
+              if(!email || seen.has(email))continue;
+              seen.add(email);ccList.push(addr);
+            }
+          }
+          cDoc.querySelectorAll?.('#addressRowTo mail-address-pill, #addressRowCc mail-address-pill').forEach(p=>p.remove());
+          native.gMsgCompose.compFields.to=format(toList);
+          native.gMsgCompose.compFields.cc=format(ccList);
+          native.CompFields2Recipients?.(native.gMsgCompose.compFields);
+          const ccRow=cDoc.getElementById('addressRowCc');
+          if(ccRow)ccRow.classList.toggle('hidden',ccList.length===0);
+        }else if(nextCommand==='cmd_forwardInline'){
+          cDoc.querySelectorAll?.('#addressRowTo mail-address-pill, #addressRowCc mail-address-pill, #addressRowBcc mail-address-pill').forEach(p=>p.remove());
+          native.gMsgCompose.compFields.to='';
+          native.gMsgCompose.compFields.cc='';
+          native.gMsgCompose.compFields.bcc='';
+          setHeadersExpanded(true,'toAddrInput');
+        }else{return false;}
+        originalCommand=nextCommand;command=nextCommand;
+        updateReplyModeIcon(nextCommand);updatePanelTitle(nextCommand);updateRecipientChip();
+        return true;
+      }
+      function switchReplyMode(nextCommand){
+        if(nextCommand===originalCommand || !originalHeader || transferBusy)return;
+        const native=browser?.contentWindow;
+        if(nextCommand==='cmd_forwardInline' && (!native?.gMsgCompose || !shouldSaveDraft(native))){
+          const targetHeader=originalHeader,targetPlacement={...initialPlacement,params:undefined,presentation:presentation==='floating'?'floating':undefined};
+          dispose();
+          const deck=inlineComposeControllers.get(win);
+          if(deck)deck.open(targetHeader,nextCommand,targetPlacement);
+          else api.open(targetHeader,nextCommand,targetPlacement);
+          return;
+        }
+        if(switchReplyModeInPlace(nextCommand))return;
+        const targetHeader=originalHeader,targetPlacement={...initialPlacement,params:undefined,presentation:presentation==='floating'?'floating':undefined};
+        if(!requestClose())return;
+        const deck=inlineComposeControllers.get(win);
+        if(deck)deck.open(targetHeader,nextCommand,targetPlacement);
+        else api.open(targetHeader,nextCommand,targetPlacement);
+      }
+      function syncHeaderChrome(){
+        const collapsed=compactReplyMode && !headersExpanded;
+        const cDoc=browser?.contentDocument;
+        cDoc?.documentElement?.toggleAttribute?.('data-gm-collapsed-headers',collapsed);
+        cDoc?.documentElement?.toggleAttribute?.('data-gm-inline-reply',presentation==='inline' && compactReplyMode);
+        if(floatingRecipients){
+          const showFloatingChip=presentation==='floating' && collapsed;
+          floatingRecipients.hidden=!showFloatingChip;
+          floatingRecipients.style.display=showFloatingChip?'flex':'none';
+        }
+        const showInlineChip=presentation==='inline' && compactReplyMode && !headersExpanded;
+        if(recipientChip){
+          recipientChip.hidden=!showInlineChip;
+          recipientChip.style.display=showInlineChip?'inline-block':'none';
+        }
+        if(bar && presentation==='inline' && compactReplyMode){
+          bar.style.borderBottom=headersExpanded?'1px solid light-dark(#e8eaed,#3c4043)':'0';
+        }
+      }
+      function setHeadersExpanded(expanded,focusId=null,select=false){
+        headersExpanded=!!expanded;
+        if(!headersExpanded)updateRecipientChip();
+        syncHeaderChrome();
+        if(expanded && focusId){
+          const target=browser?.contentDocument?.getElementById(focusId);
+          target?.focus?.();
+          if(select)target?.select?.();
+        }
+      }
+      function readInlineRecipients(){
+        const cDoc=browser?.contentDocument,cWin=browser?.contentWindow;
+        if(cDoc){
+          const pills=[...(cDoc.querySelectorAll?.('#addressRowTo mail-address-pill') || [])];
+          const fromPills=pills.map(p=>(p.fullAddress || p.getAttribute('aria-label') || p.querySelector('.pill-label')?.textContent || p.textContent || '').trim()).filter(Boolean);
+          const typed=cDoc.getElementById?.('toAddrInput')?.value?.trim();
+          if(typed)fromPills.push(typed);
+          if(fromPills.length)return fromPills.join(', ');
+        }
+        const compTo=cWin?.gMsgCompose?.compFields?.to || params?.composeFields?.to || '';
+        if(compTo.trim())return compTo;
+        if(command==='cmd_replySender')return originalHeader?.mime2DecodedAuthor || originalHeader?.author || '';
+        return '';
+      }
+      function updateRecipientChip(){
+        const raw=readInlineRecipients();
+        const fallback=gmText("Recipients");
+        const summary=formatGmailRecipientSummary(raw,fallback);
+        if(recipientChip){
+          recipientChip.textContent=summary;
+          recipientChip.title=gmText("Click to edit recipients");
+          recipientChip.style.color=raw.trim()?'light-dark(#202124,#e8eaed)':'light-dark(#5f6368,#9aa0a6)';
+        }
+        if(floatingRecipientsText)floatingRecipientsText.textContent=summary;
+      }
+      function syncInlineReplyChromeImpl(next){
+        const isInlineCompact=next==='inline' && compactReplyMode;
+        const showReplyModeBtn=compactReplyMode && (next==='inline' || next==='floating');
+        if(bar){
+          bar.style.background=isInlineCompact?'light-dark(#ffffff,#18181b)':'light-dark(#f2f6fc,#292a2d)';
+          bar.style.borderBottom=isInlineCompact && headersExpanded?'1px solid light-dark(#e8eaed,#3c4043)':'0';
+        }
+        if(title)title.hidden=isInlineCompact;
+        if(replyModeBtn)replyModeBtn.style.display=showReplyModeBtn?'inline-flex':'none';
+        if(minimizeButton)minimizeButton.style.display=isInlineCompact?'none':'inline-flex';
+        if(save)save.style.display=isInlineCompact?'none':'inline-flex';
+        if(!showReplyModeBtn)closeReplyMenu();
+        syncHeaderChrome();
+      }
+      syncInlineReplyChrome=syncInlineReplyChromeImpl;
       const params=placement.params || (isNew?inlineNewMessageParams(placement.folder):inlineReplyParams(header,command));originalHeader=header;originalCommand=command;
       inlineContainer=placement.container || doc.documentElement;scrollHost=placement.scrollHost || null;
       scrim=doc.createElement('div');scrim.className='gm-compose-scrim';scrim.hidden=true;scrim.style.cssText='position:fixed;inset:0;background:#0005;z-index:999;';doc.documentElement.append(scrim);
       panel=doc.createElement('section');panel.className='gm-inline-compose';gmBindAttribute(panel, 'aria-label', () => isNew?gmText("New message in this window"):gmText("Reply in this window"));
-      bar=doc.createElement('div');bar.style.cssText='display:flex;align-items:center;gap:2px;padding:6px 12px;min-height:40px;box-sizing:border-box;flex:none;background:light-dark(#f2f6fc,#292a2d);color:light-dark(#16345c,#e8eaed);';
+      bar=doc.createElement('div');bar.style.cssText='display:flex;align-items:center;gap:4px;padding:6px 12px;min-height:40px;box-sizing:border-box;flex:none;border-radius:11px 11px 0 0;background:light-dark(#f2f6fc,#292a2d);color:light-dark(#16345c,#e8eaed);position:relative;z-index:20;';
+      const replyModeBtn=doc.createElement('button');replyModeBtn.type='button';replyModeBtn.className='gm-inline-reply-mode';
+      replyModeBtn.style.cssText='display:none;align-items:center;gap:4px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font-size:13px;flex:none;';
+      replyModeBtn.setAttribute('aria-haspopup','menu');
+      gmBindAttribute(replyModeBtn,'aria-label',()=>gmText("Reply options"));
+      {
+        const iconPaths={
+          cmd_replyall:'M7 8V5l-7 7 7 7v-3l-4-4 4-4zm6 1V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
+          cmd_forwardInline:'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z'
+        };
+        const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','16');svg.setAttribute('height','16');svg.setAttribute('aria-hidden','true');
+        const path=doc.createElementNS('http://www.w3.org/2000/svg','path');
+        path.setAttribute('d',iconPaths[command] || 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z');
+        path.setAttribute('fill','currentColor');
+        svg.append(path);
+        const caret=doc.createElement('span');caret.textContent='▾';caret.style.cssText='font-size:10px;line-height:1;';
+        replyModeBtn.append(svg,caret);
+      }
+      replyModeBtn.addEventListener('click',event=>{
+        event.stopPropagation();
+        if(replyMenu){closeReplyMenu();return;}
+        replyMenu=doc.createElement('div');replyMenu.setAttribute('role','menu');
+        replyMenu.style.cssText='position:absolute;top:100%;left:8px;z-index:1001;min-width:170px;padding:6px 0;border-radius:8px;background:light-dark(#ffffff,#292a2d);color:light-dark(#202124,#e8eaed);border:1px solid light-dark(#dadce0,#3c4043);box-shadow:0 4px 16px #0003;font:13px/1.4 var(--gm-ui-font,sans-serif);';
+        const addItem=(label,onClick,active=false)=>{
+          const item=doc.createElement('button');item.type='button';item.setAttribute('role','menuitem');
+          item.textContent=(active?'✓ ':'\u00A0\u00A0\u00A0')+label;
+          item.style.cssText='display:block;width:100%;text-align:start;padding:7px 14px;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;';
+          item.addEventListener('mouseenter',()=>{item.style.background='light-dark(#f1f3f4,#3c4043)';});
+          item.addEventListener('mouseleave',()=>{item.style.background='transparent';});
+          item.addEventListener('mousedown',event=>{event.stopPropagation();});
+          item.addEventListener('click',event=>{event.stopPropagation();closeReplyMenu();onClick();});
+          replyMenu.append(item);
+        };
+        const activeMode=originalCommand!=='cmd_editDraft'?originalCommand:(browser?.contentDocument?.querySelectorAll?.('#addressRowCc mail-address-pill')?.length?'cmd_replyall':browser?.contentDocument?.querySelectorAll?.('#addressRowTo mail-address-pill')?.length?'cmd_replySender':'cmd_forwardInline');
+        addItem(gmText("Reply"),()=>switchReplyMode('cmd_replySender'),activeMode==='cmd_replySender');
+        addItem(gmText("Reply all"),()=>switchReplyMode('cmd_replyall'),activeMode==='cmd_replyall');
+        addItem(gmText("Forward"),()=>switchReplyMode('cmd_forwardInline'),activeMode==='cmd_forwardInline');
+        const divider=doc.createElement('div');divider.style.cssText='height:1px;margin:4px 0;background:light-dark(#e8eaed,#3c4043);';
+        replyMenu.append(divider);
+        addItem(gmText("Edit subject"),()=>{if(presentation==='inline')float();setHeadersExpanded(true,'msgSubject',true);});
+        if(presentation==='inline')addItem(gmText("Pop out reply"),()=>float());
+        else if(inlineContainer?.isConnected && !scrollHost?.hidden)addItem(gmText("Return to conversation"),()=>returnInline());
+        bar.append(replyMenu);
+        const dismiss=e=>{const path=e.composedPath?.();if(!(path?path.includes(replyMenu)||path.includes(replyModeBtn):replyMenu?.contains(e.target)||e.target===replyModeBtn)){closeReplyMenu();doc.removeEventListener('mousedown',dismiss,true);}};
+        doc.addEventListener('mousedown',dismiss,true);
+      });
+      const recipientChip=doc.createElement('button');recipientChip.type='button';recipientChip.className='gm-inline-recipient-chip';
+      recipientChip.style.cssText='display:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font:13px/1.3 var(--gm-ui-font,sans-serif);';
+      recipientChip.addEventListener('click',()=>setHeadersExpanded(true,'toAddrInput'));
+      updateRecipientChip();
       title=doc.createElement('strong');title.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em;font-weight:500;';
-      gmBindValue(title, "textContent", () => command==='cmd_editDraft'?`Draft · ${header.mime2DecodedSubject || gmText("(No subject)")}`:isNew?gmText("New Message"):`${command==='cmd_forwardInline'?gmText("Forward"):command==='cmd_replyall'?gmText("Reply all"):gmText("Reply")} · ${header.mime2DecodedSubject || gmText("(No subject)")}`);
+      updatePanelTitle(command);
       const titleGroup=doc.createElement('div');titleGroup.style.cssText='display:flex;align-items:center;gap:10px;flex:1;min-width:100px;overflow:hidden;';
       const savedStatus=doc.createElement('span');savedStatus.className='gm-compose-draft-status';savedStatus.setAttribute('role','status');savedStatus.setAttribute('aria-live','polite');savedStatus.style.cssText='flex:none;font-size:12px;white-space:nowrap;';
-      titleGroup.append(title,savedStatus);
+      titleGroup.append(replyModeBtn,recipientChip,title,savedStatus);
       const save=button('',()=>browser?.contentWindow.goDoCommand('cmd_saveAsDraft'));save.disabled=true;labelControl(save,'save',gmText("Save draft"));
       floatButton=button('',()=>{if(presentation!=='floating')float();else returnInline();});
       windowButton=button('',separateWindow);labelControl(windowButton,'window',gmText("Separate window"),isNew?gmText("Open message in a separate window"):gmText("Open reply in a separate window"));windowButton.disabled=true;
       const close=button('',saveAndClose);labelControl(close,'close',gmText("Close"),isNew?gmText("Close message"):gmText("Close reply"));
       minimizeButton=button('',minimize);labelControl(minimizeButton,'minimize',gmText("Minimize"));
       bar.append(titleGroup,save,floatButton,windowButton,close,minimizeButton);
-      minimizeButton.style.order='-1';titleGroup.style.order='-2';close.style.order='2';panel.append(bar);floatingResize=installFloatingComposeResize(win,panel);setPresentation(placement.container?'inline':'floating');
-      browser=doc.createXULElement('browser');browser.setAttribute('type','content');browser.setAttribute('maychangeremoteness','false');browser.setAttribute('disablehistory','true');browser.setAttribute('flex','1');browser.style.cssText='display:block;flex:1 1 0;min-height:0;min-width:0;width:100%;height:0;border:0;background:light-dark(#ffffff,#18181b);';
+      minimizeButton.style.order='-1';titleGroup.style.order='-2';close.style.order='2';panel.append(bar);
+      if(compactReplyMode){
+        floatingRecipients=doc.createElement('button');floatingRecipients.type='button';floatingRecipients.className='gm-floating-recipients';
+        floatingRecipients.hidden=true;
+        floatingRecipients.style.cssText='display:none;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 16px;border:0;border-bottom:1px solid light-dark(#e8eaed,#3c4043);background:light-dark(#ffffff,#18181b);color:light-dark(#5f6368,#9aa0a6);font:13px/1.3 var(--gm-ui-font,sans-serif);text-align:start;cursor:pointer;flex:none;';
+        const toLabel=doc.createElement('span');toLabel.textContent='To';toLabel.style.cssText='flex:none;color:light-dark(#5f6368,#9aa0a6);';
+        floatingRecipientsText=doc.createElement('span');floatingRecipientsText.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:light-dark(#202124,#e8eaed);';
+        floatingRecipients.append(toLabel,floatingRecipientsText);
+        floatingRecipients.addEventListener('click',()=>setHeadersExpanded(true,'toAddrInput'));
+        panel.append(floatingRecipients);
+        updateRecipientChip();
+      }
+      floatingResize=installFloatingComposeResize(win,panel);setPresentation(placement.presentation || (placement.container?'inline':'floating'));
+      browser=doc.createXULElement('browser');browser.setAttribute('type','content');browser.setAttribute('maychangeremoteness','false');browser.setAttribute('disablehistory','true');browser.setAttribute('flex','1');browser.style.cssText='display:block;flex:1 1 0;min-height:0;min-width:0;width:100%;height:0;border:0;border-radius:0 0 12px 12px;overflow:hidden;background:light-dark(#ffffff,#18181b);';
       const frame=browser;
       observer={observe(subject){
         if(subject.browsingContext!==frame.browsingContext)return;
@@ -1223,7 +1456,10 @@ function createInlineCompose(win,hooks={}) {
         const headerGrid=inlineComposeUsesHeaderGrid(native);
         const style=frame.contentDocument.createElement('style');style.textContent=`
           #compose-toolbar-menubar2,#titlebar,#status-bar{display:none!important}
-          html,body{box-sizing:border-box!important;min-width:0!important;min-height:0!important;width:100%!important;height:100%!important;margin:0!important;overflow:hidden!important;background:light-dark(#ffffff,#18181b)!important}
+          html,body{box-sizing:border-box!important;min-width:0!important;min-height:0!important;width:100%!important;height:100%!important;margin:0!important;overflow:hidden!important;border-radius:0 0 12px 12px!important;background:light-dark(#ffffff,#18181b)!important}
+          :root[data-gm-collapsed-headers] #MsgHeadersToolbar{height:0!important;min-height:0!important;max-height:0!important;padding-top:0!important;padding-bottom:0!important;margin:0!important;border:0!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important}
+          :root[data-gm-collapsed-headers] #headersSplitter{display:none!important}
+          :root[data-gm-inline-reply] #subject-box{display:none!important;height:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important}
           body{display:flex!important;flex-direction:column!important}
           #compose-toolbox{order:3!important;flex:none!important;border-top:1px solid var(--layout-border-0,#dadce0)}
           #composeContentBox{order:1!important;flex:1 1 0!important;min-height:0!important;overflow:hidden!important}
@@ -1266,6 +1502,20 @@ function createInlineCompose(win,hooks={}) {
           #gm-discard-draft:hover{background:light-dark(#e8eaed,#3c4043)!important}
           #MsgHeadersToolbar{border:0!important;padding:4px 8px!important}
         `;if(headerGrid)style.textContent+=inlineComposeGridCSS();frame.contentDocument.documentElement.append(style);
+        const cDoc=frame.contentDocument;
+        const headersToolbar=cDoc.getElementById('MsgHeadersToolbar');
+        cDoc.addEventListener?.('mousedown',event=>{
+          if(!compactReplyMode || !headersExpanded)return;
+          const target=event.target;
+          if(headersToolbar?.contains(target))return;
+          if(target?.closest?.('menupopup,panel,[role="listbox"],[role="menu"]'))return;
+          setHeadersExpanded(false);
+        },true);
+        bar.addEventListener?.('mousedown',event=>{
+          if(!compactReplyMode || !headersExpanded)return;
+          if(recipientChip?.contains(event.target) || replyModeBtn?.contains(event.target) || replyMenu?.contains(event.target))return;
+          setHeadersExpanded(false);
+        });
         const subjectInput=frame.contentDocument.getElementById('msgSubject');if(subjectInput)subjectInput.placeholder=gmText("Subject");
         const extra=frame.contentDocument.getElementById('extraAddressRowsArea'),toRow=frame.contentDocument.getElementById('addressRowTo');
         if(extra && toRow)toRow.append(extra);
@@ -1288,6 +1538,9 @@ function createInlineCompose(win,hooks={}) {
               try{const addresses=MailServices.headerParser.parseDecodedHeader(replyTo);replyRow.toggleAttribute('data-gm-redundant',addresses.length>0 && addresses.every(item=>item.email?.toLowerCase()===identity.toLowerCase()));}catch(_){}
             }
             composeShortcuts=typeof installGmailComposeShortcuts==='function'?installGmailComposeShortcuts(native):null;
+            const editorDoc=native.GetCurrentEditor?.()?.document;
+            editorDoc?.addEventListener?.('mousedown',()=>{if(compactReplyMode && headersExpanded)setHeadersExpanded(false);},true);
+            updateRecipientChip();setHeadersExpanded(headersExpanded);
             ready=true;save.disabled=false;windowButton.disabled=false;changeAutosave=installChangeDrivenAutosave(native,win);draftStatus=installComposeDraftStatus(native,savedStatus,win,Ci.nsIMsgCompDeliverMode,state=>{if(state==='saved')sendStatus?.draftSaved()});sendStatus=installInlineSendStatus(native,win,onSendState,undefined,undefined,separateWindow);if(loadingTimer!==null)win.clearTimeout(loadingTimer);loadingTimer=null;native.SetMsgBodyFrameFocus?.();placement.onReady?.();if(command==='cmd_editDraft')revealInlineDraft(win,panel,()=>browser===frame && presentation==='inline' && (!placement.isCurrent || placement.isCurrent()));return;}
           if(Date.now()-started>20000){
             gmBindValue(title, "textContent", () => gmText("Editor could not finish starting. Close and use a classic reply."));restoreChrome?.();restoreChrome=null;return;
@@ -1297,8 +1550,9 @@ function createInlineCompose(win,hooks={}) {
       },true);
       const chrome=main.docShell.treeOwner.QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIAppWindow);
       const previous=chrome.XULBrowserWindow;restoreChrome=()=>{chrome.XULBrowserWindow=previous;};
-      panel.append(frame);inlineContainer.append(panel);
-      if(placement.container)panel.scrollIntoView?.({block:'nearest',behavior:'instant'});
+      const mountTarget=placement.presentation==='floating'?doc.documentElement:inlineContainer;
+      panel.append(frame);mountTarget.append(panel);
+      if(placement.container && placement.presentation!=='floating')panel.scrollIntoView?.({block:'nearest',behavior:'instant'});
       frame.loadURI(Services.io.newURI('chrome://messenger/content/messengercompose/messengercompose.xhtml'),{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});
       hooks.opened?.();
     },

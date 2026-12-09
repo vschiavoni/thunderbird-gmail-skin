@@ -664,8 +664,6 @@ test('experimental HTML send captures rich content once while ordinary sends kee
  finally{delete scope.permanentSentCardsEnabled;f.status.close();}
  const ordinary=sendFixture();ordinary.native.gMsgCompose.composeHTML=true;ordinary.start();assert.equal(ordinary.states[0].richBody,null);ordinary.status.close();
 });
-
-
 test('embedded attachment overlay follows file drags and clears on leave, cancel, drop and disposal',()=>{
  const panel=composeEventTarget(),editor=Object.assign(composeEventTarget(),{document:{}}),native=composeEventTarget(),nodes=[],timers=new Map();let sequence=0,added=0;
  const doc={documentElement:{append:node=>nodes.push(node)},createElementNS:()=>({style:{},setAttribute(){},remove(){this.removed=true}}),
@@ -683,4 +681,13 @@ test('embedded attachment overlay follows file drags and clears on leave, cancel
  native.emit('dragover',{dataTransfer:{types:['text/plain']}});assert.equal(overlay.hidden,true);
  editor.emit('dragover',file());hook.close();assert.equal(overlay.removed,true);assert.equal(timers.size,0);
  for(const target of [panel,native,editor])assert.equal(target.listeners.size,0);
+});
+test('formatInlineReplySummary formats recipient text with fallback for empty recipients',()=>{
+ assert.equal(scope.formatInlineReplySummary('amazon.com <account-update@amazon.com>','Recipients'),'amazon.com <account-update@amazon.com>');
+ assert.equal(scope.formatInlineReplySummary('   ','Recipients'),'Recipients');
+});
+test('formatGmailRecipientSummary formats Name <email> as Name (email) with fallback',()=>{
+ assert.equal(scope.formatGmailRecipientSummary('Amazon <account-update@amazon.com>','Recipients'),'Amazon (account-update@amazon.com)');
+ assert.equal(scope.formatGmailRecipientSummary('"Jane Doe" <jane@example.com>, bob@example.com','Recipients'),'Jane Doe (jane@example.com), bob@example.com');
+ assert.equal(scope.formatGmailRecipientSummary('   ','Recipients'),'Recipients');
 });
