@@ -1812,7 +1812,11 @@ function installInboxRowPositions(win,tree) {
   return ()=>{previous=null;for(const restore of restores)restore();};
 }
 
-function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,personalIndicators=false,coloredStars=null,previewTrimming=null,reader=null,openSettings=null}={}) {
+function densityRowHeightOffset(preset) {
+  return preset==='comfortable'?14:preset==='compact'?0:6;
+}
+
+function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,personalIndicators=false,inboxDensity='native',coloredStars=null,previewTrimming=null,reader=null,openSettings=null}={}) {
   const doc = win.document;
   const tree = doc.getElementById('threadTree');
   if (!tree) return {close(){}};
@@ -1882,6 +1886,14 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   }
   let previewSettings=previewTextSettings(previewTrimming);
   const previews = createPreviewQueue(win);
+  let activeDensity=inboxDensity || 'native';
+  function setInboxDensity(preset){
+    activeDensity=preset || 'native';
+    if(!closed && rowClass && Number.isFinite(originalHeight)){
+      rowClass.ROW_HEIGHT=originalHeight+densityRowHeightOffset(activeDensity);
+      tree.reset();
+    }
+  }
   const filter = win.quickFilterBar;
   const wasVisible = filter?.filterer?.visible;
   if (filter?._showFilterBar) filter._showFilterBar(false);
@@ -2210,7 +2222,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     if (closed) return;
     rowClass = win.customElements.get('thread-row');
     originalHeight = rowClass.ROW_HEIGHT;
-    if (Number.isFinite(originalHeight)) rowClass.ROW_HEIGHT = originalHeight + 6;
+    if (Number.isFinite(originalHeight)) rowClass.ROW_HEIGHT = originalHeight + densityRowHeightOffset(activeDensity);
     prototype = rowClass.prototype;
     original = prototype.fillRow;
     wrapped = function(...args) {
@@ -2298,7 +2310,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     newMessage.close();idleActions.close();uniformColumns.close();
     threadToggles.close();
     threadDefaults.close();
-    if (rowClass && Number.isFinite(originalHeight) && rowClass.ROW_HEIGHT === originalHeight + 6) {
+    if (rowClass && Number.isFinite(originalHeight) && rowClass.ROW_HEIGHT === originalHeight + densityRowHeightOffset(activeDensity)) {
       rowClass.ROW_HEIGHT = originalHeight;
       tree.reset();
     }
@@ -2311,5 +2323,5 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   // Native row/property updates handle changed mail. Focus alone changes no
   // preview content and must not rebuild the list when leaving the reader.
   win.addEventListener('unload',close,{once:true});
-  return {close,setPersonalIndicators,setThreadGuides,setPreviewTrimming(value){previewSettings=previewTextSettings(value);refreshPreviews();},setColoredStars:stars.configure,setThreadExpandArrows:threadToggles.setEnabled};
+  return {close,setPersonalIndicators,setInboxDensity,setThreadGuides,setPreviewTrimming(value){previewSettings=previewTextSettings(value);refreshPreviews();},setColoredStars:stars.configure,setThreadExpandArrows:threadToggles.setEnabled};
 }

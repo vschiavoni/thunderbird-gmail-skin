@@ -1404,6 +1404,11 @@ test('turning preparation off suppresses pending intent without disabling the co
  f.finish();f.ui.close();
 });
 
+test('densityRowHeightOffset returns larger height for comfortable and tighter for compact',()=>{
+  assert.equal(scope.densityRowHeightOffset('compact'),0);
+  assert.equal(scope.densityRowHeightOffset('native'),6);
+  assert.equal(scope.densityRowHeightOffset('comfortable'),14);
+});
 test('smartCrop cleans invisible preheader padding, quoted replies, signatures, and crops at word boundaries',()=>{
   const raw='Hello\u200B world --- update\n> quoted line\n-- \nSignature here';
   const hdr={getStringProperty:()=>raw};
