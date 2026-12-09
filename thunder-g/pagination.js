@@ -126,6 +126,8 @@ function installNativePagination(win, reader) {
   const doc=win.document, tree=doc.getElementById('threadTree');
   if (!tree?.parentNode) return {setSize(){},close(){}};
   let size=0,page=0,frame=null,closed=false,lastView=null,rowMap=null,shownRange='';
+  const pageListeners=new Set();
+  function notifyPage(){for(const listener of pageListeners)try{listener(page);}catch(_){}}
   const bar=doc.createElement('div');bar.className='gm-native-pagination';bar.hidden=true;
   bar.setAttribute('role','navigation');gmBindAttribute(bar, 'aria-label', () => gmText("Message pages"));
   const count=doc.createElement('span');count.setAttribute('aria-live','polite');
@@ -260,6 +262,7 @@ function installNativePagination(win, reader) {
     if(target<0 || target>=range.pages) return;
     reader.selectIndices([]);page=target;
     paint(true);
+    notifyPage();
   }
   const shortcutPage=event=>turn(event.detail);tree.addEventListener('gm-shortcut-page',shortcutPage);
   previous.addEventListener('click',()=>turn(-1));next.addEventListener('click',()=>turn(1));
@@ -271,7 +274,7 @@ function installNativePagination(win, reader) {
       // Native keyboard/reader navigation may move to a message on another page.
       if(Number.isInteger(index) && index>=0 && (tree.selectedIndices || []).includes(index)) {
         const range=bounds(),span=rows().spans[index];
-        if(span && (index<range.rowStart || index>=range.rowEnd))page=Math.floor(span.start/size);
+        if(span && (index<range.rowStart || index>=range.rowEnd)){page=Math.floor(span.start/size);notifyPage();}
       }
     }
     schedule();
@@ -313,6 +316,21 @@ function installNativePagination(win, reader) {
     pageScroll.hidden=true;tail.hidden=true;tail.style.height='0px';tree.removeAttribute('data-gm-paginated');
   }
   return {
+    getPage:()=>page,
+    setPage(targetPage){
+      if(!size || closed || !Number.isInteger(targetPage))return false;
+      const range=bounds(),clamped=Math.max(0,Math.min(targetPage,Math.max(0,range.pages-1)));
+      if(clamped===page)return false;
+      reader.selectIndices([]);page=clamped;
+      paint(true);
+      notifyPage();
+      return true;
+    },
+    onPageChange(listener){
+      if(typeof listener!=='function')return ()=>{};
+      pageListeners.add(listener);
+      return ()=>pageListeners.delete(listener);
+    },
     setSize(value){
       clear();size=[25,50,100].includes(value)?value:0;page=0;lastView=null;bar.hidden=!size;
       if(size) {
@@ -328,6 +346,7 @@ function installNativePagination(win, reader) {
       tree.removeEventListener('gm-select-page',selectPage);tree.removeEventListener('click',selectPage,true);tree.removeEventListener('keydown',selectPage,true);
       win.removeEventListener('resize',schedule);pageScroll.removeEventListener('scroll',scrollPage);
       bar.remove();tail.remove();pageScroll.remove();style.remove();
+      pageListeners.clear();
     }
   };
 }

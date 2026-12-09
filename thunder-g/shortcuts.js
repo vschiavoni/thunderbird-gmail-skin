@@ -69,10 +69,48 @@ function createGmailShortcutRouter(run,now=()=>Date.now()){
   },reset(){prefix='';}};
 }
 function installGmailComposeShortcuts(native){
-  const documents=new Set();let closed=false;
+  const documents=new Set(),recipientUndo=[];let closed=false;
+  const clearRecipientUndo=()=>{recipientUndo.length=0;};
   function key(event){
-    if(closed || !gmailShortcutsEnabled || event.defaultPrevented || event.repeat || event.isComposing || event.altKey)return;
+    if(closed || event.defaultPrevented || event.isComposing)return;
     const mac=/Mac/i.test(native.navigator?.platform || ''),accel=mac?event.metaKey&&!event.ctrlKey:event.ctrlKey&&!event.metaKey;
+    if(accel && !event.altKey && !event.shiftKey && event.key?.toLowerCase()==='z' && recipientUndo.length){
+      const entry=recipientUndo.at(-1);
+      const targets=[event.target,event.originalTarget,...(event.composedPath?.() || [])];
+      if(targets.some(node=>node?.closest?.('mail-recipients-area')===entry.area) &&
+         entry.items.every(item=>item.parent.isConnected && !item.pill.isConnected)){
+        event.preventDefault();event.stopImmediatePropagation();recipientUndo.pop();
+        entry.area.deselectAllPills();
+        // Reverse insertion preserves order when multiple adjacent pills vanished.
+        for(const item of [...entry.items].reverse()){
+          item.parent.insertBefore(item.pill,item.next?.parentNode===item.parent?item.next:null);
+          item.pill.toggleAttribute('selected',true);
+        }
+        native.updateAriaLabelsAndTooltipsOfAllAddressRows?.();
+        native.onRecipientsChanged?.();entry.items[0].pill.focus();return;
+      }
+    }
+    // Native recipient pills delete on keypress. In an embedded composer the
+    // outer mail window can dispatch its Delete command before that event.
+    // Consume keydown and delegate to the native pill handler instead, including
+    // its selection, focus and recipient-change notifications. This is a safety
+    // fix independent of the optional Gmail shortcut mappings.
+    if(!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+       (event.key==='Delete' || event.key==='Backspace')){
+      const targets=[event.target,event.originalTarget,...(event.composedPath?.() || [])];
+      const pill=targets.map(node=>node?.closest?.('mail-address-pill')).find(Boolean);
+      const recipients=pill?.closest?.('mail-recipients-area');
+      if(pill && !pill.isEditing && !pill.hasAttribute('disabled') &&
+         typeof recipients?.handleKeyPress==='function'){
+        event.preventDefault();event.stopImmediatePropagation();
+        const items=Array.from(recipients.getAllSelectedPills?.() || [],pill=>({pill,parent:pill.parentNode,next:pill.nextSibling}));
+        recipients.handleKeyPress(pill,event);
+        const removed=items.filter(item=>!item.pill.isConnected && item.parent);
+        if(removed.length){recipientUndo.push({area:recipients,items:removed});if(recipientUndo.length>20)recipientUndo.shift();}
+        return;
+      }
+    }
+    if(!gmailShortcutsEnabled || event.repeat || event.altKey)return;
     if(!accel)return;
     const k=event.key?.toLowerCase();let command=null;
     if(k==='enter' && !event.shiftKey)command='cmd_sendButton';
@@ -93,10 +131,10 @@ function installGmailComposeShortcuts(native){
     const controller=native.document.commandDispatcher?.getControllerForCommand(align?'cmd_align':command);
     if(controller?.isCommandEnabled(align?'cmd_align':command)){if(align)native.doStatefulCommand('cmd_align',align);else native.goDoCommand(command);}
   }
-  function watch(doc){if(doc && !documents.has(doc)){documents.add(doc);doc.addEventListener('keydown',key,true);}}
+  function watch(doc){if(doc && !documents.has(doc)){documents.add(doc);doc.addEventListener('keydown',key,true);for(const type of ['beforeinput','input','change'])doc.addEventListener(type,clearRecipientUndo,true);}}
   function loaded(){watch(native.document.getElementById('messageEditor')?.contentDocument);}
   watch(native.document);loaded();native.addEventListener('load',loaded,true);
-  return {close(){closed=true;native.removeEventListener('load',loaded,true);for(const doc of documents)doc.removeEventListener('keydown',key,true);documents.clear();}};
+  return {close(){closed=true;native.removeEventListener('load',loaded,true);for(const doc of documents){doc.removeEventListener('keydown',key,true);for(const type of ['beforeinput','input','change'])doc.removeEventListener(type,clearRecipientUndo,true);}documents.clear();clearRecipientUndo();}};
 }
 
 // Thunderbird 161 exposes the real search input through a shadow-root host.

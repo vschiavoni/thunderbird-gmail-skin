@@ -93,6 +93,27 @@
             <div id="sidebar-options"></div><div id="sidebar-mode-order"></div>
             <p id="sidebar-options-status" role="status"></p>
           </div></details>
+          <fieldset class="density-picker" id="inbox-density" aria-describedby="inbox-density-help">
+            <legend>Display density <span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></legend>
+            <p id="inbox-density-help">Choose the message list row density or keep Thunderbird’s default spacing. Compact fits more rows; Comfortable adds extra vertical room.</p>
+            <div class="density-choices">
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="compact">
+                <span class="density-label">Compact</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="3.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="4.5" width="58" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="10" x2="82" y2="10" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="12.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="13.5" width="48" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="19" x2="82" y2="19" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="21.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="22.5" width="54" height="2" rx="1" fill="currentColor" fill-opacity=".26"/><line x1="2" y1="28" x2="82" y2="28" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="30.5" width="4" height="4" rx=".8" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="16" y="31.5" width="44" height="2" rx="1" fill="currentColor" fill-opacity=".26"/></svg>
+              </label>
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="native">
+                <span class="density-label">Thunderbird Default</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="7" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="18" y="8" width="54" height="4" rx="2" fill="currentColor" fill-opacity=".24"/><line x1="2" y1="19" x2="82" y2="19" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="25" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="18" y="26" width="42" height="4" rx="2" fill="currentColor" fill-opacity=".24"/></svg>
+              </label>
+              <label class="density-choice">
+                <input type="radio" name="inbox-density" value="comfortable">
+                <span class="density-label">Comfortable</span>
+                <svg class="density-preview" viewBox="0 0 84 38" aria-hidden="true"><rect x="1" y="1" width="82" height="36" rx="4" fill="none" stroke="currentColor" stroke-opacity=".28"/><rect x="8" y="10.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="19" y="11.5" width="54" height="5" rx="2.5" fill="currentColor" fill-opacity=".24"/><line x1="2" y1="27" x2="82" y2="27" stroke="currentColor" stroke-opacity=".14"/><rect x="8" y="32" width="7" height="4" rx="1" fill="none" stroke="currentColor" stroke-opacity=".35"/><rect x="19" y="32.5" width="44" height="3.5" rx="1.75" fill="currentColor" fill-opacity=".16"/></svg>
+              </label>
+            </div>
+          </fieldset>
           <div class="setting-row">
             <div class="setting-copy"><label for="show-column-headers"><span data-i18n="show_column_headers_fc67495">Show column headers</span></label><p id="column-headers-help"><span data-i18n="hidden_by_default_for_a_gmail_style_list_show_header_ed5b98c">Hidden by default for a Gmail-style list. Show headers to sort, resize, or choose columns. Applies immediately.</span></p></div>
             <input class="switch" id="show-column-headers" type="checkbox" role="switch" aria-describedby="column-headers-help">
@@ -105,16 +126,29 @@
             <div class="setting-copy"><label for="hide-today-pane"><span data-i18n="hide_today_pane_ad209bb">Hide Today Pane</span></label><p id="today-pane-help"><span data-i18n="hide_the_calendar_pane_and_its_toggle_to_leave_more__42013ed">Hide the calendar pane and its toggle to leave more room for mail.</span></p></div>
             <input class="switch" id="hide-today-pane" type="checkbox" role="switch" aria-describedby="today-pane-help">
           </div>
+          <div class="setting-row">
+            <div class="setting-copy"><label for="mouse-navigation-history" data-i18n="mouse_navigation_history">Mouse Back/Forward navigation</label><p id="mouse-navigation-history-help" data-i18n="mouse_navigation_history_help">Use your mouse Back and Forward buttons to step through open messages, inbox pages, label views, and folders (up to 50 steps per tab).</p></div>
+            <input class="switch" id="mouse-navigation-history" type="checkbox" role="switch" aria-describedby="mouse-navigation-history-help">
+          </div>
           <details class="settings-group"><summary data-i18n="list_details">Previews, stars and thread markers</summary>
           <div class="setting-row">
             <div class="setting-copy">
               <label for="preview-trimming">Customize message previews</label>
               <p>Skip initial lines, then remove this text if it appears at the beginning of the preview. Only message-list previews are affected.</p>
-              <label>Initial lines to skip <input id="preview-skip-lines" type="number" min="0" max="100" value="0"></label>
-              <label>Leading text to skip <textarea id="preview-skip-text" rows="2" maxlength="2000" placeholder="E-MAIL EXTERNE ¦ Attention aux liens et pièces jointes"></textarea></label>
+              <div class="preview-trimming-fields">
+                <label class="preview-field">Initial lines to skip <input id="preview-skip-lines" type="number" min="0" max="100" value="0"></label>
+                <label class="preview-field">Leading text to skip <textarea id="preview-skip-text" rows="2" maxlength="2000" placeholder="E-MAIL EXTERNE ¦ Attention aux liens et pièces jointes"></textarea></label>
+              </div>
               <p id="preview-trimming-status" role="status"></p>
             </div>
             <input class="switch" id="preview-trimming" type="checkbox" role="switch" disabled>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label for="preview-smart-crop">Clean up and crop message previews</label>
+              <p id="preview-smart-crop-help">Clean up HTML tags, tracking URLs, quoted replies, and crop at word boundaries. Enabled by default.</p>
+            </div>
+            <input class="switch" id="preview-smart-crop" type="checkbox" role="switch" aria-describedby="preview-smart-crop-help">
           </div>
           <div class="setting-row">
             <div class="setting-copy">
@@ -200,6 +234,10 @@
           <div class="setting-row">
             <div class="setting-copy"><label for="independent-reader"><span data-i18n="use_thunder_g_s_conversation_reader_b0bea38">Use Thunder-G’s conversation reader</span></label><p id="reader-help"><span data-i18n="expandable_message_cards_attachments_and_reply_actio_7fb60d4">Expandable message cards, attachments and reply actions in one view. Off by default.</span></p></div>
             <input class="switch" id="independent-reader" type="checkbox" role="switch" aria-describedby="reader-help">
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><label for="relative-header-dates">Show relative time in message headers</label><p id="relative-header-dates-help">Append relative age such as “(10 days ago)” beside recent message timestamps, like Gmail. Enabled by default.</p></div>
+            <input class="switch" id="relative-header-dates" type="checkbox" role="switch" aria-describedby="relative-header-dates-help">
           </div>
           <div class="setting-row">
             <div class="setting-copy"><label for="compact-conversations">Compact long conversations</label><p id="compact-help">For conversations with 6 or more messages, keep the first and last two visible. Click the counter to show the messages in between. Applies to Thunder-G’s reader when opening a conversation.</p></div>

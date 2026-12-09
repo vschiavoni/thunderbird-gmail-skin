@@ -293,7 +293,14 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       "chrome://messenger/content/glodaFacetView.xhtml",
       "chrome://conversations/content/experiment-api/stub.html",
     ]);
-    let hideTodayPane = false, showColumnHeaders = false, unreadRowContrast = false, searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
+    let hideTodayPane = false, showColumnHeaders = false, unreadRowContrast = false, inboxDensity = 'native', searchResultsAsList=true,inPlaceSearch=false,searchNewestFirst=true;
+    function applyDensityPreset(preset) {
+      inboxDensity = (preset === 'compact' || preset === 'comfortable') ? preset : 'native';
+      for (const win of skinWindows.keys()) {
+        if (inboxDensity === 'native') win.document?.documentElement?.removeAttribute('data-gm-density');
+        else win.document?.documentElement?.setAttribute('data-gm-density', inboxDensity);
+      }
+    }
     const searchViews=new Map();
     let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
@@ -346,11 +353,13 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       if (skinWindows.has(win)) return;
       loadWindowSheet(win,cssURI);
       win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast", unreadRowContrast);
+      if (inboxDensity !== 'native') win.document?.documentElement?.setAttribute('data-gm-density', inboxDensity);
       skinWindows.set(win, cssURI);
     }
     function unloadSkin(win) {
       win.document?.documentElement?.removeAttribute("data-gm-hide-column-headers");
       win.document?.documentElement?.removeAttribute("data-gm-unread-contrast");
+      win.document?.documentElement?.removeAttribute("data-gm-density");
       const cssURI = skinWindows.get(win);
       if (!skinWindows.delete(win)) return;
       try { win.windowUtils.removeSheetUsingURIString(cssURI, Ci.nsIDOMWindowUtils.USER_SHEET); }
@@ -428,19 +437,20 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       readers.set(doc,reader); reader.setIndependent(independentReader);
       const pages = installNativePagination(doc.defaultView,reader);
       pagedDocuments.set(doc,pages); pages.setSize(messagesPerPage);
+      const history = installNavigationHistory(doc.defaultView, { reader, pages });
       const zoom = installMailZoom(doc.defaultView,fontSize,action=>reader.zoom(action));
       const dates = installCompactDates(doc.defaultView);
-      const inbox = installInboxControls(doc.defaultView,{threadGuides,threadExpandArrows,personalIndicators,coloredStars,previewTrimming,reader,openSettings:()=>settingsFire?.async().catch(console.error)});
+      const inbox = installInboxControls(doc.defaultView,{threadGuides,threadExpandArrows,personalIndicators,inboxDensity,coloredStars,previewTrimming,reader,openSettings:()=>settingsFire?.async().catch(console.error)});
       const searchStatus=installGmailSearchStatus(doc.defaultView);
       const conversationBrowser = watchConversationBrowser(doc.defaultView, attach);
       const detach=event=>{if(event.target!==doc)return;const controller=documents.get(doc);documents.delete(doc);controller?.close();};
       doc.defaultView.addEventListener('unload',detach,{once:true});
-      documents.set(doc, { setPreviewTrimming:inbox.setPreviewTrimming, setColoredStars:inbox.setColoredStars, setPersonalIndicators:inbox.setPersonalIndicators, setThreadExpandArrows:inbox.setThreadExpandArrows, setThreadGuides(enabled){inbox.setThreadGuides(enabled);}, refresh() { labels.refresh(); dates.refresh(); }, close() {
+      documents.set(doc, { setPreviewTrimming:inbox.setPreviewTrimming, setColoredStars:inbox.setColoredStars, setPersonalIndicators:inbox.setPersonalIndicators, setInboxDensity:inbox.setInboxDensity, setThreadExpandArrows:inbox.setThreadExpandArrows, setThreadGuides(enabled){inbox.setThreadGuides(enabled);}, refresh() { labels.refresh(); dates.refresh(); }, close() {
         doc.defaultView.removeEventListener('unload',detach);
         searchStatus.close();folderSize.close();
         readers.delete(doc);
         snoozeOrder?.close();
-        pages.close(); pagedDocuments.delete(doc); zoom.close();
+        pages.close(); pagedDocuments.delete(doc); history.close(); zoom.close();
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
         nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
@@ -559,6 +569,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       for (const zoom of zoomWindows.values()) zoom.close(); zoomWindows.clear();
       for(const search of gmailSearchWindows.values())search.close();gmailSearchWindows.clear();
       for (const win of skinWindows.keys()) unloadSkin(win);
+      applyDensityPreset('native');
       for (const win of typographyWindows.keys()) unloadTypography(win);
       for (const win of todayWindows) removeTodayPaneStyle(win);
       for(const watcher of tabWatchers.values())watcher.close();tabWatchers.clear();
@@ -627,6 +638,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         showColumnHeaders = enabled === true;
         for (const doc of documents.keys()) doc.documentElement.toggleAttribute('data-gm-hide-column-headers', !showColumnHeaders);
       },
+      async setInboxDensity(preset) {
+        applyDensityPreset(preset);
+        for (const controller of documents.values()) controller.setInboxDensity?.(inboxDensity);
+      },
       async setPreviewTrimming(value){previewTrimming=value;for(const controller of documents.values())controller.setPreviewTrimming?.(value);},
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
@@ -645,6 +660,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         for(const win of skinWindows.keys())win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast",unreadRowContrast);
       },
       async setGmailShortcuts(enabled){gmailShortcutsEnabled=enabled===true;},
+      async setMouseNavigationHistory(enabled){mouseNavigationHistoryEnabled=enabled===true;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
       async setGmailInlineReplyHeader(enabled){gmailInlineReplyHeader=enabled!==false;},
@@ -655,6 +671,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         Services.prefs.addObserver('mail.addressDisplayFormat',observer);
         return()=>{Services.prefs.removeObserver('mail.addressDisplayFormat',observer);};
       }}).api(),
+      async setRelativeHeaderDates(enabled){relativeHeaderDatesEnabled=enabled!==false;},
       onOpenSettings: new ExtensionCommon.EventManager({context,name:'inlineLabels.onOpenSettings',register(fire){
         settingsFire=fire;return()=>{settingsFire=null;};
       }}).api(),

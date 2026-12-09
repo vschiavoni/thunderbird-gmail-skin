@@ -1734,3 +1734,21 @@ test('cache occupancy excludes expired entries and manual eviction forces a fres
  assert.equal(scope.conversationCacheStats().cached,1);scope.clearConversationLookupCaches();assert.equal(scope.conversationCacheStats().cached,0);
  cache.get(anchor,'');assert.equal(calls,3,'manual clearing forces a new lookup');cache.close();
 });
+test('conversationDateText appends relative days ago for recent dates and independentRecipientSummary substitutes me',()=>{
+ const scope=context();
+ const now=new Date(2026,11,6,12,0);
+ const tenDaysAgo=new Date(2026,10,26,22,37);
+ assert.match(scope.conversationDateText(tenDaysAgo,'en-US',now),/\(10 days ago\)$/);
+ const parser={parseDecodedHeader:v=>v.split(',').map(part=>({name:part.trim().split(' <')[0],email:part.includes('<')?part.split('<')[1].replace('>',''):part.trim()}))};
+ assert.equal(scope.independentRecipientSummary('Alice Example <alice@example.com>, Bob <bob@example.com>',parser,{isMe:e=>e==='alice@example.com',meLabel:'me'}),'me, Bob');
+});
+
+
+test('changed-subject replies retain their explicit parent chain without joining distant-reference branches',()=>{
+ const scope=context(),root=message(1,'forward'),mine=references(message(2,'mine','sent'),'forward');
+ root.mime2DecodedSubject=mine.mime2DecodedSubject='Fwd: [!] CUSO Winter School on Sustainable Computing, Champéry, January 2027';
+ const reply=references(message(3,'latest'),'forward','mine');reply.mime2DecodedSubject='CUSO winter school';
+ const unrelated=references(message(4,'unrelated'),'forward','missing-parent');unrelated.mime2DecodedSubject='Another discussion';
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],root),m=>m.messageId),['forward','mine','latest']);
+ assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],reply),m=>m.messageId),['forward','mine','latest']);
+});

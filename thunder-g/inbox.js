@@ -464,47 +464,129 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
 /* Native quick filters, cached previews, and row-scoped actions. */
 function previewTextSettings(value) {
   return {enabled:value?.enabled===true,
+    smartCrop:value?.smartCrop!==false,
     lines:Math.max(0,Math.min(100,Math.floor(Number(value?.lines)||0))),
     text:typeof value?.text==='string'?value.text.trim().slice(0,2000):''};
 }
+function decodePreviewEntities(text) {
+  const named={nbsp:' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",rsquo:"'",lsquo:"'",rdquo:'"',ldquo:'"',mdash:'—',ndash:'–',hellip:'…',zwnj:'',zwj:'',shy:'',lrm:'',rlm:'',ensp:' ',emsp:' ',thinsp:' ',hairsp:' ',numsp:' ',puncsp:' '};
+  return text.replace(/&([a-z]+|#\d+|#x[0-9a-f]+);/gi,(full,entity)=>{
+    const lower=entity.toLowerCase();
+    if(Object.hasOwn(named,lower))return named[lower];
+    const code=lower.startsWith('#x')?parseInt(lower.slice(2),16):lower.startsWith('#')?parseInt(lower.slice(1),10):NaN;
+    return Number.isFinite(code) && code>=32 && code<=0x10FFFF && !(code>=0xD800 && code<=0xDFFF)?String.fromCodePoint(code):full;
+  });
+}
+const PREVIEW_INVISIBLE_RE=/[\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0\u00AD]/g;
+function cleanPreviewBody(text) {
+  let body=String(text || '').replace(PREVIEW_INVISIBLE_RE,'').replace(/\r\n?/g,'\n');
+  if(/<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$)|\/?[a-z]\s+[^>]*(?:>|$))/i.test(body)){
+    body=body
+      .replace(/<!--[\s\S]*?-->/g,' ')
+      .replace(/<!DOCTYPE[^>]*>/gi,' ')
+      .replace(/<(head|style|script|title|xml)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
+      // Also strip unclosed <style>/<script>/<head>/<xml> blocks truncated at 240 chars.
+      .replace(/<(style|script|head|xml)\b[^>]*>[\s\S]*$/gi,' ')
+      .replace(/<\/?[a-z!/?][^>]*>/gi,' ')
+      // Strip a truncated trailing tag at the end of a 240-char preview (e.g. '<div class="x').
+      .replace(/<\/?[a-z!/?][^>]*$/i,' ');
+  }
+  body=decodePreviewEntities(body)
+    .replace(PREVIEW_INVISIBLE_RE,'')
+    // Strip Markdown-style links: drop boilerplate links, keep meaningful labels.
+    .replace(/\[\s*([^\]]+?)\s*\]\(\s*https?:\/\/[^)\s]+\s*\)/gi,(_,label)=>/^(?:view\s+(?:this\s+)?(?:email|message\s+)?in\s+(?:your\s+)?browser|view\s+online|unsubscribe|privacy\s+policy|terms(?:\s+of\s+(?:use|service))?|manage\s+preferences)$/i.test(label)?' ':label)
+    // Strip truncated trailing Markdown link fragments (e.g. "[Un" or "[View in browser](https://...")
+    .replace(/\[\s*[^\]]{0,80}(?:\]\([^)]*)?$/,' ')
+    // Strip raw URLs (tracking links, angle-bracketed links, etc.).
+    .replace(/<?https?:\/\/[^\s>]+>?/gi,' ')
+    // Strip common email-client / HTML-only / header-nav boilerplate phrases.
+    .replace(/this\s+(?:email|message)\s+was\s+sent\s+to\s+you\s+as\s+html-only\.?\s*(?:to\s+view\s+it,?\s*please\s+visit:?)?/gi,' ')
+    .replace(/if\s+you\s+(?:are\s+having\s+trouble|cannot|can't)\s+view(?:ing)?\s+this\s+(?:email|message)[^.\n]*\.?/gi,' ')
+    .replace(/\bview\s+(?:this\s+)?(?:email|message\s+)?in\s+(?:your\s+)?browser\.?/gi,' ')
+    // Strip leading nav bar email+pipe clutter (e.g. "✉️ support@domain.com | ") and leading "<Brand> Logo ".
+    .replace(/^(?:[\u2709\uFE0F\s|]*[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}[\s|]*)+/i,' ')
+    .replace(/^\s*(?:[A-Za-z0-9._-]+\s+Logo|Banner\s+image)\s+/i,'');
+  const cleaned=body.split('\n').filter(line=>!/^\s*>/.test(line));
+  const kept=[];
+  for(const line of cleaned){
+    if(kept.length && (/^--\s*$/.test(line) || /^-{5,}\s*Original Message\s*-{5,}$/i.test(line) || /^On .+wrote:\s*$/i.test(line)))break;
+    kept.push(line);
+  }
+  return kept.join('\n').replace(/[─━│┃┄┅┆┇┈┉┊┋═║•·∙‣⁃*_=-]{3,}/g,' ');
+}
+function cropPreviewWordBoundary(text,limit=239) {
+  if(text.length<=limit+1)return text;
+  const slice=text.slice(0,limit);
+  const lastSpace=slice.lastIndexOf(' ');
+  const cropped=(lastSpace>Math.floor(limit*0.6)?slice.slice(0,lastSpace):slice).trimEnd();
+  return `${cropped}…`;
+}
 function trimPreviewText(text,settings) {
   text=String(text || '');
-  if(!settings?.enabled)return text;
-  const lines=text.replace(/\r\n?/g,'\n').split('\n');
-  text=lines.slice(settings.lines).join('\n').trimStart();
-  if(settings.text){
-    // Match only a leading literal banner. Whitespace differences introduced
-    // by MIME extraction do not prevent a match.
-    const normalized=text.replace(/\s+/g,' ').trimStart();
-    const prefix=settings.text.replace(/\s+/g,' ');
-    if(normalized.startsWith(prefix))text=normalized.slice(prefix.length).trimStart();
+  if(settings?.enabled){
+    const lines=text.replace(/\r\n?/g,'\n').split('\n');
+    text=lines.slice(settings.lines).join('\n').trimStart();
+    if(settings.text){
+      // Match only a leading literal banner. Whitespace differences introduced
+      // by MIME extraction do not prevent a match.
+      const normalized=text.replace(/\s+/g,' ').trimStart();
+      const prefix=settings.text.replace(/\s+/g,' ');
+      if(normalized.startsWith(prefix))text=normalized.slice(prefix.length).trimStart();
+    }
   }
+  if(settings?.smartCrop!==false)text=cleanPreviewBody(text);
   return text;
 }
 function cachedMessagePreview(header,settings) {
   try {
-    return trimPreviewText(header.getStringProperty?.('preview') || '',settings)
-      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+    let normalized=trimPreviewText(header.getStringProperty?.('preview') || '',settings)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    if(settings?.smartCrop!==false){
+      const subject=String(header.mime2DecodedSubject || header.subject || '').replace(/\s+/g,' ').trim();
+      if(subject && normalized.toLowerCase().startsWith(subject.toLowerCase())){
+        const rest=normalized.slice(subject.length).replace(/^[\s\-:|—–]+/,'').trim();
+        if(rest)normalized=rest;
+      }
+      return cropPreviewWordBoundary(normalized,239);
+    }
+    return normalized.slice(0,240);
   } catch (_) { return ''; }
+}
+function openMsgInputStream(folder,header) {
+  try{return folder.getMsgInputStream(header);}
+  catch(_){return folder.getMsgInputStream(header,{});}
+}
+function isTruncatedNativePreview(header,cached,settings) {
+  if(!cached)return true;
+  if(settings?.smartCrop===false)return false;
+  try{
+    const raw=String(header.getStringProperty?.('preview') || '');
+    return raw.length>=150 && cached.length<40;
+  }catch(_){return false;}
 }
 function localMessagePreview(header,settings) {
   const cached = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
-  if (cached) return cached;
+  if (cached && !isTruncatedNativePreview(header,cached,settings)) return cached;
   const folder = header.folder;
-  if (!folder?.getMsgInputStream || !folder.getMsgTextFromStream) return '';
+  if (!folder?.getMsgInputStream || !folder.getMsgTextFromStream) return cached;
   // Long headers or leading MIME parts can put the body beyond the first 16 KiB.
   // Retry only empty results, with a bounded local read and a fresh stream.
+  let fallback=cached;
   for (const bytes of [16384, 262144]) {
     let stream;
     try {
-      stream = folder.getMsgInputStream(header);
-      const text = folder.getMsgTextFromStream(stream, header.charset || '', bytes, settings?.enabled?16384:240, true, true, {});
-      const preview = cachedMessagePreview({getStringProperty:()=>text},settings);
-      if (preview) return preview;
-    } catch (_) { return ''; }
+      stream = openMsgInputStream(folder,header);
+      const streamLimit=settings?.enabled?16384:settings?.smartCrop?8192:240;
+      const text = folder.getMsgTextFromStream(stream, header.charset || '', bytes, streamLimit, true, true, {});
+      const preview = cachedMessagePreview({getStringProperty:()=>text,mime2DecodedSubject:header.mime2DecodedSubject,subject:header.subject},settings);
+      if (preview) {
+        if(!(settings?.smartCrop!==false && String(text || '').length>=150 && preview.length<40))return preview;
+        if(preview.length>fallback.length)fallback=preview;
+      }
+    } catch (_) { break; }
     finally { try { stream?.close(); } catch (_) {} }
   }
-  return '';
+  return fallback;
 }
 
 function fetchMessagePreview(header,ready) {
@@ -516,6 +598,49 @@ function fetchMessagePreview(header,ready) {
       OnStopRunningUrl(){ready();},
     });
   } catch (_) { return false; }
+}
+
+function extractMimeBody(message,folder) {
+  if(!message)return '';
+  let plain='',html='',count=0;
+  function visit(part) {
+    if(!part || ++count>100 || part.isEncrypted)return;
+    const type=String(part.contentType || '').toLowerCase();
+    if(type.startsWith('multipart/') || type==='message/rfc822') {
+      for(const child of part.parts || [])visit(child);
+      return;
+    }
+    if(typeof part.body!=='string' || !cleanPreviewBody(part.body).replace(/[\s\u0000-\u001f\u007f]/g,''))return;
+    if(type==='text/plain' && !plain)plain=part.body;
+    else if(type==='text/html' && !html)html=part.body;
+  }
+  visit(message);
+  if(plain)return plain;
+  const coerced=message.coerceBodyToPlaintext?.(folder) || '';
+  if(cleanPreviewBody(coerced).replace(/[\s\u0000-\u001f\u007f]/g,''))return coerced;
+  return html || message.body || '';
+}
+
+function mimeMessagePreview(header,settings,done) {
+  let loader=null;
+  const cu=typeof ChromeUtils!=='undefined'?ChromeUtils:globalThis.ChromeUtils;
+  try{loader=cu?.importESModule?.('resource:///modules/gloda/MimeMessage.sys.mjs')?.MsgHdrToMimeMessage || null;}
+  catch(_){loader=null;}
+  if(!loader)return false;
+  let settled=false;
+  const finish=text=>{if(settled)return;settled=true;done(text);};
+  try{
+    loader(header,null,(_hdr,message)=>{
+      let text='';
+      try{
+        const raw=extractMimeBody(message,header.folder);
+        const effective=settings?.smartCrop===false && /<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$))/i.test(raw)?{...settings,smartCrop:true}:settings;
+        text=raw?cachedMessagePreview({getStringProperty:()=>raw,mime2DecodedSubject:header.mime2DecodedSubject,subject:header.subject},effective):'';
+      }catch(_){text='';}
+      finish(text);
+    },true,{saneBodySize:(header.messageSize || 0)>2097152,examineEncryptedParts:false});
+    return true;
+  }catch(_){return false;}
 }
 
 var sharedPreviewCaches=new WeakMap();
@@ -534,7 +659,34 @@ function createPreviewQueue(win) {
     if(!entry.text && (entry.retryAt<=Date.now() || entry.flags!==header.flags))return null;
     cache.delete(key);cache.set(key,entry);return entry;
   }
-  let timer = null, closed = false, fetching = false;
+  let timer = null, fetchGuard = null, closed = false, fetching = false;
+  function clearFetchGuard(){if(fetchGuard!==null){win.clearTimeout?.(fetchGuard);fetchGuard=null;}}
+  function armFetchGuard(onTimeout){
+    clearFetchGuard();
+    fetchGuard=win.setTimeout(()=>{
+      fetchGuard=null;
+      if(closed || !fetching)return;
+      fetching=false;
+      onTimeout?.();
+      schedule();
+    },5000);
+  }
+  function runMimeFallback(key,job,entry){
+    fetching=true;
+    let done=false;
+    if(mimeMessagePreview(job.header,job.settings,mimeText=>{
+      if(done || closed)return;
+      done=true;clearFetchGuard();fetching=false;
+      if(entry)entry.text=mimeText;
+      if(job.isCurrent())job.ready();
+      schedule();
+    })){
+      if(!done)armFetchGuard(()=>{done=true;});
+      return true;
+    }
+    done=true;clearFetchGuard();fetching=false;
+    return false;
+  }
   function schedule(delay=16) {
     if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, delay);
   }
@@ -555,20 +707,36 @@ function createPreviewQueue(win) {
       if(!text && job.fetchMissing && win.navigator?.onLine!==false && !found?.fetched){
         cache.get(key).fetched=true;
         fetching=true;
+        let finished=false;
         const finish=()=>{
-          if(closed)return;
+          if(finished || closed)return;
           if(metadataOpeningPaused(win)){timer=win.setTimeout(()=>{timer=null;finish();},50);return;}
-          fetching=false;
+          finished=true;clearFetchGuard();fetching=false;
           // Some folders populate only the local store, not the preview property.
           if(!closed){
             const entry=cache.get(key);
             if(entry)entry.text=localMessagePreview(job.header,job.settings);
+            if(entry && !entry.text && runMimeFallback(key,job,entry))return;
           }
           if(!closed && job.isCurrent())job.ready();
           schedule();
         };
-        if(fetchMessagePreview(job.header,finish))return;
-        fetching=false;
+        if(fetchMessagePreview(job.header,finish)){
+          if(!finished)armFetchGuard(()=>{
+            finished=true;
+            const entry=cache.get(key);
+            if(entry && !entry.text)runMimeFallback(key,job,entry);
+          });
+          return;
+        }
+        finished=true;clearFetchGuard();fetching=false;
+      }
+      if(!text && !found?.fetched){
+        const entry=cache.get(key);
+        if(entry){
+          entry.fetched=true;
+          if(runMimeFallback(key,job,entry))return;
+        }
       }
       if (!closed && job.isCurrent()) job.ready();
     }
@@ -578,9 +746,9 @@ function createPreviewQueue(win) {
     get(header, isCurrent, ready, fetchMissing=false,settings=null) {
       if (closed) return '';
       const native = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
-      if (native) return native;
+      if (native && !isTruncatedNativePreview(header,native,settings)) return native;
       const key = header.folder?.URI && header.messageKey !== undefined
-        ? header.folder.URI+'#'+header.messageKey+(settings?.enabled?JSON.stringify(settings):'') : null;
+        ? header.folder.URI+'#'+header.messageKey+((settings?.enabled || settings?.smartCrop===false)?JSON.stringify(settings):'') : null;
       if (!key) return '';
       const found=lookup(header,key);
       if(found && (found.text || !fetchMissing || found.fetched))return found.text;
@@ -591,6 +759,7 @@ function createPreviewQueue(win) {
     },
     close() {
       if(closed)return;closed = true;
+      clearFetchGuard();
       if (timer !== null) win.clearTimeout(timer);
       timer = null; jobs.clear();
       if(--shared.users===0){cache.clear();sharedPreviewCaches.delete(win);}
@@ -1643,7 +1812,11 @@ function installInboxRowPositions(win,tree) {
   return ()=>{previous=null;for(const restore of restores)restore();};
 }
 
-function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,personalIndicators=false,coloredStars=null,previewTrimming=null,reader=null,openSettings=null}={}) {
+function densityRowHeightOffset(preset) {
+  return preset==='comfortable'?14:preset==='compact'?0:6;
+}
+
+function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,personalIndicators=false,inboxDensity='native',coloredStars=null,previewTrimming=null,reader=null,openSettings=null}={}) {
   const doc = win.document;
   const tree = doc.getElementById('threadTree');
   if (!tree) return {close(){}};
@@ -1713,6 +1886,14 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   }
   let previewSettings=previewTextSettings(previewTrimming);
   const previews = createPreviewQueue(win);
+  let activeDensity=inboxDensity || 'native';
+  function setInboxDensity(preset){
+    activeDensity=preset || 'native';
+    if(!closed && rowClass && Number.isFinite(originalHeight)){
+      rowClass.ROW_HEIGHT=originalHeight+densityRowHeightOffset(activeDensity);
+      tree.reset();
+    }
+  }
   const filter = win.quickFilterBar;
   const wasVisible = filter?.filterer?.visible;
   if (filter?._showFilterBar) filter._showFilterBar(false);
@@ -2041,7 +2222,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     if (closed) return;
     rowClass = win.customElements.get('thread-row');
     originalHeight = rowClass.ROW_HEIGHT;
-    if (Number.isFinite(originalHeight)) rowClass.ROW_HEIGHT = originalHeight + 6;
+    if (Number.isFinite(originalHeight)) rowClass.ROW_HEIGHT = originalHeight + densityRowHeightOffset(activeDensity);
     prototype = rowClass.prototype;
     original = prototype.fillRow;
     wrapped = function(...args) {
@@ -2129,7 +2310,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     newMessage.close();idleActions.close();uniformColumns.close();
     threadToggles.close();
     threadDefaults.close();
-    if (rowClass && Number.isFinite(originalHeight) && rowClass.ROW_HEIGHT === originalHeight + 6) {
+    if (rowClass && Number.isFinite(originalHeight) && rowClass.ROW_HEIGHT === originalHeight + densityRowHeightOffset(activeDensity)) {
       rowClass.ROW_HEIGHT = originalHeight;
       tree.reset();
     }
@@ -2142,5 +2323,5 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   // Native row/property updates handle changed mail. Focus alone changes no
   // preview content and must not rebuild the list when leaving the reader.
   win.addEventListener('unload',close,{once:true});
-  return {close,setPersonalIndicators,setThreadGuides,setPreviewTrimming(value){previewSettings=previewTextSettings(value);refreshPreviews();},setColoredStars:stars.configure,setThreadExpandArrows:threadToggles.setEnabled};
+  return {close,setPersonalIndicators,setInboxDensity,setThreadGuides,setPreviewTrimming(value){previewSettings=previewTextSettings(value);refreshPreviews();},setColoredStars:stars.configure,setThreadExpandArrows:threadToggles.setEnabled};
 }
