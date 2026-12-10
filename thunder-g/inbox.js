@@ -1483,7 +1483,7 @@ function installFolderPaneToggle(win) {
   button.type='button';button.className='gm-folder-pane-toggle';button.textContent='';
   button.setAttribute('aria-controls','folderPane');
   const spaces=win.top?.document?.getElementById('spacesToolbar');
-  let animation,compact=false,toolbarEntry=null;
+  let animations=[],compact=false,toolbarEntry=null;
   function sync(){
     const expanded=!compact&&!splitter.isCollapsed;
     const label=expanded?gmText("Hide main menu"):gmText("Show main menu");
@@ -1493,16 +1493,32 @@ function installFolderPaneToggle(win) {
     body.toggleAttribute('data-gm-spaces-visible',!!spaces&&!spaces.hidden);
     if(toolbarEntry?.activeDocument()===doc){toolbarEntry.menu.disabled=false;toolbarEntry.menu.setAttribute('aria-expanded',String(expanded));toolbarEntry.menu.setAttribute('aria-label',label);toolbarEntry.menu.title=label;}
   }
+  function cancelAnimations(){
+    for(const animation of animations)animation.cancel();
+    animations=[];
+  }
   function toggle(){
-    const before=win.getComputedStyle(body).gridTemplateColumns;
-    animation?.cancel();
+    // Read the currently painted positions before cancelling an interrupted
+    // transition. Settle the native grid once; never relayout mail per frame.
+    const targets=['threadPane','messagePane','accountCentral']
+      .map(id=>doc.getElementById(id)).filter(node=>node?.getBoundingClientRect && node.animate);
+    const readingToolbar=doc.querySelector?.('.gm-reading-toolbar');
+    if(readingToolbar?.animate && !targets.some(node=>node.contains?.(readingToolbar)))targets.push(readingToolbar);
+    const before=targets.map(node=>node.getBoundingClientRect());
+    cancelAnimations();
     if(splitter.isCollapsed){splitter.toggleCollapsed();compact=false;}else compact=!compact;
     sync();
-    const after=win.getComputedStyle(body).gridTemplateColumns;
-    if(before!==after && !win.matchMedia('(prefers-reduced-motion: reduce)').matches){
-      animation=body.animate([{gridTemplateColumns:before},{gridTemplateColumns:after}],{
-        duration:180,easing:'ease-out'
-      });
+    if(win.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const after=targets.map(node=>node.getBoundingClientRect());
+    for(let i=0;i<targets.length;i++){
+      if(!before[i].width || !after[i].width)continue;
+      const dx=before[i].left-after[i].left,dy=before[i].top-after[i].top;
+      if(Math.abs(dx)<.5 && Math.abs(dy)<.5)continue;
+      const animation=targets[i].animate([
+        {transform:`translate(${dx}px, ${dy}px)`},{transform:'translate(0px, 0px)'}
+      ],{duration:220,easing:'cubic-bezier(.2,0,0,1)'});
+      animations.push(animation);
+      animation.onfinish=()=>{animations=animations.filter(item=>item!==animation);};
     }
   }
   button.addEventListener('click',toggle);
@@ -1543,7 +1559,7 @@ function installFolderPaneToggle(win) {
   }else body.append(button,brand);
   sync();
   return {close(){
-    animation?.cancel();observer.disconnect();button.remove();if(!toolbar)brand.remove();releaseBrand();
+    cancelAnimations();observer.disconnect();button.remove();if(!toolbar)brand.remove();releaseBrand();
     body.removeAttribute('data-gm-folder-pane-closed');body.removeAttribute('data-gm-spaces-visible');
   }};
 }

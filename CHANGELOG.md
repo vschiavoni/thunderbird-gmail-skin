@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Animate sidebar toggles with pane transforms instead of resizing the mail grid on every frame, respecting reduced motion and interrupted transitions.
+
 ## 0.37.0
 
 - Declare Thunderbird 162 compatibility so upgrades no longer disable the extension before startup.

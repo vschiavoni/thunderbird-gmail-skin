@@ -664,7 +664,8 @@ for(const spacesVisible of [false,true])test(`folder menu respects Spaces visibi
     addEventListener:(name,fn)=>events.set(name,fn),remove(){this.removed=true}};
   const logo={},wordmark={};
   const brand={append(...nodes){assert.deepEqual(nodes,[logo,wordmark])},remove(){this.removed=true}};
-  let spanCount=0;
+  let spanCount=0,cancelled=0;
+  const pane={getBoundingClientRect(){return {left:attributes.get('data-gm-folder-pane-closed')?64:260,top:0,width:640}},animate(frames){animations.push(frames);return {cancel(){cancelled++}}}};
   const body={append(...nodes){assert.deepEqual(nodes,[button,brand])},toggleAttribute:(key,value)=>attributes.set(key,value),
     removeAttribute:key=>attributes.delete(key),
     animate(frames){animations.push(frames);return {cancel(){}}}};
@@ -673,7 +674,7 @@ for(const spacesVisible of [false,true])test(`folder menu respects Spaces visibi
   const spaces={hidden:!spacesVisible};
   const win={
     top:{document:{getElementById:id=>id==='spacesToolbar'?spaces:null}},
-    document:{body,createElement:tag=>tag==='img'?logo:tag==='span'?(spanCount++===0?brand:wordmark):button,getElementById:id=>id==='folderPaneSplitter'?splitter:{}},
+    document:{body,createElement:tag=>tag==='img'?logo:tag==='span'?(spanCount++===0?brand:wordmark):button,getElementById:id=>id==='folderPaneSplitter'?splitter:id==='threadPane'?pane:{}},
     MutationObserver:class{constructor(callback){notify=callback}observe(){}disconnect(){}},
     getComputedStyle:()=>({gridTemplateColumns:splitter.isCollapsed?'0px 900px':'260px 640px'}),
     matchMedia:()=>({matches:reduced}),
@@ -687,12 +688,16 @@ for(const spacesVisible of [false,true])test(`folder menu respects Spaces visibi
   assert.equal(attributes.get('data-gm-spaces-visible'),spacesVisible);
   spaces.hidden=!spaces.hidden;notify();
   assert.equal(attributes.get('data-gm-spaces-visible'),!spacesVisible);
-  assert.equal(animations.length,0);
+  assert.equal(animations.length,1);
+  assert.equal(animations[0][0].transform,'translate(196px, 0px)');
+  assert.equal(animations[0][1].transform,'translate(0px, 0px)');
+  assert.equal(animations[0][0].gridTemplateColumns,undefined,'mail layout is never animated');
   reduced=true;
   events.get('click')();
   assert.equal(splitter.isCollapsed,false);
   assert.equal(splitter.width,260);
-  assert.equal(animations.length,0);
+  assert.equal(animations.length,1,'reduced motion skips the transition');
+  assert.equal(cancelled,1,'a new toggle cancels the previous transition');
   splitter.toggleCollapsed();notify();
   assert.equal(attributes.get('aria-expanded'),'false');
   controller.close();
