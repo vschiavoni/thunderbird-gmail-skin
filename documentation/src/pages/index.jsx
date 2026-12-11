@@ -185,8 +185,8 @@ export default function Home() {
             </details>
             <details>
               <summary>{"Does it work with Thunderbird and Betterbird?"}</summary>
-              <p>{" Yes. See the supported Thunderbird and Betterbird versions, platform details and testing limits in the"}{" "}
-                <Link to="/overview#compatibility">{"compatibility table"}</Link>.
+              <p>Check the <Link to="/overview#compatibility">declared Thunderbird range</Link> and the{" "}
+                <Link to="/guides/developer-guide#manual-test-history">manual test history for Thunderbird and Betterbird</Link>.
               </p>
             </details>
             <details>

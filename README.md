@@ -9,10 +9,16 @@
   </p>
 </div>
 
-A compact inbox, colored labels, conversation reading and optional in-window
-writing, with automatic light/dark styling. Works with your existing email
-provider; no Gmail account is required. Independently developed and unaffiliated
-with Google.
+Thunder-G brings a Gmail-style inbox to the email accounts you already use in Thunderbird.
+Organize mail with colored labels, click a label to see related messages, or snooze a conversation until you need it.
+Turn on the optional conversation reader to follow a thread and reply in the same window.
+
+<div align="center">
+
+<img src="documentation/static/img/thunder-g-inbox-reveal.gif" width="1200" alt="A Thunderbird inbox with sample mail transitions into the Thunder-G demo. Press L to open the label picker and add a label beside the message subject.">
+
+<p><a href="https://vschiavoni.github.io/thunderbird-gmail-skin/#demo"><img src="https://img.shields.io/badge/Try_the_interactive_demo_%E2%86%92-1d4ed8?style=for-the-badge" alt="Try the interactive demo"></a></p>
+</div>
 
 ## Install
 
@@ -21,23 +27,25 @@ with Google.
 3. Use the built-in **System theme**, **Classic layout** and **Table View**.
 4. Open **Add-ons Manager → Thunder-G → Preferences** to configure optional features.
 
-Install the [Google Sans variable font](https://fonts.google.com/specimen/Google+Sans)
-locally to get the Google Sans Text design in the interface (optical size 17)
-and the Google Sans design in the Thunder-G wordmark (optical size 18).
+Install the [Google Sans variable font](https://fonts.google.com/specimen/Google+Sans) locally to get the Google Sans Text design in the interface (optical size 17) and the Google Sans design in the Thunder-G wordmark (optical size 18).
 The separate Google Sans Text and Google Sans static fonts also work.
-Install [Google Sans Code](https://fonts.google.com/specimen/Google+Sans+Code)
-for monospaced text, then turn on **Appearance → Use Google fonts** in Thunder-G.
+Install [Google Sans Code](https://fonts.google.com/specimen/Google+Sans+Code) for monospaced text, then turn on **Appearance → Use Google fonts** in Thunder-G.
 
-No Python, Node.js or profile CSS is needed. Coming from the old Python installer
-or `inline-labels` extension? Read the [migration guide](documentation/content/docs/updates.md#migrating-an-older-installer-managed-profile) first.
+No Python, Node.js or profile CSS is needed.
+Coming from the old Python installer or `inline-labels` extension? Read the [migration guide](documentation/content/docs/updates.md#migrating-an-older-installer-managed-profile) first.
 
 ## Quick tips
 
 - Press **L** to apply labels; click a label chip to find matching mail.
-- All accounts and mail folders use the same message-list columns: selection, star, sender, labels/subject, attachment, and date. Saved native layouts return when the add-on is disabled.
+- All accounts and mail folders use the same message-list columns: selection, star, sender, labels/subject, attachment, and date.
+  Saved native layouts return when the add-on is disabled.
 - Enable **Show column headers** in Preferences → Inbox to sort or resize columns.
-- Conversation reading and in-window writing are experimental and off by default. See [settings](documentation/content/docs/settings.md) for setup and add-on compatibility.
-- Snooze conversations until a chosen time, with early return on a new reply. Thunderbird processes reminders while running and catches up when reopened. Gmail label import and BIMI logos need separate setup. See the guides below.
+- Conversation reading and in-window writing are experimental and off by default.
+  See [settings](documentation/content/docs/settings.md) for setup and add-on compatibility.
+- Snooze conversations until a chosen time, with early return on a new reply.
+  Thunderbird processes reminders while running and catches up when reopened.
+  Gmail label import and BIMI logos need separate setup.
+  See the guides below.
 
 ## Guides
 
@@ -49,44 +57,21 @@ or `inline-labels` extension? Read the [migration guide](documentation/content/d
 | [Troubleshooting and reporting issues](documentation/content/docs/troubleshooting.md) | [DKIM/BIMI integration](documentation/content/integrations/README.md) |
 | [Updates, removal and migration](documentation/content/docs/updates.md) | [Changelog](CHANGELOG.md) |
 
-Thunder-G has privileged access to Thunderbird’s UI and profile. The bundled code
-has no telemetry; optional [BIMI logos](documentation/content/docs/settings.md#sender-logos) download
-remote images. Label synchronization depends on your provider and other clients;
-Exchange cross-client tag synchronization is unsupported.
+Thunder-G has privileged access to Thunderbird’s UI and profile.
+The bundled code has no telemetry; optional [BIMI logos](documentation/content/docs/settings.md#sender-logos) download remote images.
+Label synchronization depends on your provider and other clients; Exchange cross-client tag synchronization is unsupported.
 
 ## Compatibility
 
-The extension declares support for Thunderbird **153–162.x**. The following
-combinations have been tested:
-
-| Client | Version | macOS | Windows | Linux |
-| --- | --- | --- | --- | --- |
-| Thunderbird | 160.0 | ✅ Tested (aarch64) | Not tested | Not tested |
-| Thunderbird | 159.x | ✅ Tested (aarch64) | ✅ Tested | ✅ Tested |
-| Thunderbird | 158.x | ✅ Tested (aarch64) | ✅ Tested | ✅ Tested |
-| Thunderbird | 153 | ✅ Tested | Not tested | Not tested |
-| Betterbird | 153.5.0esr-bb11 | ✅ Tested (aarch64) | Not tested | Not tested |
-
-The Thunderbird 160.0 macOS check used a separate offline profile with fictional
-mail: inbox labels and selection, label changes, snooze/unsnooze, conversation
-reading, in-window composition/replies and draft autosave. The same patched XPI
-was also checked on Thunderbird 159.0 for inbox labels, conversation reading,
-in-window replies and draft autosave. Thunderbird 153–158 were not rerun for this
-patch; the minimum remains 153.0 and extension runtime code is unchanged.
-
-Testing these combinations does not imply that every feature has been verified
-on each client and platform.
-
+We support **Thunderbird 153.0–162.x**.
+The newest version we’ve tested manually is **Thunderbird 160.0 on macOS (Apple silicon)**.
+See our [manual test history](documentation/content/guides/developer-guide.md#manual-test-history) for the workflows we checked and results on Windows, Linux and Betterbird.
 
 > [!NOTE]
-> This independent project is not affiliated with Google and requires no Gmail account. It works with your existing email provider. Cross-client synchronization of Exchange tags is not supported.
+> This independent project is not affiliated with Google and requires no Gmail account.
+> It works with your existing email provider.
+> Cross-client synchronization of Exchange tags is not supported.
 
-Gmail-style operator queries are documented in [Search](documentation/content/docs/search.md).
+ ## Thunderbird pre-release check
 
-Folder sidebar display controls are available under **Thunder-G Settings → Inbox → Sidebar options**. This includes folder modes, counts, sizes, header visibility and section ordering. The sidebar ellipsis buttons are hidden; the Labels `+` still creates a label.
-
-**Settings → Conversations → Mark messages as read** exposes Thunderbird’s native automatic-read timing: immediately, after 1/3/20 seconds, or never. Existing native timing is preserved until changed. The choice persists in Thunderbird and also affects its native reader; pending read timers are canceled when changing it.
-
-Multiple embedded composers can stay open in the same mail tab. Opening another draft, starting another message, or opening a conversation minimizes the current composer into a bottom dock. Select its title to restore it; other composers minimize automatically. Text, attachments, undo history and native autosave remain intact. Closing a minimized draft saves it using the same draft workflow as the expanded composer.
-
-Experimental same-tab search is available as an opt-in under Settings → Inbox. It is off by default; supported queries use Thunderbird’s local index, with label wildcards and documented local-search fallbacks.
+See the [Developer Guide](documentation/content/guides/developer-guide.md) to install the Thunderbird linter used during local release preparation.

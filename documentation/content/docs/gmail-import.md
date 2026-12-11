@@ -35,7 +35,7 @@ loopback callback through Thunderbird's native OAuth2 module. The default native
 external-browser OAuth setting must remain enabled; Thunder-G refuses to fall
 back to an embedded login and does not change the setting itself. Sign-in times
 out after three minutes; API reads time out after thirty seconds. See the
-[compatibility table](../README.md#compatibility) for the declared Thunderbird
+[compatibility section](../README.md#compatibility) for the declared Thunderbird
 range. Future changes to its native OAuth2 module may require an update.
 
 Client fields and Google access tokens are never saved in extension storage or
