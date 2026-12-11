@@ -263,3 +263,22 @@ The setting is stored locally with the extension’s other preferences. It appli
 to embedded replies and replies opened in a separate native compose window.
 Already-open composers keep their recipients. Explicit Reply/Reply-all menu or
 footer actions and the `r`/`a` keyboard shortcuts retain their named behavior.
+
+
+### Experimental LanguageTool compatibility trial
+
+On the experimental branch, Writing → LanguageTool compatibility trial adds a
+collapsible diagnostic panel to newly opened embedded composers. It is off by
+default. Open the panel and choose **Check compatibility** to inspect whether
+LanguageTool is installed, active, and attached to the embedded editor.
+
+The diagnostic does not read message text, contact a service, enable another
+add-on, inject its code, or modify spellchecking preferences. Attachment is not
+proof that checking, suggestions, replacement, and Undo work. Test those manually
+with disposable text, comparing an embedded composer and a separate composer.
+The panel includes a short French test sentence to copy manually.
+
+LanguageTool is a separate add-on and may transmit text according to its own
+settings. Configure its local server or cloud checking deliberately before
+activating it. No sending of email is needed for this trial. A disabled add-on
+is reported as disabled; the trial does not override that choice.

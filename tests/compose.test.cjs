@@ -691,3 +691,19 @@ test('formatGmailRecipientSummary formats Name <email> as Name (email) with fall
  assert.equal(scope.formatGmailRecipientSummary('"Jane Doe" <jane@example.com>, bob@example.com','Recipients'),'Jane Doe (jane@example.com), bob@example.com');
  assert.equal(scope.formatGmailRecipientSummary('   ','Recipients'),'Recipients');
 });
+
+test('LanguageTool trial reports missing, inactive, ready and attached states without reading draft text',async()=>{
+  const lookup=addon=>async id=>{assert.equal(id,'languagetool-mailextension@languagetool.org');return addon;};
+  assert.match(await scope.embeddedLanguageToolStatus(null,lookup(null)),/not installed/);
+  assert.match(await scope.embeddedLanguageToolStatus(null,lookup({isActive:false,version:'8.11.2'})),/inactive/);
+  const active=lookup({isActive:true});
+  assert.match(await scope.embeddedLanguageToolStatus(null,active),/not ready/);
+  const body={};Object.defineProperty(body,'textContent',{get(){assert.fail('must not read draft text')}});
+  let attached=false;
+  const native={gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:{body,documentElement:{hasAttribute:name=>attached && name==='data-lt-installed'},querySelector:()=>null}})};
+  assert.match(await scope.embeddedLanguageToolStatus(native,active),/no attachment/);
+  attached=true;
+  assert.match(await scope.embeddedLanguageToolStatus(native,active),/does not yet prove/);
+  assert.match(await scope.embeddedLanguageToolStatus(native,async()=>{throw Error('unavailable')}),/Unable to inspect/);
+  assert.equal(scope.languageToolTrial,false,'trial is disabled by default');
+});

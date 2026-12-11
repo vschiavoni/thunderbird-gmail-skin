@@ -586,3 +586,17 @@ openAddressDisplayButton?.addEventListener('click', async () => {
     openAddressDisplayButton.disabled = false;
   }
 });
+
+const languageToolTrialControl=document.getElementById('languagetool-trial');
+if(languageToolTrialControl){
+  languageToolTrialControl.disabled=true;
+  browser.storage.local.get({languageToolTrial:false}).then(settings=>{
+    languageToolTrialControl.checked=settings.languageToolTrial===true;languageToolTrialControl.disabled=false;
+  }).catch(()=>reportStatus(gmText('Unable to load settings.')));
+  languageToolTrialControl.addEventListener('change',async()=>{
+    languageToolTrialControl.disabled=true;
+    try{await browser.storage.local.set({languageToolTrial:languageToolTrialControl.checked});reportStatus(gmText('Saved.'));}
+    catch(_){languageToolTrialControl.checked=!languageToolTrialControl.checked;reportStatus(gmText('Unable to save. Please try again.'));}
+    finally{languageToolTrialControl.disabled=false;}
+  });
+}

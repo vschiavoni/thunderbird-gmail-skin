@@ -203,6 +203,25 @@ function installNativeChangeAutosave(native) {
 
 // Keep the full native compose document alive independently of conversation navigation.
 var inlineReplyEnabled=false;
+var languageToolTrial=false;
+// Inspect attachment only. Never read body text, inject third-party scripts,
+// change spellchecking preferences, or contact a grammar service.
+async function embeddedLanguageToolStatus(native,lookup=null){
+  if(!lookup)lookup=id=>ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs').AddonManager.getAddonByID(id);
+  let addon;
+  try{addon=await lookup('languagetool-mailextension@languagetool.org');}
+  catch(_){return 'Unable to inspect LanguageTool installation.';}
+  if(!addon)return 'LanguageTool is not installed. Install a compatible Thunderbird add-on first.';
+  if(!addon.isActive)return `LanguageTool ${addon.version || ''} is installed but inactive. Check its Thunderbird compatibility in Add-ons Manager.`;
+  const editor=native?.GetCurrentEditorElement?.();
+  const content=editor?.contentDocument;
+  if(!content?.body || !native?.gMsgCompose?.editor)return 'LanguageTool is active. The embedded editor is not ready yet; check again after it loads.';
+  const attached=content.documentElement?.hasAttribute('data-lt-installed') || content.querySelector?.('lt-toolbar, lt-highlighter');
+  return attached
+    ? 'LanguageTool is active and its content script is attached to this editor. This does not yet prove grammar checking or replacements work. Use only disposable text to test underlines, suggestions, replacement and Undo.'
+    : 'LanguageTool is active, but no attachment was detected in this embedded editor. Compare with a separate compose window; automatic embedded-compose integration is not confirmed.';
+}
+
 var gmailInlineReplyHeader=true;
 var inlineNewMessageEnabled=false;
 function formatInlineReplySummary(recipients,fallback=''){
@@ -1425,6 +1444,22 @@ function createInlineCompose(win,hooks={}) {
       minimizeButton=button('',minimize);labelControl(minimizeButton,'minimize',gmText("Minimize"));
       bar.append(titleGroup,save,floatButton,windowButton,close,minimizeButton);
       minimizeButton.style.order='-1';titleGroup.style.order='-2';close.style.order='2';panel.append(bar);
+      if(languageToolTrial){
+        const trial=doc.createElement('details');trial.className='gm-languagetool-trial';
+        trial.style.cssText='flex:none;padding:6px 12px;font:13px/1.4 var(--gm-ui-font,sans-serif);background:light-dark(#f1f3f4,#303134);color:light-dark(#202124,#e8eaed);';
+        const summary=doc.createElement('summary');summary.textContent='Writing-check compatibility (experimental)';
+        const status=doc.createElement('p');status.setAttribute('role','status');status.textContent='Check whether an installed LanguageTool add-on can see this embedded editor. This panel does not read or send your text. LanguageTool itself may send text according to its settings.';
+        const inspect=doc.createElement('button');inspect.type='button';inspect.textContent='Check compatibility';
+        inspect.addEventListener('click',async()=>{
+          inspect.disabled=true;
+          try{status.textContent=await embeddedLanguageToolStatus(browser?.contentWindow);}
+          catch(_){status.textContent='The composer closed or its editor is unavailable.';}
+          finally{inspect.disabled=false;}
+        });
+        const sample=doc.createElement('p');sample.textContent='Disposable French test: Bonjour Monsier. Merci de m’indique ce que je dois fournir.';
+        sample.style.userSelect='text';
+        trial.append(summary,status,inspect,sample);panel.append(trial);
+      }
       if(compactReplyMode){
         floatingRecipients=doc.createElement('button');floatingRecipients.type='button';floatingRecipients.className='gm-floating-recipients';
         floatingRecipients.hidden=true;
