@@ -36,7 +36,7 @@ def generate():
         if name == 'README.md':
             base = '/' + os.environ.get('BASE_URL', '/').strip('/')
             base = base.rstrip('/') + '/'
-            text = text.replace('documentation/content/docs/resources/logo.png', base + 'img/logo.png')
+            text = text.replace('documentation/content/docs/resources/logo.png', base + 'img/logo-160.webp')
             text += f'\n\n## Extension version\n\nThis checkout uses manifest version **{version}**.\n'
         front = f'---\ntitle: {title}\ndescription: {json.dumps(description)}\n'
         if name == 'README.md':

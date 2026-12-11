@@ -8,7 +8,7 @@ export default function Footer() {
     <div className={styles.inner}>
       <div className={styles.main}>
         <div className={styles.identity}>
-          <Link className={styles.brand} to="/" aria-label="Thunder-G home"><img src={useBaseUrl('/img/logo.png')} alt="" width="44" height="44"/><span>Thunder-G<span className={styles.dot}>.</span></span></Link>
+          <Link className={styles.brand} to="/" aria-label="Thunder-G home"><img src={useBaseUrl('/img/logo-64.webp')} loading="lazy" alt="" width="44" height="44"/><span>Thunder-G<span className={styles.dot}>.</span></span></Link>
           <p>Guides, settings and source code.</p>
           <Link className={styles.download} to="https://github.com/vschiavoni/thunderbird-gmail-skin/releases/latest">Download the add-on</Link>
         </div>

@@ -11,7 +11,7 @@ for folder in ['chrome','thunder-g','scripts','tests','integrations']:
     files += [p for p in (root/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc']
 # Public site sources only; generated output, archives and local assets stay private.
 files += [root/'documentation'/name for name in ['README.md','package.json','bun.lock','docusaurus.config.js','sidebars.js','.gitignore']]
-public_suffixes={'.md','.js','.jsx','.css','.json','.png','.svg','.ttf','.txt','.woff2','.py'}
+public_suffixes={'.md','.js','.jsx','.css','.json','.png','.svg','.webp','.ttf','.txt','.woff2','.py'}
 for folder in ['content','src','static','scripts']:
     files += [p for p in (root/'documentation'/folder).rglob('*')
               if p.is_file() and p.suffix in public_suffixes

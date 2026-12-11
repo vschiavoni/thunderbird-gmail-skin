@@ -17,7 +17,7 @@ export default function Page() {
 | Prop | Default | Purpose |
 | --- | --- | --- |
 | `standalone` | `false` | Taller demo workspace for a dedicated embed |
-| `logoSrc` | Bundled `assets/logo.png` | Replace the displayed logo with your own asset URL |
+| `logoSrc` | Bundled `assets/logo-64.webp` | Replace the displayed logo with your own asset URL |
 | `className` | Empty string | Add a wrapper class for host-page positioning |
 | `theme` | `auto` | Follow the host/system theme, or set `light` or `dark` |
 

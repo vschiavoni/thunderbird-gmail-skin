@@ -137,3 +137,5 @@ citation by an AI answer system. Google's
 uses the same core search requirements; a special AI text file is not required.
 On project Pages, crawler rules at the account domain's root are managed separately;
 a `robots.txt` inside a project subpath would not replace those root rules.
+
+Production builds generate `llms.txt` at the site base URL. It lists public guides and references with their canonical URLs and descriptions from Docusaurus. Each page links to the index in its HTML head so agents can discover it without running JavaScript. Fork previews omit the index.
