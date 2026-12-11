@@ -29,8 +29,9 @@ test('leaving the conversation cancels read timers before deferred viewer cleanu
  const reader=fs.readFileSync('thunder-g/independent-reader.js','utf8');
  const scope={console};vm.createContext(scope);vm.runInContext(reader.slice(0,reader.indexOf('\n\n',reader.indexOf('function stopConversationReadTimers'))),scope);
  let canceled=0;scope.stopConversationReadTimers(new Map([[1,{contentWindow:{ClearPendingReadTimer(){canceled++}}}],[2,{}]]));assert.equal(canceled,1);
- const hide=reader.slice(reader.indexOf('hide(immediate=true)'),reader.indexOf('close(){this.hide(true)'));
- assert.ok(hide.indexOf('stopConversationReadTimers(frames)')<hide.indexOf('requestAnimationFrame'));
+ const hide=reader.match(/\bhide\(immediate\s*=\s*true\)\s*\{([\s\S]*?)\},\s*close\(\)/);
+ assert.ok(hide, 'expected the reader hide method');
+ assert.match(hide[1], /stopConversationReadTimers\(frames\)[\s\S]*requestAnimationFrame/);
 });
 
 test('omitted optional experiment argument is a read-only query',async()=>{

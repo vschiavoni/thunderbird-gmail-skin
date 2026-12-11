@@ -519,11 +519,52 @@ function installInlineSendStatus(native,clock,onState,saveDraft=()=>saveInlineRe
       job.draftURI=await saveDraft();job.recovered=true;emit('draft-saved');
     }catch(error){if(!closed && job===failedJob && !job.recovered){job.draftError=inlineSendFailure(error?.result,error?.message);emit('draft-error')}}
   }
-  const stateListener={NotifyComposeFieldsReady(){},NotifyComposeBodyReady(){},SaveInFolderDone(){},ComposeProcessDone(result){if(result!==0 && job && !job.done){job.transportStopped=true;job.error=inlineSendFailure(result);recoverLater()}}};
-  const listener={onStartSending(id){if(job){job.transportStarted=true;if(id)job.transportMessageId=id;}},onSendProgress(){},onStatus(){},onGetDraftFolderURI(){},
-    onSendNotPerformed(id,status){if(job){job.transportStopped=true;job.error=inlineSendFailure(status);recoverLater()}},
-    onStopSending(id,status,message){if(job)job.transportStopped=true;if(job && id)job.transportMessageId=id;if(status===0)sent(id);else if(job){job.error=inlineSendFailure(status,message);recoverLater()}},
-    onTransportSecurityError(id,status){if(job)job.error=inlineSendFailure(status,gmText("Connection security error. Check Thunderbird’s security prompt."))}};
+  const stateListener = {
+    NotifyComposeFieldsReady() {},
+    NotifyComposeBodyReady() {},
+    SaveInFolderDone() {},
+    ComposeProcessDone(result) {
+      if (result !== 0 && job && !job.done) {
+        job.transportStopped = true;
+        job.error = inlineSendFailure(result);
+        recoverLater();
+      }
+    }
+  };
+  const listener = {
+    onStartSending(id) {
+      if (job) {
+        job.transportStarted = true;
+        if (id) job.transportMessageId = id;
+      }
+    },
+    onSendProgress() {},
+    onStatus() {},
+    onGetDraftFolderURI() {},
+    onSendNotPerformed(id, status) {
+      if (job) {
+        job.transportStopped = true;
+        job.error = inlineSendFailure(status);
+        recoverLater();
+      }
+    },
+    onStopSending(id, status, message) {
+      if (job) job.transportStopped = true;
+      if (job && id) job.transportMessageId = id;
+      if (status === 0) sent(id);
+      else if (job) {
+        job.error = inlineSendFailure(status, message);
+        recoverLater();
+      }
+    },
+    onTransportSecurityError(id, status) {
+      if (job)
+        job.error = inlineSendFailure(
+          status,
+          gmText('Connection security error. Check Thunderbird’s security prompt.')
+        );
+    }
+  };
   async function send(mode,...args) {
     const sending=[modes.Now,modes.Background].includes(mode),before=sequence;
     // The native spell-check dialog requires a standalone compose window.
@@ -935,7 +976,13 @@ function inlineComposeGridCSS() {
 // Wait for the embedded editor's final layout before positioning its header.
 function revealInlineDraft(win,panel,isCurrent) {
   let stopped=false,observer=null,timer=null;
-  const stop=()=>{if(stopped)return;stopped=true;observer?.disconnect();if(timer!==null)win.clearTimeout(timer);for(const type of ['wheel','pointerdown','keydown'])win.removeEventListener?.(type,stop,true)};
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    observer?.disconnect();
+    if (timer !== null) win.clearTimeout(timer);
+    for (const type of ['wheel', 'pointerdown', 'keydown']) win.removeEventListener?.(type, stop, true);
+  };
   const reveal=()=>{if(stopped)return;if(!isCurrent()){stop();return}panel.scrollIntoView?.({block:'start',inline:'nearest',behavior:'instant'})};
   const schedule=()=>{if(win.requestAnimationFrame)win.requestAnimationFrame(reveal);else reveal()};
   // Native message frames above the draft can finish sizing after the editor.
@@ -1529,19 +1576,73 @@ function createInlineCompose(win,hooks={}) {
         const check=()=>{
           if(browser!==frame)return;
           if(bodyReadyWatcher?.ready && native.gMsgCompose && native.GetCurrentEditor?.()) {
-            bodyReadyWatcher.close();bodyReadyWatcher=null;
-            bodySheet=styleComposeBody(native, true);
-            attachmentDrop=installEmbeddedAttachmentDrop(native,panel);
-            const replyTo=native.gMsgCompose.compFields.replyTo || '',identity=native.gCurrentIdentity?.email;
-            const replyRow=frame.contentDocument.getElementById('addressRowReply');
-            if(replyRow && identity){
-              try{const addresses=MailServices.headerParser.parseDecodedHeader(replyTo);replyRow.toggleAttribute('data-gm-redundant',addresses.length>0 && addresses.every(item=>item.email?.toLowerCase()===identity.toLowerCase()));}catch(_){}
+            bodyReadyWatcher.close();
+            bodyReadyWatcher = null;
+            bodySheet = styleComposeBody(native, true);
+            attachmentDrop = installEmbeddedAttachmentDrop(native, panel);
+            const replyTo = native.gMsgCompose.compFields.replyTo || '',
+              identity = native.gCurrentIdentity?.email;
+            const replyRow = frame.contentDocument.getElementById('addressRowReply');
+            if (replyRow && identity) {
+              try {
+                const addresses = MailServices.headerParser.parseDecodedHeader(replyTo);
+                replyRow.toggleAttribute(
+                  'data-gm-redundant',
+                  addresses.length > 0 &&
+                    addresses.every((item) => item.email?.toLowerCase() === identity.toLowerCase())
+                );
+              } catch (_) {}
             }
-            composeShortcuts=typeof installGmailComposeShortcuts==='function'?installGmailComposeShortcuts(native):null;
-            const editorDoc=native.GetCurrentEditor?.()?.document;
-            editorDoc?.addEventListener?.('mousedown',()=>{if(compactReplyMode && headersExpanded)setHeadersExpanded(false);},true);
-            updateRecipientChip();setHeadersExpanded(headersExpanded);
-            ready=true;save.disabled=false;windowButton.disabled=false;changeAutosave=installChangeDrivenAutosave(native,win);draftStatus=installComposeDraftStatus(native,savedStatus,win,Ci.nsIMsgCompDeliverMode,state=>{if(state==='saved')sendStatus?.draftSaved()});sendStatus=installInlineSendStatus(native,win,onSendState,undefined,undefined,separateWindow);if(loadingTimer!==null)win.clearTimeout(loadingTimer);loadingTimer=null;native.SetMsgBodyFrameFocus?.();placement.onReady?.();if(command==='cmd_editDraft')revealInlineDraft(win,panel,()=>browser===frame && presentation==='inline' && (!placement.isCurrent || placement.isCurrent()));return;}
+            composeShortcuts =
+              typeof installGmailComposeShortcuts === 'function'
+                ? installGmailComposeShortcuts(native)
+                : null;
+            const editorDoc = native.GetCurrentEditor?.()?.document;
+            editorDoc?.addEventListener?.(
+              'mousedown',
+              () => {
+                if (compactReplyMode && headersExpanded) setHeadersExpanded(false);
+              },
+              true
+            );
+            updateRecipientChip();
+            setHeadersExpanded(headersExpanded);
+            ready = true;
+            save.disabled = false;
+            windowButton.disabled = false;
+            changeAutosave = installChangeDrivenAutosave(native, win);
+            draftStatus = installComposeDraftStatus(
+              native,
+              savedStatus,
+              win,
+              Ci.nsIMsgCompDeliverMode,
+              (state) => {
+                if (state === 'saved') sendStatus?.draftSaved();
+              }
+            );
+            sendStatus = installInlineSendStatus(
+              native,
+              win,
+              onSendState,
+              undefined,
+              undefined,
+              separateWindow
+            );
+            if (loadingTimer !== null) win.clearTimeout(loadingTimer);
+            loadingTimer = null;
+            native.SetMsgBodyFrameFocus?.();
+            placement.onReady?.();
+            if (command === 'cmd_editDraft')
+              revealInlineDraft(
+                win,
+                panel,
+                () =>
+                  browser === frame &&
+                  presentation === 'inline' &&
+                  (!placement.isCurrent || placement.isCurrent())
+              );
+            return;
+          }
           if(Date.now()-started>20000){
             gmBindValue(title, "textContent", () => gmText("Editor could not finish starting. Close and use a classic reply."));restoreChrome?.();restoreChrome=null;return;
           }

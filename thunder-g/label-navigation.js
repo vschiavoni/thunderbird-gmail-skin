@@ -39,7 +39,15 @@ function bindLabelNavigation(node,tag,win,navigate=openNativeLabelView) {
   }
   function keydown(event){if(event.target!==node || !['Enter',' '].includes(event.key))return;click(event);}
   node.addEventListener('click',click,true);node.addEventListener('keydown',keydown,true);
-  return ()=>{node.removeEventListener('click',click,true);node.removeEventListener('keydown',keydown,true);for(const [attr,value] of Object.entries(previous)){if(value===null)node.removeAttribute(attr);else node.setAttribute(attr,value);}node.style.cursor=cursor;};
+  return () => {
+    node.removeEventListener('click', click, true);
+    node.removeEventListener('keydown', keydown, true);
+    for (const [attr, value] of Object.entries(previous)) {
+      if (value === null) node.removeAttribute(attr);
+      else node.setAttribute(attr, value);
+    }
+    node.style.cursor = cursor;
+  };
 }
 
 function returnFromNativeLabelView(pane){

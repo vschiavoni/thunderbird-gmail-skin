@@ -271,7 +271,16 @@ function installSnoozedFolderMode(win,service,mail=globalThis.MailServices,prefs
   if(prefs?.getBoolPref(pref,true)!==false)pane.activeModes=[...pane.activeModes,name];
   pane.updateContextCheckedFolderMode();refresh();
   return {close(){
-    closed=true;observer?.disconnect();unifiedRow?.remove();unifiedRow=null;for(const row of tree.querySelectorAll?.('[data-gm-snooze-storage]')||[])row.removeAttribute('data-gm-snooze-storage');unsubscribe();item.removeEventListener('command',command);item.remove();style.remove();
+    closed = true;
+    observer?.disconnect();
+    unifiedRow?.remove();
+    unifiedRow = null;
+    for (const row of tree.querySelectorAll?.('[data-gm-snooze-storage]') || [])
+      row.removeAttribute('data-gm-snooze-storage');
+    unsubscribe();
+    item.removeEventListener('command', command);
+    item.remove();
+    style.remove();
     if(mode.active)pane.activeModes=pane.activeModes.filter(value=>value!==name);
     delete pane._modes[name];
   }};
@@ -306,7 +315,17 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     if(toastTimer!==null)win.clearTimeout(toastTimer);
     toast?.remove();toast=doc.createElement('div');toast.className='gm-snooze-status';toast.setAttribute('role',error?'alert':'status');
     const text=doc.createElement('span');text.textContent=gmText(message);toast.append(text);
-    const dismiss=doc.createElement('button');dismiss.type='button';dismiss.textContent=gmText('Dismiss');dismiss.onclick=()=>{onDismiss();toast?.remove();toast=null;if(toastTimer!==null)win.clearTimeout(toastTimer);toastTimer=null;};toast.append(dismiss);
+    const dismiss = doc.createElement('button');
+    dismiss.type = 'button';
+    dismiss.textContent = gmText('Dismiss');
+    dismiss.onclick = () => {
+      onDismiss();
+      toast?.remove();
+      toast = null;
+      if (toastTimer !== null) win.clearTimeout(toastTimer);
+      toastTimer = null;
+    };
+    toast.append(dismiss);
     doc.documentElement.append(toast);
     toastTimer=win.setTimeout(()=>{toast?.remove();toast=null;toastTimer=null;},error?10000:pending?6000:4000);
   }
@@ -336,7 +355,16 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
       if(error.code==='SNOOZE_CANCELLED')return;
       // Shutdown is a lifecycle event, not a validation error. In particular,
       // do not leave a modal open with the internal 'Snooze closed' message.
-      if(error.code==='SNOOZE_CLOSED'||error.message==='Snooze closed'){if(dialog===parent)closeDialog();if(ticket===operation){toast?.remove();toast=null;if(toastTimer!==null)win.clearTimeout(toastTimer);toastTimer=null;}return;}
+      if (error.code === 'SNOOZE_CLOSED' || error.message === 'Snooze closed') {
+        if (dialog === parent) closeDialog();
+        if (ticket === operation) {
+          toast?.remove();
+          toast = null;
+          if (toastTimer !== null) win.clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+        return;
+      }
       if(accepted||dialog!==parent){status(error.message,{error:true});return;}
       buttons.forEach(({element,disabled})=>element.disabled=disabled);let note=parent.querySelector('[role="alert"]');if(!note){note=doc.createElement('p');note.setAttribute('role','alert');parent.append(note);}note.hidden=false;note.textContent=gmText(error.message);
     }
@@ -412,7 +440,22 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     function draw(){
       calendar.replaceChildren();
       const bar=doc.createElement('div');bar.className='gm-snooze-month';const name=doc.createElement('span');name.setAttribute('aria-live','polite');name.textContent=new Intl.DateTimeFormat(locale,{month:'long',year:'numeric'}).format(month);bar.append(name);
-      for(const [delta,label] of [[-1,'Previous month'],[1,'Next month']]){const button=doc.createElement('button');button.type='button';button.className='gm-snooze-month-arrow';button.setAttribute('aria-label',gmText(label));button.textContent=delta<0?'‹':'›';button.onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+delta,1);draw();calendar.querySelector(delta<0?'button':'button:last-of-type')?.focus();};bar.append(button);}
+      for (const [delta, label] of [
+        [-1, 'Previous month'],
+        [1, 'Next month']
+      ]) {
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.className = 'gm-snooze-month-arrow';
+        button.setAttribute('aria-label', gmText(label));
+        button.textContent = delta < 0 ? '‹' : '›';
+        button.onclick = () => {
+          month = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+          draw();
+          calendar.querySelector(delta < 0 ? 'button' : 'button:last-of-type')?.focus();
+        };
+        bar.append(button);
+      }
       calendar.append(bar);
       const grid=doc.createElement('div');grid.className='gm-snooze-days';grid.setAttribute('role','grid');grid.setAttribute('aria-label',name.textContent);
       for(let i=0;i<7;i++){const label=doc.createElement('span');label.className='gm-snooze-weekday';label.setAttribute('role','columnheader');label.textContent=new Intl.DateTimeFormat(locale,{weekday:'narrow'}).format(new Date(2026,10,1+(firstDay+i)%7));grid.append(label);}
@@ -434,13 +477,54 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
       if(!grid.querySelector('[tabindex="0"]')){const first=grid.querySelector('button:not(:disabled):not(.gm-snooze-outside)');if(first)first.tabIndex=0;}
       calendar.append(grid);
     }
-    dateInput.addEventListener('change',()=>{const date=snoozeParseDate(dateInput.value,locale);if(!date){invalid('Choose a valid date and time.');return;}selected=date;month=new Date(date.getFullYear(),date.getMonth(),1);error.hidden=true;draw();});
+    dateInput.addEventListener('change', () => {
+      const date = snoozeParseDate(dateInput.value, locale);
+      if (!date) {
+        invalid('Choose a valid date and time.');
+        return;
+      }
+      selected = date;
+      month = new Date(date.getFullYear(), date.getMonth(), 1);
+      error.hidden = true;
+      draw();
+    });
     const footer=doc.createElement('div');footer.className='gm-snooze-calendar-footer';
     const cancel=doc.createElement('button');cancel.type='button';cancel.className='gm-snooze-cancel';cancel.textContent=gmText('Cancel');cancel.onclick=closeDialog;
     const save=doc.createElement('button');save.type='button';save.className='gm-snooze-save';save.textContent=gmText('Save');
-    save.onclick=()=>{const date=snoozeParseDate(dateInput.value,locale),time=timePicker.getTime();if(!date||!time){invalid('Choose a valid date and time.');return;}date.setHours(time.hours,time.minutes,0,0);if(date.getHours()!==time.hours||date.getMinutes()!==time.minutes){invalid('Choose a valid date and time.');return;}if(date.getTime()<=Date.now()){invalid('Choose a future date and time.');return;}apply(panel,date);};
+    save.onclick = () => {
+      const date = snoozeParseDate(dateInput.value, locale),
+        time = timePicker.getTime();
+      if (!date || !time) {
+        invalid('Choose a valid date and time.');
+        return;
+      }
+      date.setHours(time.hours, time.minutes, 0, 0);
+      if (date.getHours() !== time.hours || date.getMinutes() !== time.minutes) {
+        invalid('Choose a valid date and time.');
+        return;
+      }
+      if (date.getTime() <= Date.now()) {
+        invalid('Choose a future date and time.');
+        return;
+      }
+      apply(panel, date);
+    };
     panel.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.target===dateInput||event.target===timePicker.element.querySelector('input'))){event.preventDefault();save.click();}});
-    footer.append(cancel,save);panel.append(footer);panel.addEventListener('cancel',event=>{event.preventDefault();event.stopPropagation();if(dialog===panel)closeDialog();});panel.addEventListener('close',()=>{if(dialog===panel)closeDialog();});draw();doc.documentElement.append(panel);panel.showModal();dateInput.focus();dateInput.select();
+    footer.append(cancel, save);
+    panel.append(footer);
+    panel.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (dialog === panel) closeDialog();
+    });
+    panel.addEventListener('close', () => {
+      if (dialog === panel) closeDialog();
+    });
+    draw();
+    doc.documentElement.append(panel);
+    panel.showModal();
+    dateInput.focus();
+    dateInput.select();
   }
   function manage(){
     const panel=shell(gmText('Snoozed'));panel._snoozeSelection=captureSnoozeSelection(win);
@@ -455,7 +539,21 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     }
   }
   button.onclick=manage;
-  return {choose,close(){closed=true;doc.removeEventListener('keydown',dismissMenu,true);doc.removeEventListener('pointerdown',dismissMenu,true);folderMode.close();unsubscribe();closeDialog();button.remove();style.remove();toast?.remove();if(toastTimer!==null)win.clearTimeout(toastTimer);}};
+  return {
+    choose,
+    close() {
+      closed = true;
+      doc.removeEventListener('keydown', dismissMenu, true);
+      doc.removeEventListener('pointerdown', dismissMenu, true);
+      folderMode.close();
+      unsubscribe();
+      closeDialog();
+      button.remove();
+      style.remove();
+      toast?.remove();
+      if (toastTimer !== null) win.clearTimeout(toastTimer);
+    }
+  };
 }
 
 

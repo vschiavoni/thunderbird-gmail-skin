@@ -92,7 +92,19 @@ function gmailLabelIndexedQuery(Gloda, noun, text, listener) {
 
 function gmailLabelFirstCollection(text,limit,listener,environment) {
   const controller=new environment.AbortController();let active=null,disposed=false,release=null;
-  const result={listener,becomeExplicit(){disposed=true;controller.abort();release?.();if(active){active.listener=null;active.becomeExplicit?.();active=null;}}};
+  const result = {
+    listener,
+    becomeExplicit() {
+      disposed = true;
+      controller.abort();
+      release?.();
+      if (active) {
+        active.listener = null;
+        active.becomeExplicit?.();
+        active = null;
+      }
+    }
+  };
   const emit=(name,...args)=>{if(!disposed)result.listener?.[name]?.(...args);};
   (async()=>{
     const candidates=new Map();

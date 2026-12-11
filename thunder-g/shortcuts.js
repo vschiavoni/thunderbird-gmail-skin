@@ -134,7 +134,19 @@ function installGmailComposeShortcuts(native){
   function watch(doc){if(doc && !documents.has(doc)){documents.add(doc);doc.addEventListener('keydown',key,true);for(const type of ['beforeinput','input','change'])doc.addEventListener(type,clearRecipientUndo,true);}}
   function loaded(){watch(native.document.getElementById('messageEditor')?.contentDocument);}
   watch(native.document);loaded();native.addEventListener('load',loaded,true);
-  return {close(){closed=true;native.removeEventListener('load',loaded,true);for(const doc of documents){doc.removeEventListener('keydown',key,true);for(const type of ['beforeinput','input','change'])doc.removeEventListener(type,clearRecipientUndo,true);}documents.clear();clearRecipientUndo();}};
+  return {
+    close() {
+      closed = true;
+      native.removeEventListener('load', loaded, true);
+      for (const doc of documents) {
+        doc.removeEventListener('keydown', key, true);
+        for (const type of ['beforeinput', 'input', 'change'])
+          doc.removeEventListener(type, clearRecipientUndo, true);
+      }
+      documents.clear();
+      clearRecipientUndo();
+    }
+  };
 }
 
 // Thunderbird 161 exposes the real search input through a shadow-root host.

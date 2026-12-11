@@ -40,8 +40,20 @@ async function officeAttachmentThumbnail(bytes,win){
     if(method===0)return data.length===size?data:null;
     if(method!==8 || !win.DecompressionStream)return null;
     const stream=new win.Blob([data]).stream().pipeThrough(new win.DecompressionStream('deflate-raw')),reader=stream.getReader(),chunks=[];let total=0;
-    try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>cap || total>size){await reader.cancel();return null;}chunks.push(value);}}
-    finally{reader.releaseLock();}
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > cap || total > size) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
     if(total!==size)return null;
     const result=new Uint8Array(total);let at=0;for(const chunk of chunks){result.set(chunk,at);at+=chunk.length;}return result;
   }
