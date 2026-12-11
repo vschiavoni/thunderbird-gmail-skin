@@ -114,3 +114,16 @@ test('Inbox refills avoid scanning all label definitions and observe preference 
   assert.equal(f.row.line.querySelector('.gm-inline-labels').children[0].textContent,'Legacy');
   controller.close();
 });
+
+test('successful label writes update Inbox chips without waiting for native row fill',async()=>{
+  const f=fixture(),events=new Map();
+  f.win.addEventListener=(name,callback)=>events.set(name,callback);
+  f.win.removeEventListener=(name,callback)=>{if(events.get(name)===callback)events.delete(name)};
+  const controller=f.scope.installInlineLabels();await Promise.resolve();
+  f.setKeywords('institution');
+  events.get('gm-labels-written')();
+  assert.equal(f.row.nativeCalls,undefined,'feedback does not require a native row rebuild');
+  assert.equal(f.row.line.querySelector('.gm-inline-labels').children.length,1);
+  assert.equal(f.row.line.querySelector('.gm-inline-labels').children[0].textContent,'University');
+  controller.close();assert.equal(events.has('gm-labels-written'),false);
+});

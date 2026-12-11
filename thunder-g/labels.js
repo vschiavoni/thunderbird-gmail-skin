@@ -152,6 +152,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     readDefinitions();
     for (const row of doc.querySelectorAll("#threadTree tr.table-layout")) render(row);
   };
+  window.addEventListener("gm-labels-written",refresh);
   window.customElements.whenDefined("thread-row").then(() => {
     if (disposed) return;
     prototype = window.customElements.get("thread-row").prototype;
@@ -171,6 +172,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     style.remove();
     if (sheetUtils) sheetUtils.removeSheetUsingURIString(headerSheet, Ci.nsIDOMWindowUtils.USER_SHEET);
     for (const node of doc.querySelectorAll(".gm-inline-labels")) node.remove();
+    window.removeEventListener("gm-labels-written",refresh);
     window.removeEventListener("unload", close);
   }
   window.addEventListener("unload", close, { once: true });

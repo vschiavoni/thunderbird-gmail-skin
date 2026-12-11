@@ -132,13 +132,14 @@ function conversationLabelScope(messages,folders=null,{requireReferences=false}=
 
 // A reply stored only in Sent references the selected Inbox message in one
 // direction. Resolve those descendants from the local Sent summaries as well.
-async function listLabelMessages(selected,folders,win,cancelled) {
+async function listLabelMessages(selected,folders,win,cancelled,sentCache=null) {
   const messages=conversationLabelScope(selected);
   const account=folder=>folder.rootFolder?.URI || folder.server?.key || folder.URI;
   const accounts=new Set(messages.map(header=>account(header.folder)));
   const result=new Set(messages);
   for(const owner of accounts){
-    const candidates=await independentSentCandidates(win,folders.filter(folder=>account(folder)===owner),cancelled);
+    const ownFolders=folders.filter(folder=>account(folder)===owner);
+    const candidates=await (sentCache?sentCache.getSentCandidates(ownFolders):independentSentCandidates(win,ownFolders,cancelled));
     if(cancelled())break;
     for(const anchor of messages.filter(header=>account(header.folder)===owner)){
       const related=independentRelatedSent([anchor],candidates);
@@ -347,22 +348,43 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
   if(undo)conversationActionUndos.set(win,keyboardUndo);
 }
 
+// Native keyword writes notify synchronously for each physical message.
+// Refresh the visible conversation once after the complete label transaction.
+let labelUpdateDepth=0;
+const pendingLabelRefreshes=new Set();
+function deferLabelRefresh(refresh){
+  if(!labelUpdateDepth)return false;
+  pendingLabelRefreshes.add(refresh);return true;
+}
+function runLabelUpdates(update){
+  labelUpdateDepth++;
+  try{return update();}finally{
+    if(--labelUpdateDepth===0){
+      const refreshes=[...pendingLabelRefreshes];pendingLabelRefreshes.clear();
+      for(const refresh of refreshes)refresh();
+    }
+  }
+}
+
 function applyConversationLabel(messages, key, add, win=null, refresh=null) {
   return applyMessageLabels(conversationLabelScope(messages),key,add,win,refresh);
 }
 
-function applyMessageLabels(messages,key,add,win=null,refresh=null){
-  const physical = conversationPhysicalMessages(messages);
+function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResolved=false){
+  const physical = physicalResolved ? messages : conversationPhysicalMessages(messages);
   function write(headers, adding) {
     const folders = new Map();
     for (const header of headers) {
       if (!folders.has(header.folder.URI)) folders.set(header.folder.URI, {folder:header.folder, messages:[]});
       folders.get(header.folder.URI).messages.push(header);
     }
-    for (const {folder,messages} of folders.values()) {
-      if (adding) folder.addKeywordsToMessages(messages, key);
-      else folder.removeKeywordsFromMessages(messages, key);
-    }
+    runLabelUpdates(()=>{
+      for (const {folder,messages} of folders.values()) {
+        if (adding) folder.addKeywordsToMessages(messages, key);
+        else folder.removeKeywordsFromMessages(messages, key);
+      }
+    });
+    if(headers.length && win?.dispatchEvent && win.CustomEvent)win.dispatchEvent(new win.CustomEvent('gm-labels-written'));
   }
   if (!win) {
     write(physical,add);
@@ -811,31 +833,61 @@ function installReadingMode(win) {
   win.addEventListener('gm-create-sidebar-label',createSidebarLabel);
   const labelsButton = action(gmText("Labels… (L)"), 'M3 4h9l9 8-9 8H3z M7 10v4', anchor=>showLabels(anchor,true));
   search.addEventListener('input', renderTags);
-  tagPopup.addEventListener('popupshown', () => { pickerOpen = true; search.focus(); });
+  tagPopup.addEventListener('popupshown', () => {
+    pickerOpen = true; search.focus();
+    // Use the time spent choosing a label to resolve Sent descendants.
+    // No labels are written until Apply and selection validation succeeds.
+    preparePickerMessages();
+  });
   tagPopup.addEventListener('popuphidden', () => {
     pickerOpen = false;
     pendingLabels.clear();
+    pickerResolution=null;
     if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
   });
-  let confirmingSelection=null;
+  let confirmingSelection=null,labelLookups=null,pickerResolution=null;
+  function preparePickerMessages(){
+    if(pickerConversation || typeof independentSentFolders!=='function')return null;
+    const folders=independentSentFolders();if(!folders.length)return null;
+    const selection=pickerSelection;
+    if(pickerResolution?.selection===selection)return pickerResolution;
+    if(!labelLookups && typeof acquireConversationLookups==='function')labelLookups=acquireConversationLookups(win);
+    const cancelled=()=>closed || !pickerOpen || pickerSelection!==selection;
+    const job={selection};
+    // Capture failures so background preparation cannot reject unhandled;
+    // Apply reports them through the existing error UI.
+    job.promise=listLabelMessages(selection,folders,win,cancelled,labelLookups)
+      .then(messages=>({messages}),error=>({error}));
+    pickerResolution=job;return job;
+  }
   async function confirmPickerLabels(){
       if(!sameSelection()){tagPopup.hidePopup();return;}
+      if(!pendingLabels.size){tagPopup.hidePopup();return;}
       const selection=pickerSelection;
       if(confirmingSelection===selection)return;
       confirmingSelection=selection;
       const cancelled=()=>closed || !pickerOpen || pickerSelection!==selection;
       try{
         let messages=pickerMessages;
-        const folders=!pickerConversation && pendingLabels.size && typeof independentSentFolders==='function' ? independentSentFolders() : [];
-        if(folders.length){
-          messages=await listLabelMessages(selection,folders,win,cancelled);
+        const preparation=preparePickerMessages();
+        if(preparation){
+          const result=await preparation.promise;
           if(cancelled())return;
           if(!sameSelection()){tagPopup.hidePopup();return;}
+          if(result.error)throw result.error;
+          messages=result.messages;
         }
-        for(const [key,add] of pendingLabels){
-          applyPickerLabel(key,add,messages);
-          pendingLabels.delete(key);
-        }
+        // Resolve membership and exact physical copies once, not once per
+        // checked label. Keep single-message Tag scoped to that message.
+        const scope=pickerMessage ? [pickerMessage] : conversationLabelScope(messages);
+        const physical= pendingLabels.size ? conversationPhysicalMessages(scope) : [];
+        runLabelUpdates(()=>{
+          for(const [key,add] of pendingLabels){
+            applyMessageLabels(physical,key,add,win,()=>independent?.refresh?.(),true);
+            pendingLabels.delete(key);
+          }
+          if(pickerConversation)independent?.refresh?.();
+        });
         tagPopup.hidePopup();
       }catch(error){
         renderTags();
@@ -1359,6 +1411,7 @@ function installReadingMode(win) {
     closed = true;
     resetKeyboardCursor();delete tree._gmKeyboardCursor;
     leave(false);
+    labelLookups?.close();
     independent?.close();
     threadPane?.classList.remove('gm-bulk-selecting');
     layout.messagePaneVisible = originalMessagePaneVisible;

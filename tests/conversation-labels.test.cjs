@@ -184,3 +184,38 @@ test('native Tag reopens on each of five messages without carrying over a checkm
  }
  checks.close();
 });
+
+
+test('bulk label writes coalesce synchronous refreshes and flush even after failure',()=>{
+ const f=fixture(),inbox=f.folder('inbox');
+ const messages=Array.from({length:50},(_,i)=>f.message(inbox,String(i)));
+ let refreshes=0,notifications=0;
+ function refresh(){if(!f.scope.deferLabelRefresh(refresh))refreshes++;}
+ const write=inbox.addKeywordsToMessages;
+ inbox.addKeywordsToMessages=(headers,keys)=>{
+  write(headers,keys);
+  for(const header of headers){notifications++;refresh();}
+ };
+ f.scope.runLabelUpdates(()=>{
+  f.scope.applyMessageLabels(messages,'team',true,null,null,true);
+  f.scope.applyMessageLabels(messages,'project',true,null,null,true);
+  refresh();
+ });
+ assert.equal(notifications,100);assert.equal(refreshes,1);
+ assert.ok(messages.every(header=>header.keys.has('team') && header.keys.has('project')));
+ assert.throws(()=>f.scope.runLabelUpdates(()=>{refresh();throw Error('write failed')}),/write failed/);
+ assert.equal(refreshes,2,'pending refreshes drain after partial failure');
+ refresh();assert.equal(refreshes,3,'future refreshes are not stuck in a transaction');
+});
+
+test('label confirmation reuses cached Sent candidates without enumerating Sent again',async()=>{
+ const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent');
+ const root=f.message(inbox,'root'),reply=f.message(sent,'reply',['root']);
+ Object.defineProperty(sent,'messages',{get(){throw Error('must use cached summaries')}});
+ let requests=0;
+ const cache={getSentCandidates(folders){requests++;assert.deepEqual(Array.from(folders),[sent]);return Promise.resolve([{header:reply,ids:['reply','root']}]);}};
+ const result=await f.scope.listLabelMessages([root],[sent],f.clock,()=>false,cache);
+ assert.equal(requests,1);assert.ok(result.includes(reply));assert.ok(result.includes(root));
+ const cancelled=await f.scope.listLabelMessages([root],[sent],f.clock,()=>true,cache);
+ assert.ok(!cancelled.includes(reply),'a stale selection cannot consume a completed cache lookup');
+});

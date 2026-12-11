@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up label application by reusing bounded Sent metadata, resolving targets once per Apply action, and coalescing synchronous conversation refreshes during bulk keyword writes.
+
 - Animate sidebar toggles with pane transforms instead of resizing the mail grid on every frame, respecting reduced motion and interrupted transitions.
 
 ## 0.37.0

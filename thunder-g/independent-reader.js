@@ -599,11 +599,11 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     }
     mail?.mfn?.addListener(listener,flags);
     const pressure={observe:invalidate};try{Services.obs?.addObserver(pressure,'memory-pressure')}catch(_){}
-    state={users:0,cache,close(){mail?.mfn?.removeListener(listener);try{Services.obs?.removeObserver(pressure,'memory-pressure')}catch(_){}activeConversationCaches.delete(cache);cache.close();sent.close();}};
+    state={users:0,cache,sent,close(){mail?.mfn?.removeListener(listener);try{Services.obs?.removeObserver(pressure,'memory-pressure')}catch(_){}activeConversationCaches.delete(cache);cache.close();sent.close();}};
     sharedConversationLookups.set(win,state);
   }
   state.users++;let released=false;
-  return {get(header){return state.cache.get(header,win.gFolder?.URI || '');},close(){if(released)return;released=true;if(--state.users===0){state.close();sharedConversationLookups.delete(win);}}};
+  return {getSentCandidates(folders){return state.sent.get(folders);},get(header){return state.cache.get(header,win.gFolder?.URI || '');},close(){if(released)return;released=true;if(--state.users===0){state.close();sharedConversationLookups.delete(win);}}};
 }
 // Measure the contents, not body.scrollHeight: the latter includes the current
 // viewport and leaves an artificial blank area when a short message is loaded.
@@ -1216,7 +1216,10 @@ function installIndependentReader(win) {
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
   const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '']);
-  function refreshTags(){return preserveVisibleMessage(drawTags);}
+  function refreshTags(){
+    if(typeof deferLabelRefresh==='function' && deferLabelRefresh(refreshTags))return;
+    return preserveVisibleMessage(drawTags);
+  }
   function drawTags(){
     refreshSnooze();
     for(const render of securityRenderers)render();
