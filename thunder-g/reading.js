@@ -958,7 +958,7 @@ function installReadingMode(win) {
     const tabmail=win.top.document.getElementById('tabmail');
     if(closed || pickerOpen || (tabmail && tabmail.currentAbout3Pane!==win))return false;
     const view=win.gDBView;
-    if(action==='back'){if(active)leave(true);return true;}
+    if(action==='back'){if(active)backClick();return true;}
     if(action==='compose'){win.commandController.doCommand('cmd_newMessage');return true;}
     if(action==='search'){
       return focusGmailSearch(win);
@@ -1396,7 +1396,10 @@ function installReadingMode(win) {
   function folderChange() { resetKeyboardCursor();tagPopup.hidePopup(); leave(false); bulk = false; toolbar.hidden = true; threadPane?.classList.remove('gm-bulk-selecting'); }
   function labelViewOpened(){leave(true);}
   win.addEventListener('gm-open-label-view',labelViewOpened);
-  function backClick() { if (active) leave(true); else clearBulk(); }
+  function backClick() {
+    if (!active) clearBulk();
+    else if (!win._gmNavigationHistory?.backFromMessage()) leave(true);
+  }
   tree.addEventListener('click', selectionClick, true);
   tree.addEventListener('pointerdown',resetKeyboardCursor,true);
   tree.addEventListener('viewchange',resetKeyboardCursor);

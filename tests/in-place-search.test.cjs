@@ -41,6 +41,42 @@ test('Forward recreates the same-tab search after Back to mail and restores its 
  assert.equal(f.pane._gmSearchHistory.query,'subject:meeting');
  history.close();
 });
+test('reader Back then search Back walks through results to Inbox and preserves Forward',()=>{
+ const f=fixture();
+ let message=null, changed;
+ const reader={
+  isActive:()=>Boolean(message), getCurrentMessage:()=>message,
+  onStateChange(fn){changed=fn;},
+  openMessage(value){message=value;changed();return true;},
+  showList(){message=null;changed();}
+ };
+ const history=scope.installNavigationHistory(f.pane,{reader});
+ f.adapter.open(f.view(),'subject:meeting');
+ reader.openMessage({key:7,folderURI:f.folder.URI});
+ assert.equal(f.pane._gmNavigationHistory.backFromMessage(),true);
+ assert.equal(message,null);
+ assert.equal(f.pane._gmSearchHistory.query,'subject:meeting');
+ f.buttons[0].events.click();
+ assert.equal(f.pane.gFolder,f.folder);
+ assert.equal(history.canBack(),false);
+ assert.equal(history.forward(),true);
+ assert.equal(f.pane._gmSearchHistory.query,'subject:meeting');
+ assert.equal(history.forward(),true);
+ assert.equal(message.key,7);
+ history.close();
+});
+test('clicking the already selected Inbox opens it directly from search',()=>{
+ const f=fixture(),history=scope.installNavigationHistory(f.pane);
+ const tree=f.pane.document.getElementById('folderTree'), target={};
+ tree.selectedRow={uri:f.folder.URI,contains:node=>node===target};
+ f.adapter.open(f.view(),'subject:meeting');
+ f.events.get('click')({button:0,target});
+ assert.equal(f.pane.gFolder,f.folder);
+ assert.equal(f.pane._gmSearchHistory.query,null);
+ assert.equal(history.back(),true);
+ assert.equal(f.pane._gmSearchHistory.query,'subject:meeting');
+ history.close();
+});
 test('a replacement search cancels stale work and keeps the original return point',()=>{
  const f=fixture(),first=f.view(),second=f.view();f.adapter.open(first,'first');f.pane.threadTree.scrollTop=400;f.adapter.open(second,'second');assert.equal(first.aborts,1);assert.equal(f.unsubscribed,1);f.adapter.reset();assert.equal(second.aborts,1);assert.equal(f.pane.threadTree.scrollTop,123);
 });
