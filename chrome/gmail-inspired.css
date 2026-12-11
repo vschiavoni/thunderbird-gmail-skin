@@ -374,6 +374,18 @@
     --thread-pane-flag-stroke: #fdd663 !important;
   }
 
+  #threadTree thead th {
+    background-color: var(--gm-surface) !important;
+    color: var(--gm-ink) !important;
+  }
+  #threadTree thead th button {
+    background-color: transparent !important;
+    color: var(--gm-ink) !important;
+  }
+  #threadTree thead th button:hover {
+    background-color: var(--gm-hover) !important;
+  }
+
   :root[data-gm-unread-contrast] {
     --gm-shell: #14161a;
     --gm-read: #191b1f;

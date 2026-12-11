@@ -42,11 +42,6 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   const rendered = new WeakMap();
   const style = doc.createElement("style");
   style.textContent = `
-    /* Keep sender/subject headers visually empty; native controls remain. */
-    :root #threadTree :is(#senderColButton, #subjectColButton) {
-      font-size: 0 !important;
-      text-shadow: none !important;
-    }
     #threadTree .subject-line {
       display: flex !important; align-items: center; min-width: 0;
       flex: 1 1 auto; overflow: hidden; column-gap: 0 !important;
@@ -98,7 +93,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   const headerSheet = 'data:text/css;charset=utf-8,' + encodeURIComponent(`
     @-moz-document url("about:3pane") {
       :root #threadTree :is(#senderColButton, #subjectColButton) {
-        font-size: 0 !important;
+        font-size: inherit !important;
         text-shadow: none !important;
       }
     }
