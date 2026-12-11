@@ -858,11 +858,11 @@ function installIndependentReader(win) {
       font:inherit; border-radius:0 0 1em 1em; }
     :host([hidden]) { display:none !important; }
     .conversation { --message-inset:56px; padding:14px 16px 20px; color-scheme:light dark; }
-    h1 { margin:0 0 16px var(--message-inset); font-size:1.6em; line-height:1.4; font-weight:400; overflow-wrap:anywhere; user-select:text; cursor:text; }
+    h1 { margin:0 0 8px var(--message-inset); font-size:1.6em; line-height:1.4; font-weight:400; overflow-wrap:anywhere; user-select:text; cursor:text; }
     .snooze-notice{margin:-14px -16px 20px;padding:18px 16px 18px 72px;background:var(--layout-background-1,#f5f5f5);color:var(--layout-color-1,#5f6368);font-size:.95em;}
     .snooze-notice[hidden]{display:none}
     .status { min-block-size:1.4em; }
-    .conversation > .status[hidden] { display:block !important; visibility:hidden; }
+    .conversation > .status[hidden] { display:none; }
     .scope,.status { font-size:.85em; opacity:.75; margin:0 0 8px var(--message-inset); }
     .title-tags { display:inline-flex; flex-wrap:wrap; gap:4px; margin-inline-start:10px; vertical-align:middle; font-size:.6em; font-weight:400; }
     .cards { display:flex; flex-direction:column; }

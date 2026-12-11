@@ -86,6 +86,14 @@ function createNavigationHistory({ maxEntries = MAX_NAVIGATION_HISTORY, onRestor
     updateCurrent,
     canBack: () => cursor > 0,
     canForward: () => cursor >= 0 && cursor < entries.length - 1,
+    backToList() {
+      const current = entries[cursor];
+      if (!current?.message) return false;
+      let index = cursor - 1;
+      while (index >= 0 && entries[index].message) index--;
+      if (index < 0 || !sameHistoryState(entries[index], { ...current, message: null })) return false;
+      return step(index - cursor);
+    },
     back: () => step(-1),
     forward: () => step(1),
     current: () => cursor >= 0 ? entries[cursor] : null,
@@ -178,8 +186,9 @@ function installNavigationHistory(win, { reader = null, pages = null, maxEntries
   }
 
   const history = createNavigationHistory({ maxEntries, onRestore: restoreSnapshot });
+  let openingFolder = false;
   const record = () => {
-    if (closed) return;
+    if (closed || openingFolder) return;
     const snapshot = captureSnapshot();
     if (history.size() === 0 && snapshot.message) {
       history.push({ ...snapshot, message: null });
@@ -188,7 +197,8 @@ function installNavigationHistory(win, { reader = null, pages = null, maxEntries
   };
   win._gmNavigationHistory = {
     record,
-    backFromSearch: () => mouseNavigationHistoryEnabled && Boolean(history.current()?.query) && history.back()
+    backFromMessage: () => history.backToList(),
+    backFromSearch: () => Boolean(history.current()?.query) && history.back()
   };
   const updateScroll = () => {
     if (closed || !tree || reader?.isActive?.()) return;
@@ -323,6 +333,25 @@ function installNavigationHistory(win, { reader = null, pages = null, maxEntries
     win.top.addEventListener?.('auxclick', mouseNavigate, true);
   }
 
+  // A synthetic search keeps its source row selected. Clicking it again
+  // does not fire Thunderbird's folder selection change.
+  function activateSelectedFolder(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const row = folderTree.selectedRow;
+    if (!row?.uri || !row.contains(event.target) || folderTree.selection?.size > 1 ||
+        event.target.closest?.('button, .twisty')) return;
+    const search = win._gmSearchHistory;
+    if (!search?.query && !reader?.isActive?.()) return;
+    openingFolder = true;
+    try {
+      if (search?.query) search.reset();
+      else reader.showList();
+    } finally {
+      openingFolder = false;
+    }
+    record();
+  }
+
   // Capture the source while the list is still visible. A quick-filter edit or
   // a synthetic search need not emit a folder or pagination change.
   const unsubBeforeOpen = reader?.onBeforeOpen?.(record);
@@ -330,6 +359,7 @@ function installNavigationHistory(win, { reader = null, pages = null, maxEntries
   const unsubPages = pages?.onPageChange?.(record);
   win.addEventListener?.('folderURIChanged', record);
   folderTree?.addEventListener?.('select', record);
+  folderTree?.addEventListener?.('click', activateSelectedFolder);
   tree?.addEventListener?.('scroll', updateScroll);
 
   if (win.gFolder?.URI) record();
@@ -343,6 +373,7 @@ function installNavigationHistory(win, { reader = null, pages = null, maxEntries
     unsubPages?.();
     win.removeEventListener?.('folderURIChanged', record);
     folderTree?.removeEventListener?.('select', record);
+    folderTree?.removeEventListener?.('click', activateSelectedFolder);
     tree?.removeEventListener?.('scroll', updateScroll);
     win.removeEventListener?.('load', documentLoaded, true);
     win.removeEventListener?.('AppCommand', appCommandNavigate, true);

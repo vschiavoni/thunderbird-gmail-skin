@@ -45,7 +45,7 @@ test('multiple chips use real names, refresh on reuse, preserve native subject, 
   const controller = f.scope.installInlineLabels();
   assert.equal(f.sheets.length,1);
   assert.equal(f.sheets[0][1],1,'header override must use the userChrome stylesheet origin');
-  assert.match(decodeURIComponent(f.sheets[0][0]),/font-size: 0 !important/);
+  assert.match(decodeURIComponent(f.sheets[0][0]),/font-size: inherit !important/);
   await Promise.resolve();
   let chips = f.row.line.querySelector('.gm-inline-labels');
   assert.equal(chips.children.length, 2);

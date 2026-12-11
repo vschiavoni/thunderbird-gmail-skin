@@ -1,9 +1,3 @@
-/* Hide sender/subject titles while retaining sorting, resizing, and accessibility. */
-#threadTree :is(#senderColButton, #subjectColButton) {
-  font-size: 0 !important;
-  text-shadow: none !important;
-}
-
 /* Native fit-to-pane layout hides the final divider. Leave the column picker
    its own target and expose the enabled native resize handle just beside it. */
 #threadTree th.last-column[data-gm-last-resizable="true"]:not(.column-dragging) > hr[is="pane-splitter"] {
