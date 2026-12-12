@@ -558,6 +558,17 @@
             "type": "boolean"
           }
         ]
+      },
+      {
+        "name": "setLanguageToolTrial",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
       }
     ],
     "events": [
