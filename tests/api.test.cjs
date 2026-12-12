@@ -291,6 +291,41 @@ test('Gmail label icons default off and follow live local preference changes',as
  }
 });
 
+test('Gmail folder icons default on, follow live local preference changes, and cover folder types',async()=>{
+ for(const initial of [undefined,false]){
+  let changed;const calls=[];
+  const scope=require('./localization-context.cjs').createContext({console,browser:{storage:{local:{async get(defaults){return {...defaults,...(initial===undefined?{}:{gmailFolderIcons:initial})}}},onChanged:{addListener(fn){changed=fn}}},
+  inlineLabels:{onDkimRequest:{addListener(){}},async setGmailFolderIcons(value){calls.push(value)},async setHideTodayPane(){},async setComposeAutosave(){},async setMessagesPerPage(){},async setCompactConversations(){},async setIndependentReader(){},async start(){}}}});
+  await vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/background.js'),'utf8'),scope);
+  assert.deepEqual(calls,[initial!==false]);
+  changed({gmailFolderIcons:{newValue:false}},'local');changed({gmailFolderIcons:{newValue:true}},'local');
+  assert.deepEqual(calls,[initial!==false,false,true]);
+  changed({gmailFolderIcons:{newValue:false}},'sync');assert.equal(calls.length,3);
+ }
+ const css=fs.readFileSync(path.join(__dirname,'../chrome/gmail-columns.css'),'utf8');
+ for(const type of ['inbox','drafts','sent','archive','junk','trash','templates','outbox']){
+  assert.match(css,new RegExp(`data-gm-folder-type="${type}"`));
+ }
+ assert.match(css,/data-gm-folder-icons/);
+
+ // Verify installGmailFolderIcons tags folder rows by nsMsgFolderFlags and cleans up.
+ const apiScope=require('./localization-context.cjs').createContext({ChromeUtils:{importESModule:()=>({ExtensionCommon:{ExtensionAPI:class{}}})},
+  Ci:{nsMsgFolderFlags:{Inbox:0x1000,Drafts:0x0400,SentMail:0x0200,Archive:0x4000,Junk:0x40000000,Trash:0x0100,Templates:0x400000,Queue:0x0800}}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/label-menu.js'),'utf8'),apiScope);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/experiments/api.js'),'utf8'),apiScope);
+ const makeRow=(uri,flag,extra={})=>({localName:'li',uri,name:extra.name||'',dataset:{},classList:{add(){},toggle(){},contains:c=>Boolean(extra[c])},
+  _folder:flag===null?null:{isServer:false,getTotalMessages:()=>extra.total||0,isSpecialFolder:m=>Boolean(flag&m)}});
+ const rows=[makeRow('imap://a/INBOX',0x1000),makeRow('imap://a/Drafts',0x0400,{total:3}),makeRow('imap://a/Sent',0x0200),makeRow('imap://a/Trash',0x0100,{name:'Deleted Messages'}),makeRow('imap://a/Later',0),makeRow('mailbox://smart/Snoozed',null,{'gm-unified-snoozed-row':true})];
+ const tree={querySelectorAll:sel=>sel.includes('gm-folder-type')?rows.filter(r=>r.dataset.gmFolderType):rows};
+ const ctrl=apiScope.installGmailFolderIcons({document:{getElementById:id=>id==='folderTree'?tree:null}},{});
+ assert.deepEqual(rows.map(r=>r.dataset.gmFolderType),['inbox','drafts','sent','trash',undefined,'snoozed']);
+ assert.equal(rows[1].totalCount,3);
+ assert.equal(rows[3].name,'Trash');
+ ctrl.close();
+ assert.deepEqual(rows.map(r=>r.dataset.gmFolderType),[undefined,undefined,undefined,undefined,undefined,undefined]);
+ assert.equal(rows[3].name,'Deleted Messages');
+});
+
 test('New-message symbol defaults off and follow live local preference changes',async()=>{
  for(const initial of [undefined,true]){
   let changed;const calls=[];

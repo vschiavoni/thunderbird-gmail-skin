@@ -377,6 +377,17 @@
         ]
       },
       {
+        "name": "setGmailFolderIcons",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "setPersonalIndicators",
         "type": "function",
         "async": true,

@@ -2431,5 +2431,8 @@
   },
   "mouse_navigation_history_help": {
     "message": "Usa i pulsanti Indietro e Avanti del mouse per spostarti tra messaggi aperti, pagine della Posta in arrivo, viste etichette e cartelle (fino a 50 passaggi per scheda)."
+  },
+  "trash": {
+    "message": "Cestino"
   }
 }

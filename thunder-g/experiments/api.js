@@ -138,6 +138,100 @@ function createFolderSizeDefault(store) {
   };
 }
 
+function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : null) {
+  const doc = win.document, tree = doc.getElementById('folderTree');
+  if (!tree || !flags) return { close() {} };
+  let closed = false;
+  function folderType(row) {
+    if (row.classList?.contains('gm-unified-snoozed-row')) return 'snoozed';
+    if (row.classList?.contains('gm-unified-all-mail-row')) return 'all-mail';
+    const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(row.uri);
+    if (!folder || folder.isServer) return null;
+    if (folder.isSpecialFolder?.(flags.Inbox, false)) return 'inbox';
+    if (folder.isSpecialFolder?.(flags.Drafts, false)) return 'drafts';
+    if (folder.isSpecialFolder?.(flags.SentMail, false)) return 'sent';
+    if (folder.isSpecialFolder?.(flags.Archive, false)) return 'archive';
+    if (folder.isSpecialFolder?.(flags.Junk, false)) return 'junk';
+    if (folder.isSpecialFolder?.(flags.Trash, false)) return 'trash';
+    if (folder.isSpecialFolder?.(flags.Templates, false)) return 'templates';
+    if (folder.isSpecialFolder?.(flags.Queue, false)) return 'outbox';
+    return null;
+  }
+  function updateDraftCount(row, folder) {
+    const total = Number(folder?.getTotalMessages?.(false)) || 0;
+    if (row.totalCount !== total) row.totalCount = total;
+    row.classList?.toggle?.('total', total > 0);
+    const badge = row.querySelector?.('.total-count');
+    if (badge) {
+      const text = total > 0 ? String(total) : '';
+      if (badge.textContent !== text) badge.textContent = text;
+    }
+  }
+  function tagRow(row) {
+    if (!row || row.dataset?.tagKey || row.dataset?.serverType) return;
+    const type = folderType(row);
+    if (type) {
+      if (row.dataset.gmFolderType !== type) row.dataset.gmFolderType = type;
+      if (type === 'drafts') {
+        const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(row.uri);
+        updateDraftCount(row, folder);
+      }
+      if (type === 'trash') {
+        const trashLabel = typeof gmText === 'function' ? gmText('Trash') : 'Trash';
+        if (row.name !== trashLabel) {
+          if (row._gmOriginalName === undefined) row._gmOriginalName = row.name;
+          row.name = trashLabel;
+        }
+        if (row.classList && !row.classList.contains('collapsed')) row.classList.add('collapsed');
+      }
+    } else if (row.dataset?.gmFolderType) {
+      delete row.dataset.gmFolderType;
+    }
+  }
+  function scan(root = tree) {
+    if (closed) return;
+    if (root.localName === 'li') tagRow(root);
+    for (const row of root.querySelectorAll?.('li') || []) tagRow(row);
+    const allList = win.folderPane?._modes?.all?.containerList;
+    if (allList?.children?.length === 1 && allList.children[0].classList?.contains('collapsed')) {
+      allList.children[0].classList.remove('collapsed');
+    }
+  }
+  const observer = win.MutationObserver ? new win.MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes || []) {
+        if (node.nodeType === 1) scan(node);
+      }
+    }
+  }) : null;
+  const folderListener = {
+    onFolderIntPropertyChanged(folder, property) {
+      if (closed || property !== 'TotalMessages' || !folder?.isSpecialFolder?.(flags.Drafts, false)) return;
+      for (const row of tree.querySelectorAll?.('[data-gm-folder-type="drafts"]') || []) {
+        if (row.uri === folder.URI || row._folder === folder) updateDraftCount(row, folder);
+      }
+    },
+  };
+  const intFlag = typeof Ci !== 'undefined' ? Ci.nsIFolderListener?.intPropertyChanged : null;
+  if (intFlag != null) mail?.mailSession?.AddFolderListener?.(folderListener, intFlag);
+  observer?.observe(tree, { childList: true, subtree: true });
+  scan();
+  return {
+    close() {
+      closed = true;
+      if (intFlag != null) mail?.mailSession?.RemoveFolderListener?.(folderListener);
+      observer?.disconnect();
+      for (const row of tree.querySelectorAll?.('[data-gm-folder-type]') || []) {
+        delete row.dataset.gmFolderType;
+        if (row._gmOriginalName !== undefined) {
+          row.name = row._gmOriginalName;
+          delete row._gmOriginalName;
+        }
+      }
+    },
+  };
+}
+
 function mailPaneReady(doc) {
   const win = doc.defaultView;
   return doc.readyState === 'complete' && !!win?.threadPane &&
@@ -302,7 +396,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const readers = new Map();
     const tagMenus=new Map();
     const pagedDocuments = new Map(), zoomWindows = new Map();
@@ -428,8 +522,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       loadSkin(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-hide-column-headers", !showColumnHeaders);
       const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
+      const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
+      doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
       const composeMenu=installComposeContextMenu(doc.defaultView);
       const reader = installReadingMode(doc.defaultView);
@@ -452,8 +548,9 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         snoozeOrder?.close();
         pages.close(); pagedDocuments.delete(doc); history.close(); zoom.close();
         doc.documentElement.removeAttribute("data-gm-label-icons");
+        doc.documentElement.removeAttribute("data-gm-folder-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
+        nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
@@ -645,6 +742,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setPreviewTrimming(value){previewTrimming=value;for(const controller of documents.values())controller.setPreviewTrimming?.(value);},
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
+      async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},
       async setShowNewMessageSymbol(enabled){showNewMessageSymbol=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);},
       async setPersonalIndicators(enabled){personalIndicators=enabled===true;for(const controller of documents.values())controller.setPersonalIndicators(personalIndicators);},
       async setThreadExpandArrows(enabled){threadExpandArrows=enabled===true;for(const controller of documents.values())controller.setThreadExpandArrows?.(threadExpandArrows);},

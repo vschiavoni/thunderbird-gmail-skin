@@ -2431,5 +2431,8 @@
   },
   "mouse_navigation_history_help": {
     "message": "Use your mouse Back and Forward buttons to step through open messages, inbox pages, label views, and folders (up to 50 steps per tab)."
+  },
+  "trash": {
+    "message": "Trash"
   }
 }
