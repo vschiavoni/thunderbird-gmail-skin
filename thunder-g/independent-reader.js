@@ -1312,7 +1312,7 @@ function installIndependentReader(win) {
   conversation.append(actions);
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
-  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '']);
+  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '',chipColors(tag.color, tag.key).foreground]);
   function refreshTags(){
     if(typeof deferLabelRefresh==='function' && deferLabelRefresh(refreshTags))return;
     return preserveVisibleMessage(drawTags);
@@ -1374,7 +1374,7 @@ function installIndependentReader(win) {
     if(typeof assignedTags!=='function')return;
     for(const tag of tags.values()) {
       if(!common.has(tag.key))continue;
-      const chip=text('span','tag',''),colors=chipColors(tag.color);chip.append(text('span','tag-label',tag.tag));
+      const chip=text('span','tag',''),colors=chipColors(tag.color, tag.key);chip.append(text('span','tag-label',tag.tag));
       chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
       chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);
       chip.title=tag.tag;bindLabelNavigation(chip,tag,win);
@@ -1677,7 +1677,7 @@ function installIndependentReader(win) {
       messageTagSignature=signature;
       messageTags.replaceChildren();
       for(const tag of tags){
-        const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color);
+        const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color, tag.key);
         chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
       chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);bindLabelNavigation(label,tag,win);
         const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);

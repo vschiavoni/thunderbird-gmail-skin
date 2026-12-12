@@ -1,5 +1,5 @@
-function conversationTagColors(color) {
-  return chipColors(color);
+function conversationTagColors(color, key) {
+  return chipColors(color, key);
 }
 function conversationTitleLabels(lists) {
   const tags = new Map();
@@ -25,7 +25,7 @@ function installConversationStyle(win, css, resolveTags = null, removeLabel = nu
     const lists=[...win.document.querySelectorAll('ul[is="message-tags"]')];
     const common=commonLabelKeys(lists.map(item=>conversationTitleLabels([item])));
     const labels = conversationTitleLabels([list]).filter(tag=>!common.has(tag.key));
-    const signature = JSON.stringify(labels);
+    const signature = JSON.stringify(labels.map(tag => [tag, labelForeground(tag.color, tag.key)]));
     const previous = messageChips.get(list);
     if (previous?.signature === signature && previous.node.parentNode === header) return;
     previous?.node.remove();
@@ -37,7 +37,7 @@ function installConversationStyle(win, css, resolveTags = null, removeLabel = nu
       chip.textContent = tag.name;
       chip.title = tag.name;
       bindLabelNavigation(chip,tag,win);
-      const colors = conversationTagColors(tag.color);
+      const colors = conversationTagColors(tag.color, tag.key);
       chip.style.setProperty('--gm-tag-bg',colors.background);
       chip.style.setProperty('--gm-tag-fg',colors.foreground);
       const remove = win.document.createElement('button');
@@ -94,7 +94,7 @@ function installConversationStyle(win, css, resolveTags = null, removeLabel = nu
     const common=commonLabelKeys(lists.map(list=>conversationTitleLabels([list])));
     const labels = conversationTitleLabels(lists).filter(tag=>common.has(tag.key));
     for(const list of lists)renderMessageTags(list);
-    const signature = JSON.stringify(labels.map(tag=>[tag.key,tag.name,tag.color]));
+    const signature = JSON.stringify(labels.map(tag=>[tag.key,tag.name,tag.color,labelForeground(tag.color,tag.key)]));
     if (signature === titleSignature) return;
     titleSignature = signature;
     titleChips?.remove();
@@ -106,7 +106,7 @@ function installConversationStyle(win, css, resolveTags = null, removeLabel = nu
       chip.textContent = tag.name;
       gmBindValue(chip, "title", () => tag.name + gmText(" — present in this conversation"));
       bindLabelNavigation(chip,tag,win);
-      const colors = conversationTagColors(tag.color);
+      const colors = conversationTagColors(tag.color, tag.key);
       chip.style.setProperty('--gm-tag-bg',colors.background);
       chip.style.setProperty('--gm-tag-fg',colors.foreground);
       const remove=win.document.createElement('button');remove.type='button';
@@ -288,7 +288,7 @@ function installNativeSummaryStyle(win, mail = MailServices) {
     for(const node of doc.querySelectorAll('#messageList .tag')) {
       if(!originals.has(node))originals.set(node,node.getAttribute('style'));
       const tag=tags.find(tag=>tag.tag===node.dataset.tag);
-      const colors=chipColors(tag?.color);
+      const colors=chipColors(tag?.color, tag?.key);
       if(node.style.getPropertyValue('--gm-summary-tag-bg')!==colors.background)
         node.style.setProperty('--gm-summary-tag-bg',colors.background);
       if(node.style.getPropertyValue('--gm-summary-tag-fg')!==colors.foreground)

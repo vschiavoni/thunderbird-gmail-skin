@@ -1,4 +1,24 @@
 {
+  "label_color_preview_caption": {
+    "message": "Preview label color",
+    "description": "Preview label color"
+  },
+  "label_invalid_hex": {
+    "message": "Enter a HEX color such as #1a73e8.",
+    "description": "Enter a HEX color such as #1a73e8."
+  },
+  "label_background_color": {
+    "message": "Background color",
+    "description": "Background color"
+  },
+  "label_text_color": {
+    "message": "Text color",
+    "description": "Text color"
+  },
+  "label_apply_color": {
+    "message": "Apply",
+    "description": "Apply"
+  },
   "conversation_preparation": {
     "message": "Prepare likely next conversations (experimental)"
   },

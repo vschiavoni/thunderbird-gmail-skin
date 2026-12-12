@@ -1477,6 +1477,7 @@ function installReadingMode(win) {
       syncBulk();
     },
     setDraftOpener(opener,resolver) { draftOpener = typeof opener === 'function' ? opener : null; draftResolver=typeof resolver==='function'?resolver:null; },
+    refreshLabels() { if (active && useIndependent) independent?.refresh(); },
     setIndependent(enabled) {
       if (useIndependent === (enabled === true)) return;
       if (active) leave(true);

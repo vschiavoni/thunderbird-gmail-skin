@@ -1,4 +1,24 @@
 {
+  "label_color_preview_caption": {
+    "message": "Anteprima colore etichetta",
+    "description": "Preview label color"
+  },
+  "label_invalid_hex": {
+    "message": "Inserisci un colore HEX come #1a73e8.",
+    "description": "Enter a HEX color such as #1a73e8."
+  },
+  "label_background_color": {
+    "message": "Colore di sfondo",
+    "description": "Background color"
+  },
+  "label_text_color": {
+    "message": "Colore del testo",
+    "description": "Text color"
+  },
+  "label_apply_color": {
+    "message": "Applica",
+    "description": "Apply"
+  },
   "conversation_preparation": {
     "message": "Prepara le prossime conversazioni probabili (sperimentale)"
   },

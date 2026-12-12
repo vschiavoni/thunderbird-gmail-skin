@@ -93,3 +93,31 @@ test('bulk selection uses native selected label rows only, and unselected menus 
  assert.deepEqual(Array.from(scope.selectedSidebarLabelKeys(tree,a)),['p','x']);
  assert.deepEqual(Array.from(scope.selectedSidebarLabelKeys(tree,{dataset:{tagKey:'o'}})),['o']);
 });
+
+test('custom text follows its label and background, including text-only edits and reset', () => {
+  const {prefs, service, values} = bulkFixture();
+  prefs.clearUserPref = key => values.delete(key);
+  const context = require('./localization-context.cjs').createContext({Services: {prefs}});
+  for (const file of ['label-menu.js', 'labels.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../thunder-g', file), 'utf8'), context);
+  }
+  const set = changes => context.applyBulkLabelChanges(service, prefs, ['p'], changes);
+  set({color: '#abcdef', foreground: '#434343'});
+  assert.equal(context.labelForeground('#ABCDEF', 'p'), '#434343');
+  assert.equal(context.labelForeground('#abcdef', 'x'), '');
+  assert.equal(context.labelForeground('#ff0000', 'p'), '');
+  set({color: '#abcdef', foreground: '#000000'});
+  assert.match(context.chipColors('#abcdef', 'p').foreground, /#000000/);
+  set({color: ''});
+  assert.equal(context.labelForeground('#abcdef', 'p'), '');
+});
+
+test('failed native color update restores the previous text choice', () => {
+  const {prefs, service, values} = bulkFixture((kind, key, value) => kind === 'color' && value === '#abcdef');
+  prefs.clearUserPref = key => values.delete(key);
+  const original = new Map(values);
+  assert.throws(() => scope.applyBulkLabelChanges(service, prefs, ['p'], {
+    color: '#abcdef', foreground: '#ffffff'
+  }), /write failed/);
+  assert.deepEqual(values, original);
+});

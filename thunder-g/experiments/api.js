@@ -620,7 +620,11 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         else controller.refresh();
       }
     };
-    const observer = { observe: refresh };
+    const observer = { observe() {
+      refresh();
+      for (const reader of readers.values()) reader.refreshLabels?.();
+      for (const controller of conversationDocuments.values()) controller.refresh();
+    } };
     const tagChanges = {
       msgPropertyChanged(header, property) {
         if (closed || !["keywords", "label"].includes(property)) return;
@@ -696,6 +700,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         const doc = findFolderSettingsDocument(Services.wm.getEnumerator("mail:3pane"));
         if (!doc) throw new Error("Open a mail tab to configure the sidebar.");
         return nativeFolderSettings(doc, action, enabled);
+      Services.prefs.removeObserver(LABEL_TEXT_PREF, observer);
       },
       async labelBackup(action,data){
         try{
@@ -849,3 +854,4 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     }}};
   }
 };
+        Services.prefs.addObserver(LABEL_TEXT_PREF, observer);

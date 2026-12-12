@@ -10,15 +10,29 @@ function assignedTags(header, tags) {
   return tags.filter(tag => keys.has(tag.key));
 }
 
-function chipColors(color) {
+function labelForeground(color, key) {
+  if (!key || !color || typeof Services === 'undefined') return '';
+  const pair = Services.prefs.getStringPref(LABEL_TEXT_PREF + key, '');
+  return /^#[a-f0-9]{6}#[a-f0-9]{6}$/i.test(pair) && pair.startsWith(color.toLowerCase()) ? pair.slice(7) : '';
+}
+
+function labelRGB(color) {
   const valid = /^#[0-9a-f]{6}$/i.test(color || "");
-  const rgb = valid ? [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16)) : [128,134,139];
+  return valid ? [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16)) : [128,134,139];
+}
+
+function needsWhiteText(rgb) {
   const luminance=rgb.map(value=>{
     const channel=value/255;
     return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
   }).reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+  return luminance <= .179;
+}
+
+function chipColors(color, key) {
+  const rgb = labelRGB(color);
   const background=`rgb(${rgb.join(', ')})`;
-  const foreground=luminance>.179?'rgb(0, 0, 0)':'rgb(255, 255, 255)';
+  const foreground = labelForeground(color, key) || (needsWhiteText(rgb) ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
   return {
     background:`light-dark(${background}, ${background})`,
     foreground:`light-dark(${foreground}, ${foreground})`
@@ -33,7 +47,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   function readDefinitions(){
     const hidden=hiddenMessageLabelKeys(labelPrefs);
     const visible=MailServices.tags.getAllTags().filter(tag=>!hidden.has(tag.key));
-    const signature=JSON.stringify(visible.map(tag=>[tag.key,tag.tag,tag.color]));
+    const signature=JSON.stringify(visible.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
     if(signature===definitionSignature)return;
     definitionSignature=signature;
     definitions=new Map(visible.map((tag,index)=>[tag.key,{tag,index}]));
@@ -117,7 +131,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       // Look up only assigned keys, retaining Thunderbird's label order.
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
         .sort((a,b)=>a.index-b.index).map(item=>item.tag);
-      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color]));
+      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
       rendered.set(row,{revision,keywords,legacy,signature});
       if(existing && previous?.signature===signature)return;
     } catch (_) {existing?.remove();return;}
@@ -133,7 +147,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       chip.textContent = tag.tag;
       chip.title = tag.tag;
       bindLabelNavigation(chip,tag,window);
-      const colors = chipColors(tag.color);
+      const colors = chipColors(tag.color, tag.key);
       chip.style.setProperty("--gm-chip-bg", colors.background);
       chip.style.setProperty("--gm-chip-fg", colors.foreground);
       container.append(chip);
