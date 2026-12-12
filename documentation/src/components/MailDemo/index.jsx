@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import defaultLogo from './assets/logo.png';
+import defaultLogo from './assets/logo-64.webp';
 import { initialMail, LABELS, LABEL_COLORS, searchMail } from './model';
 import styles from './styles.module.css';
 import DemoIcon from './DemoIcon';

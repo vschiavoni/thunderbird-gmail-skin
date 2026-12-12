@@ -121,7 +121,20 @@ function installSidebarLabelMenu(win,service,prefs) {
   function apply(changes){applyBulkLabelChanges(service,prefs,currentKeys,changes);panel.hidePopup();}
   function text(value){const node=doc.createElement('p');gmBindAction(node,'textContent',value);content.append(node);return node;}
   function failure(error){const node=text(error.message || gmText("The label could not be updated."));node.setAttribute('role','alert');}
-  function button(label,action){const node=doc.createElement('button');node.type='button';gmBindAction(node,'textContent',label);node.addEventListener('click',()=>{try{action();}catch(error){failure(error);}});content.append(node);return node;}
+  function button(label, action) {
+    const node = doc.createElement('button');
+    node.type = 'button';
+    gmBindAction(node, 'textContent', label);
+    node.addEventListener('click', () => {
+      try {
+        action();
+      } catch (error) {
+        failure(error);
+      }
+    });
+    content.append(node);
+    return node;
+  }
   function separator(){content.append(doc.createElement('hr'));}
   function home(){
     const item=tag(),items=targets(),bulk=items.length>1;content.replaceChildren();gmBindAttribute(panel, 'aria-label', () => bulk?gmText("Options for $1 selected labels", items.length):gmText("Options for $1", item.tag));
@@ -249,7 +262,19 @@ function installSidebarLabelMenu(win,service,prefs) {
     const more=doc.createElement('button');more.type='button';more.className='gm-label-more';more.textContent='⋮';gmBindAttribute(more, 'aria-label', () => gmText("Options for $1", item.tag));more.setAttribute('aria-haspopup','true');more.setAttribute('aria-expanded','false');
     more.addEventListener('mousedown',event=>event.stopPropagation());
     more.addEventListener('keydown',event=>{if(['Enter',' ','ArrowDown'].includes(event.key)){event.preventDefault();event.stopPropagation();more.click();}});
-    more.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();currentKey=row.dataset.tagKey;currentKeys=selectedSidebarLabelKeys(doc.getElementById('folderTree'),row);try{home();more.setAttribute('aria-expanded','true');panel.openPopup(more,'after_start',0,0,false,false);}catch(error){console.error(error);}});
+    more.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      currentKey = row.dataset.tagKey;
+      currentKeys = selectedSidebarLabelKeys(doc.getElementById('folderTree'), row);
+      try {
+        home();
+        more.setAttribute('aria-expanded', 'true');
+        panel.openPopup(more, 'after_start', 0, 0, false, false);
+      } catch (error) {
+        console.error(error);
+      }
+    });
     row.querySelector(':scope > .container').append(more);buttons.add(more);
   },close(){panel.hidePopup();panel.remove();style.remove();for(const more of buttons)more.remove();buttons.clear();}};
 }

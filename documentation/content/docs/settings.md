@@ -233,11 +233,11 @@ has no unread messages or the sidebar is expanded.
 
 ## Sidebar options
 
-Under **Inbox → Sidebar options**, configure folder modes, native display controls and section order. These replace the ellipsis menus previously shown beside Compose and folder headings. The Labels **+** button still creates a label.
+Under **Inbox → Sidebar options**, choose which folder modes appear, show or hide message counts, folder sizes and the folder header, and reorder sidebar sections. These replace the ellipsis menus previously shown beside Compose and folder headings. The Labels **+** button still creates a label.
 
 ## Mark messages as read
 
-Under **Conversations → Mark messages as read**, choose Immediately, After 1/3/20 seconds, or Never. This changes Thunderbird’s native preference. Existing timing remains unchanged until you select a new value. Pending read timers are canceled on a setting change and when leaving an open conversation.
+Under **Conversations → Mark messages as read**, choose **Immediately**, a delay of **1**, **3** or **20 seconds**, or **Never**. Thunder-G uses your existing Thunderbird preference until you choose a new value. Your choice persists across restarts and also applies in Thunderbird’s native reader. Changing the setting or leaving an open conversation cancels pending read timers.
 
 ## Experimental in-place search
 

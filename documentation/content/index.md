@@ -64,6 +64,7 @@ See the [FAQ](guides/faq.md) for details and the
 - [Labels](docs/labels.md), [search operators](docs/search.md) and [label backup](docs/label-backup.md)
 - [Recovery and support](guides/recovery-and-support.md)
 - [Troubleshooting](docs/troubleshooting.md) and [updates/removal](docs/updates.md)
+- [Developer Guide](guides/developer-guide.md) for marketplace builds, release checks and the manual compatibility history.
 - [Development](docs/development.md), [contributing](guides/contributing.md) and [changelog](CHANGELOG.md)
 - [Build and GitHub Pages](guides/website-and-hosting.md)
 - [Documentation coverage and validation limits](guides/documentation-status.md)

@@ -4,8 +4,10 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 
@@ -44,14 +46,20 @@ def main():
     try:
         edits = plan_release(ROOT, args.version)
         outputs = [ROOT / ('thunder-g-' + args.version + suffix) for suffix in
-                   ['.xpi', '.xpi.sha256', '-source.zip', '-source.zip.sha256']]
+                   ['.xpi', '-marketplace.xpi', '.xpi.sha256', '-source.zip', '-source.zip.sha256']]
         outputs.append(ROOT / 'updates.json')
         if any(path.exists() for path in outputs[:-1]):
             raise ValueError('Target release artifacts already exist; move them before preparing this release.')
         if args.dry_run:
             print('Would update manifest, move Unreleased notes to ' + args.version +
-                  ', run tests, and create XPI/source ZIP, SHA-256 checksums and updates.json. No files changed.')
+                  ', run tests, build both XPIs, lint the marketplace XPI, and generate release metadata and sources.')
             return
+        git_dir = subprocess.check_output(
+            ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=ROOT, text=True
+        ).strip()
+        linter = Path(git_dir) / 'webext-linter'
+        if not (linter / 'verify.js').is_file() or not (linter / 'node_modules').is_dir():
+            raise ValueError('Install the Thunderbird linter as described in the Developer Guide before preparing a release.')
         subprocess.run(['node', '--test', *map(str, sorted((ROOT / 'tests').glob('*.test.cjs')))], check=True)
         subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT / 'tests'), '-p', '*_test.py'], check=True)
         originals = {path: path.read_bytes() for path in edits}
@@ -61,6 +69,12 @@ def main():
             for path, text in edits.items():
                 path.write_text(text)
             subprocess.run([sys.executable, str(ROOT / 'build.py')], check=True)
+            # The linter extracts its review files beside the input XPI.
+            with TemporaryDirectory() as review_dir:
+                marketplace = ROOT / f'thunder-g-{args.version}-marketplace.xpi'
+                review_xpi = shutil.copyfile(marketplace, Path(review_dir) / marketplace.name)
+                subprocess.run(['node', 'verify.js', str(review_xpi), '--allow-experiments',
+                                '--cdn-lib-lookup', 'false'], cwd=linter, check=True)
             subprocess.run([sys.executable, str(ROOT / 'package.py')], check=True)
             subprocess.run([sys.executable, str(ROOT / 'release_assets.py'), '--tag', 'v' + args.version], check=True)
         except Exception:

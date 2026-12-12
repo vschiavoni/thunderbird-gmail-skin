@@ -239,7 +239,16 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
     for(const [button,handler] of createButtons)if(button.isConnected===false){button.removeEventListener('click',handler,true);createButtons.delete(button);}
     const list=mode?.containerList;
     if(!list?.isConnected){
-      if(currentList && !currentList.isConnected){saved.clear();rowStates.clear();uriKeys.clear();unread.clear();currentList=null;rowsDirty=true;more?.remove();menu.prune?.();}
+      if (currentList && !currentList.isConnected) {
+        saved.clear();
+        rowStates.clear();
+        uriKeys.clear();
+        unread.clear();
+        currentList = null;
+        rowsDirty = true;
+        more?.remove();
+        menu.prune?.();
+      }
       return;
     }
     if(currentList!==list){currentList=list;rowsDirty=true;}
@@ -308,7 +317,18 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
     more?.remove();moreStyle?.remove();
     for(const [row,state] of rowStates){row.classList.remove('gm-sidebar-hidden');row.classList.toggle('unselectable',state.unselectable);if(state.aria===null)row.removeAttribute('aria-hidden');else row.setAttribute('aria-hidden',state.aria);}
     const list=win.folderPane?._modes?.tags?.containerList;
-    if(list?.isConnected)for(const tag of mailServices.tags.getAllTags()){const row=saved.get(tag.key);if(!row)continue;list.append(row);row.name=tag.tag;row.fullName=tag.tag;delete row.dataset.gmNestedLabel;delete row.dataset.gmUncoloredLabel;if(counts && row.folder)row.unreadCount=row.folder.getNumUnread(row.classList.contains('collapsed'));}
+    if (list?.isConnected)
+      for (const tag of mailServices.tags.getAllTags()) {
+        const row = saved.get(tag.key);
+        if (!row) continue;
+        list.append(row);
+        row.name = tag.tag;
+        row.fullName = tag.tag;
+        delete row.dataset.gmNestedLabel;
+        delete row.dataset.gmUncoloredLabel;
+        if (counts && row.folder)
+          row.unreadCount = row.folder.getNumUnread(row.classList.contains('collapsed'));
+      }
     for(const [node,previous] of vocabulary){if(!previous.tooltip)node.textContent=previous.text;for(const [name,value] of previous.attributes){if(value===null)node.removeAttribute(name);else node.setAttribute(name,value);}}
     for(const [button,handler] of createButtons)button.removeEventListener('click',handler,true);
     createButtons.clear();vocabulary.clear();saved.clear();rowStates.clear();uriKeys.clear();unread.clear();hierarchy=[];definitions=[];

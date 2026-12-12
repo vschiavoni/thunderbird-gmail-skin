@@ -60,8 +60,23 @@ function registerInboxRowUpdates(win,render,afterFlush=()=>{}){
     if(state.frame===null)state.frame=win.requestAnimationFrame(flush);
   }
   return {
-    row:row=>request(row),where:filter=>request(null,filter),all:()=>request(null,null,true),
-    close(){if(closed)return;closed=true;state.pending.delete(client);if(!state.pending.size && state.frame!==null){win.cancelAnimationFrame(state.frame);state.frame=null;}if(--state.users===0){if(state.frame!==null)win.cancelAnimationFrame(state.frame);state.pending.clear();inboxRowUpdates.delete(win);}}
+    row: (row) => request(row),
+    where: (filter) => request(null, filter),
+    all: () => request(null, null, true),
+    close() {
+      if (closed) return;
+      closed = true;
+      state.pending.delete(client);
+      if (!state.pending.size && state.frame !== null) {
+        win.cancelAnimationFrame(state.frame);
+        state.frame = null;
+      }
+      if (--state.users === 0) {
+        if (state.frame !== null) win.cancelAnimationFrame(state.frame);
+        state.pending.clear();
+        inboxRowUpdates.delete(win);
+      }
+    }
   };
 }
 
@@ -991,7 +1006,19 @@ function installInboxIdleActions(win,reader=null) {
     refresh.setAttribute('data-gm-refresh-feedback','true');loading.hidden=false;
     refreshTimer=win.setTimeout(()=>{refreshTimer=null;refresh.removeAttribute('data-gm-refresh-feedback');},300);
     refreshing=true;
-    const finish=error=>{refreshing=false;refreshJob=null;if(error && refreshTimer!==null){win.clearTimeout(refreshTimer);refreshTimer=null;refresh.removeAttribute('data-gm-refresh-feedback');}if(!closed){loading.hidden=true;gmBindValue(refresh,'title',()=>error?.message || gmText("Refresh"));}};
+    const finish = (error) => {
+      refreshing = false;
+      refreshJob = null;
+      if (error && refreshTimer !== null) {
+        win.clearTimeout(refreshTimer);
+        refreshTimer = null;
+        refresh.removeAttribute('data-gm-refresh-feedback');
+      }
+      if (!closed) {
+        loading.hidden = true;
+        gmBindValue(refresh, 'title', () => error?.message || gmText('Refresh'));
+      }
+    };
     const main=win.browsingContext?.topChromeWindow;
     try{
       if(!main)throw new Error(gmText("Mail refresh is unavailable."));
@@ -1113,11 +1140,33 @@ function installInboxIdleActions(win,reader=null) {
   alignmentTree?.addEventListener?.('viewchange',alignCheckbox);
   alignmentTree?.addEventListener?.('rowcountchange',alignCheckbox);
   alignCheckbox();
-  return {close(){closed=true;cancelRefresh();win.removeEventListener?.('folderURIChanged',cancelRefresh);if(refreshTimer!==null)win.clearTimeout(refreshTimer);loading.remove();win.removeEventListener?.('gm-label-navigation',syncLabelBack);reader?.setSelectionControl?.(null);alignmentObserver?.disconnect();
-    for(const name of ['select','viewchange','rowcountchange','gm-page-changed','gm-selection-cleared'])alignmentTree?.removeEventListener?.(name,syncSelection);
-    alignmentTree?.removeEventListener?.('viewchange',alignCheckbox);
-    alignmentTree?.removeEventListener?.('rowcountchange',alignCheckbox);
-    if(selectionFrame!==null)win.cancelAnimationFrame(selectionFrame);popup.hidePopup();popup.remove();bar.remove();style.remove();}};
+  return {
+    close() {
+      closed = true;
+      cancelRefresh();
+      win.removeEventListener?.('folderURIChanged', cancelRefresh);
+      if (refreshTimer !== null) win.clearTimeout(refreshTimer);
+      loading.remove();
+      win.removeEventListener?.('gm-label-navigation', syncLabelBack);
+      reader?.setSelectionControl?.(null);
+      alignmentObserver?.disconnect();
+      for (const name of [
+        'select',
+        'viewchange',
+        'rowcountchange',
+        'gm-page-changed',
+        'gm-selection-cleared'
+      ])
+        alignmentTree?.removeEventListener?.(name, syncSelection);
+      alignmentTree?.removeEventListener?.('viewchange', alignCheckbox);
+      alignmentTree?.removeEventListener?.('rowcountchange', alignCheckbox);
+      if (selectionFrame !== null) win.cancelAnimationFrame(selectionFrame);
+      popup.hidePopup();
+      popup.remove();
+      bar.remove();
+      style.remove();
+    }
+  };
 }
 
 function installComposeLabel(doc) {
@@ -1555,7 +1604,16 @@ function installFolderPaneToggle(win) {
       entry={brand,style,menu,handlers,activeDocument,tabs,refresh,users:0};gmToolbarBrands.set(toolbar,entry);
     }
     toolbarEntry=entry;entry.handlers.set(doc,{toggle,sync});entry.users++;
-    releaseBrand=()=>{entry.handlers.delete(doc);if(--entry.users===0){entry.tabs?.removeEventListener('TabSelect',entry.refresh);entry.menu.remove();entry.brand.remove();entry.style.remove();gmToolbarBrands.delete(toolbar);}else entry.refresh();};
+    releaseBrand = () => {
+      entry.handlers.delete(doc);
+      if (--entry.users === 0) {
+        entry.tabs?.removeEventListener('TabSelect', entry.refresh);
+        entry.menu.remove();
+        entry.brand.remove();
+        entry.style.remove();
+        gmToolbarBrands.delete(toolbar);
+      } else entry.refresh();
+    };
   }else body.append(button,brand);
   sync();
   return {close(){

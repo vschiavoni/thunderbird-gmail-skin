@@ -12,10 +12,7 @@ for labels, local search, the reader or snooze.
 
 ## Which clients and platforms work?
 
-Use the [compatibility table](../README.md#compatibility) for the declared version
-range and combinations actually tested. Admitting a version is not evidence that
-every feature has been tested there. Betterbird has its own recorded
-version/platform checks.
+See the [declared Thunderbird range](../README.md#compatibility) for installation compatibility. The [manual test history](developer-guide.md#manual-test-history) lists the Thunderbird and Betterbird versions, platforms and workflows checked.
 
 ## Do I need Python, Node.js or Bun?
 

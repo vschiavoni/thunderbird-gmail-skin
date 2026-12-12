@@ -10,8 +10,7 @@ you do not need a Gmail account or a Google connection.
 
 ## Check your client and install
 
-1. Check the [compatibility table](../README.md#compatibility). It distinguishes
-   the declared version range from client/platform combinations actually tested.
+1. Check the [declared Thunderbird range](../README.md#compatibility). For Betterbird or platform-specific results, see the [manual test history](developer-guide.md#manual-test-history).
 2. Download the `.xpi` from the project's
    [latest release](https://github.com/vschiavoni/thunderbird-gmail-skin/releases/latest).
 3. In Thunderbird or Betterbird, open **Add-ons Manager → gear → Install Add-on

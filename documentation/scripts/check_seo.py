@@ -1,5 +1,6 @@
 """Check rendered metadata, canonical URLs, JSON-LD and preview indexing policy."""
 import json
+import re
 import struct
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ class Page(HTMLParser):
         self.title = ''
         self.metas = []
         self.canonicals = []
+        self.agent_indexes = []
         self.schemas = []
         self.h1_count = 0
         self.in_title = False
@@ -32,6 +34,8 @@ class Page(HTMLParser):
             self.metas.append(attrs)
         if tag == 'link' and attrs.get('rel') == 'canonical':
             self.canonicals.append(attrs.get('href'))
+        if tag == 'link' and attrs.get('rel') == 'describedby' and attrs.get('type') == 'text/plain':
+            self.agent_indexes.append(attrs.get('href'))
         if tag == 'script' and attrs.get('type') == 'application/ld+json':
             self.in_schema = True
             self.schema_text = ''
@@ -63,6 +67,8 @@ def check(output, origin, base_path, indexable):
     for file in pages:
         route = file.relative_to(output).as_posix()
         page = Page(file.read_text())
+        expected_indexes = [urlparse(root_url).path + 'llms.txt'] if indexable else []
+        assert page.agent_indexes == expected_indexes, f'{route}: incorrect llms.txt discovery link'
         robots = ','.join(page.meta('robots')).lower()
         utility = route in {'404.html', 'search/index.html', 'search.html'}
         if not indexable or utility:
@@ -115,6 +121,16 @@ def check(output, origin, base_path, indexable):
             assert len(articles) == 1 and articles[0]['headline'], f'{route}: missing article schema'
             assert articles[0]['url'].rstrip('/') == canonical.rstrip('/'), f'{route}: mismatched schema URL'
             assert articles[0]['description'] == description[0], f'{route}: mismatched schema description'
+    agent_index = output / 'llms.txt'
+    if indexable:
+        contents = agent_index.read_text()
+        assert contents.startswith('# Thunder-G documentation\n'), 'Missing documentation index heading'
+        entries = re.findall(r'^- \[.+?\]\((https?://[^)]+)\): (.+)$', contents, re.M)
+        urls = [url.rstrip('/') for url, description in entries]
+        assert len(urls) == len(set(urls)), 'Duplicate llms.txt entry'
+        assert set(urls) == canonical_urls - {root_url.rstrip('/')}, 'llms.txt differs from the published documentation'
+    else:
+        assert not agent_index.exists(), 'Unexpected llms.txt in preview'
     sitemap = output / 'sitemap.xml'
     if indexable:
         assert sitemap.is_file(), 'Missing production sitemap'

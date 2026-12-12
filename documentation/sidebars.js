@@ -9,6 +9,6 @@ module.exports = {documentation: [
     'guides/sender-logos',
   ]},
   {type: 'category', label: 'Help and privacy', items: ['guides/recovery-and-support', 'docs/troubleshooting', 'docs/updates', 'guides/privacy']},
-  {type: 'category', label: 'Development', items: ['docs/development', 'integrations/README', 'guides/contributing', 'guides/releasing', 'guides/documentation-status', 'guides/website-and-hosting']},
+  {type: 'category', label: 'Development', items: ['guides/developer-guide', 'docs/development', 'integrations/README', 'guides/contributing', 'guides/releasing', 'guides/documentation-status', 'guides/website-and-hosting']},
   'CHANGELOG',
 ]};

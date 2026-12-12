@@ -9,7 +9,7 @@ including Unreleased changes and the modules bundled by `build.py`. Installed
 releases may differ: consult the changelog rather than assuming every checkout
 feature is already in the latest XPI. They are not a claim that every procedure
 has been manually tested on every client/platform. The
-[compatibility table](../README.md#compatibility) records the project's tested combinations.
+[manual test history](../guides/developer-guide.md#manual-test-history) records the project's tested combinations.
 
 ## User workflows
 

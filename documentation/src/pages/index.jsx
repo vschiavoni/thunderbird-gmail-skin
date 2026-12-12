@@ -2,11 +2,12 @@ import React from "react";
 import Head from '@docusaurus/Head';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import {websiteData, softwareData, serializeStructuredData} from '../utils/structuredData';
-import MailDemo from "../components/MailDemo";
+const MailDemo = React.lazy(() => import("../components/MailDemo"));
 import Layout from "@theme/Layout";
 import Link from "@docusaurus/Link";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 import styles from "./index.module.css";
+const description = "Use Thunder-G to organize your existing Thunderbird mail with Gmail-style labels, search and snooze. Try the interactive demo or follow the installation guide.";
 const releaseUrl = "https://github.com/vschiavoni/thunderbird-gmail-skin/releases/latest";
 function Icon({
   name,
@@ -49,11 +50,37 @@ const features = [{
   cta: "How snooze works",
   className: "featureGreen"
 }];
+function DeferredMailDemo({logoSrc}) {
+  const container = React.useRef(null);
+  const [visible, setVisible] = React.useState(false);
+  React.useEffect(() => {
+    if (!window.IntersectionObserver) {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, {rootMargin: '96px'});
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={container} className={styles.demoSpace}>
+    {visible && <React.Suspense fallback={null}><MailDemo logoSrc={logoSrc} /></React.Suspense>}
+    <noscript>Enable JavaScript to try the interactive mail demo.</noscript>
+  </div>;
+}
+
 export default function Home() {
   const {siteConfig} = useDocusaurusContext();
+  const imageBase = useBaseUrl('/img/');
+  const heroSrcSet = [160, 384, 768].map(width => `${imageBase}logo-${width}.webp ${width}w`).join(', ');
+  const heroSizes = '(max-width: 600px) 130px, (max-width: 900px) 36vw, 370px';
   const structuredData = {'@context': 'https://schema.org', '@graph': [websiteData(siteConfig), softwareData(siteConfig)]};
-  return <Layout noFooter title="Thunder-G" description={"Thunder-G adds a Gmail-inspired interface to Thunderbird and Betterbird, with labels, conversation reading and in-window writing."}>
-      <Head><meta name="twitter:title" content="Thunder-G"/><meta name="twitter:description" content="Thunder-G adds a Gmail-inspired interface to Thunderbird and Betterbird, with labels, conversation reading and in-window writing."/><script type="application/ld+json">{serializeStructuredData(structuredData)}</script></Head>
+  return <Layout noFooter title="Thunder-G" description={description}>
+      <Head><meta name="twitter:title" content="Thunder-G"/><meta name="twitter:description" content={description}/><script type="application/ld+json">{serializeStructuredData(structuredData)}</script></Head>
       <main className={styles.home}>
         <section className={styles.hero} aria-labelledby="home-title">
           <div className={styles.editionLine}>
@@ -76,7 +103,7 @@ export default function Home() {
             </div>
             <div className={styles.heroArtwork}>
               <span className={styles.logoOrbit}>
-                <img className={styles.heroLogo} src={useBaseUrl("/img/logo.png")} alt="Thunder-G" width="1280" height="1280" fetchPriority="high" />
+                <img className={styles.heroLogo} src={imageBase + 'logo-384.webp'} srcSet={heroSrcSet} sizes={heroSizes} alt="Thunder-G" width="384" height="384" fetchPriority="high" />
               </span>
             </div>
           </div>
@@ -91,7 +118,7 @@ export default function Home() {
             <span>{"MAIL PREVIEW"}</span>
             <span>{"Sample mail · no account required"}</span>
           </div>
-          <MailDemo />
+          <DeferredMailDemo logoSrc={imageBase + 'logo-64.webp'} />
         </section>
         <section className={styles.foundation} aria-label={"Built for your existing email"}>
           <span>{"Installation & compatibility"}</span>
@@ -185,8 +212,8 @@ export default function Home() {
             </details>
             <details>
               <summary>{"Does it work with Thunderbird and Betterbird?"}</summary>
-              <p>{" Yes. See the supported Thunderbird and Betterbird versions, platform details and testing limits in the"}{" "}
-                <Link to="/overview#compatibility">{"compatibility table"}</Link>.
+              <p>Check the <Link to="/overview#compatibility">declared Thunderbird range</Link> and the{" "}
+                <Link to="/guides/developer-guide#manual-test-history">manual test history for Thunderbird and Betterbird</Link>.
               </p>
             </details>
             <details>
@@ -231,7 +258,7 @@ export default function Home() {
             </div>
           </div>
           <div className={styles.footerWordmark} aria-label={"Thunder-G"}>
-            <img src={useBaseUrl("/img/logo.png")} alt="" />
+            <img src={imageBase + 'logo-160.webp'} alt="" loading="lazy" width="160" height="160" />
             <span>{"Thunder-G"}<span className={styles.footerDot}>.</span>
             </span>
           </div>

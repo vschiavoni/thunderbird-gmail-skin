@@ -89,7 +89,30 @@ function createSnoozeOrder() {
     const unsubscribe=thunderGSnooze.subscribe(changed);
     // Some native views complete their asynchronous load after folderURIChanged.
     const timer=win.setInterval(()=>refresh(false),2000);panes.add(win);refresh();
-    return {close(){if(notifications && addedFlag)notifications.removeListener(listener);unsubscribe();win.clearInterval(timer);win.removeEventListener('folderURIChanged',changed);panes.delete(win);if(owns(win.gDBView?.curCustomColumn))win.gViewWrapper.sort('dateCol',win.gDBView.sortOrder);}};
+    return {
+      close() {
+        if (notifications && addedFlag) notifications.removeListener(listener);
+        unsubscribe();
+        win.clearInterval(timer);
+        win.removeEventListener('folderURIChanged', changed);
+        panes.delete(win);
+        if (owns(win.gDBView?.curCustomColumn)) win.gViewWrapper.sort('dateCol', win.gDBView.sortOrder);
+      }
+    };
   }
-  return {attach,close(){for(const win of panes){try{if(owns(win.gDBView?.curCustomColumn))win.gViewWrapper.sort('dateCol',win.gDBView.sortOrder);}catch(_){/* A closed mail tab has no live view to restore. */}}panes.clear();for(const id of columns)if(owns(id))ThreadPaneColumns.removeCustomColumn(id);}};
+  return {
+    attach,
+    close() {
+      for (const win of panes) {
+        try {
+          if (owns(win.gDBView?.curCustomColumn))
+            win.gViewWrapper.sort('dateCol', win.gDBView.sortOrder);
+        } catch (_) {
+          /* A closed mail tab has no live view to restore. */
+        }
+      }
+      panes.clear();
+      for (const id of columns) if (owns(id)) ThreadPaneColumns.removeCustomColumn(id);
+    }
+  };
 }

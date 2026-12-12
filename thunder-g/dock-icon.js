@@ -10,22 +10,64 @@ function createDockIconController(adapter,{schedule=setTimeout,unschedule=clearT
     const icon=preferences.mode==='auto'?preferences[theme]:preferences.mode;
     if(icon!==current){adapter.apply(icon);current=icon;}
   }
-  function tick(){timer=null;try{refresh();}catch(error){adapter.report(error);}if(enabled&&!closed)timer=schedule(tick,2000);}
+  function tick() {
+    timer = null;
+    try {
+      refresh();
+    } catch (error) {
+      adapter.report(error);
+    }
+    if (enabled && !closed) timer = schedule(tick, 2000);
+  }
   return {
-    setEnabled(value,options={}){
-      const task=queue.then(async()=>{
-        if(closed)return;
-        preferences={mode:variant(options.mode)||'auto',light:variant(options.light)||'light',dark:variant(options.dark)||'dark'};
-        if(value){
-          if(!prepared){await adapter.prepare();prepared=true;}
-          if(closed){adapter.close();return;}
-          enabled=true;try{refresh();}catch(error){enabled=false;throw error;}
-          if(timer===null)timer=schedule(tick,2000);
-        }else{enabled=false;disarm();if(current!==null)adapter.restore();current=null;}
-      });queue=task.catch(()=>{});return task;
+    setEnabled(value, options = {}) {
+      const task = queue.then(async () => {
+        if (closed) return;
+        preferences = {
+          mode: variant(options.mode) || 'auto',
+          light: variant(options.light) || 'light',
+          dark: variant(options.dark) || 'dark'
+        };
+        if (value) {
+          if (!prepared) {
+            await adapter.prepare();
+            prepared = true;
+          }
+          if (closed) {
+            adapter.close();
+            return;
+          }
+          enabled = true;
+          try {
+            refresh();
+          } catch (error) {
+            enabled = false;
+            throw error;
+          }
+          if (timer === null) timer = schedule(tick, 2000);
+        } else {
+          enabled = false;
+          disarm();
+          if (current !== null) adapter.restore();
+          current = null;
+        }
+      });
+      queue = task.catch(() => {});
+      return task;
     },
     refresh,
-    close(){if(closed)return;closed=true;enabled=false;disarm();try{if(current!==null)adapter.restore();}finally{current=null;if(prepared)adapter.close();}},
+    close() {
+      if (closed) return;
+      closed = true;
+      enabled = false;
+      disarm();
+      try {
+        if (current !== null) adapter.restore();
+      } finally {
+        current = null;
+        if (prepared) adapter.close();
+      }
+    }
   };
 }
 function createNativeDockIcon(extension){

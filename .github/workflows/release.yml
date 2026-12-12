@@ -53,7 +53,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
-          for asset in thunder-g-*.xpi thunder-g-*.xpi.sha256 thunder-g-*-source.zip thunder-g-*-source.zip.sha256 updates.json; do
+          base="thunder-g-${RELEASE_TAG#v}"
+          for asset in "$base.xpi" "$base.xpi.sha256" "$base-source.zip" "$base-source.zip.sha256" updates.json; do
             existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
             if printf '%s\n' "$existing" | grep -Fxq "$asset"; then
               mkdir -p /tmp/existing-release-assets

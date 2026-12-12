@@ -4,7 +4,7 @@ description: "Prepare a Thunder-G release, publish extension assets and deploy m
 
 # Publishing a release
 
-1. Add changelog notes under **Unreleased**. Choose a new `MAJOR.MINOR.PATCH` version greater than `thunder-g/manifest.json`’s current version, then run `python3 publish.py <next-version> --dry-run`, replacing `<next-version>` with that number (without angle brackets). Review the plan, then omit `--dry-run` to prepare the version and assets. The target version must not already have a changelog entry or local release artifacts.
+1. Install the [Thunderbird linter](./developer-guide.md#install-the-thunderbird-linter) for local release preparation. Add changelog notes under **Unreleased**. Choose a new `MAJOR.MINOR.PATCH` version greater than `thunder-g/manifest.json`’s current version, then run `python3 publish.py <next-version> --dry-run`, replacing `<next-version>` with that number (without angle brackets). Review the plan, then omit `--dry-run` to prepare the version and assets. The target version must not already have a changelog entry or local release artifacts.
 2. Review and merge, push the matching tag, then publish a stable release in `vschiavoni/thunderbird-gmail-skin`.
 3. Check that **Publish extension update assets**, including its documentation deployment, succeeds and the [update feed](https://github.com/vschiavoni/thunderbird-gmail-skin/releases/latest/download/updates.json) is available before announcing the release.
 

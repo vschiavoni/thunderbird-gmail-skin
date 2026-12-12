@@ -599,11 +599,39 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     }
     mail?.mfn?.addListener(listener,flags);
     const pressure={observe:invalidate};try{Services.obs?.addObserver(pressure,'memory-pressure')}catch(_){}
-    state={users:0,cache,sent,close(){mail?.mfn?.removeListener(listener);try{Services.obs?.removeObserver(pressure,'memory-pressure')}catch(_){}activeConversationCaches.delete(cache);cache.close();sent.close();}};
+    state = {
+      users: 0,
+      cache,
+      sent,
+      close() {
+        mail?.mfn?.removeListener(listener);
+        try {
+          Services.obs?.removeObserver(pressure, 'memory-pressure');
+        } catch (_) {}
+        activeConversationCaches.delete(cache);
+        cache.close();
+        sent.close();
+      }
+    };
     sharedConversationLookups.set(win,state);
   }
   state.users++;let released=false;
-  return {getSentCandidates(folders){return state.sent.get(folders);},get(header){return state.cache.get(header,win.gFolder?.URI || '');},close(){if(released)return;released=true;if(--state.users===0){state.close();sharedConversationLookups.delete(win);}}};
+  return {
+    getSentCandidates(folders) {
+      return state.sent.get(folders);
+    },
+    get(header) {
+      return state.cache.get(header, win.gFolder?.URI || '');
+    },
+    close() {
+      if (released) return;
+      released = true;
+      if (--state.users === 0) {
+        state.close();
+        sharedConversationLookups.delete(win);
+      }
+    }
+  };
 }
 // Measure the contents, not body.scrollHeight: the latter includes the current
 // viewport and leaves an artificial blank area when a short message is loaded.
@@ -832,7 +860,13 @@ function createReaderBodyQueue(win,host,onPriorityReady=()=>{}){
     if(closed || active || !pending.has(job.card))return;
     pending.delete(job.card);observer?.unobserve(job.card);active=job;
     let finished=false;
-    const done=()=>{if(finished)return;finished=true;if(active===job)active=null;if(!closed && job.priority)onPriorityReady();schedule();};
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      if (active === job) active = null;
+      if (!closed && job.priority) onPriorityReady();
+      schedule();
+    };
     try{job.start(done);}catch(error){done();throw error;}
   }
   return {
@@ -1412,7 +1446,35 @@ function installIndependentReader(win) {
   const pressureObserver={observe:dropWarm};
   try{Services.obs?.addObserver(pressureObserver,'memory-pressure');}catch(_){}
   win.addEventListener?.('folderURIChanged',dropWarm);
-  function clearCards(){closeHeaderDetails();warm=null;cancelWarmTimer();bodyQueue.close();bodyQueue=newBodyQueue();titleTagSignature=null;cancelHideCleanup();removedInboxMessages.clear();pendingSentCopies.clear();pendingReplies.clear();permanentBodies.clear();if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);revealFrame=null;for(const cleanup of cleanups)cleanup();cleanups.clear();cards.replaceChildren();tagRenderers.clear();securityRenderers.clear();messageDocs.clear();messageCards.clear();titleTags.replaceChildren();frames.clear();currentHeaders=[];actionHeader=null;activeHeader=null;activeCard=null;updateActions()}
+  function clearCards() {
+    closeHeaderDetails();
+    warm = null;
+    cancelWarmTimer();
+    bodyQueue.close();
+    bodyQueue = newBodyQueue();
+    titleTagSignature = null;
+    cancelHideCleanup();
+    removedInboxMessages.clear();
+    pendingSentCopies.clear();
+    pendingReplies.clear();
+    permanentBodies.clear();
+    if (revealFrame !== null) win.cancelAnimationFrame(revealFrame);
+    revealFrame = null;
+    for (const cleanup of cleanups) cleanup();
+    cleanups.clear();
+    cards.replaceChildren();
+    tagRenderers.clear();
+    securityRenderers.clear();
+    messageDocs.clear();
+    messageCards.clear();
+    titleTags.replaceChildren();
+    frames.clear();
+    currentHeaders = [];
+    actionHeader = null;
+    activeHeader = null;
+    activeCard = null;
+    updateActions();
+  }
   function text(tag,className,value){const node=doc.createElement(tag);node.className=className;node.textContent=value;return node}
   function buildCard(header,expand,token,before=null,hydration=null,deferBody=false) {
     const permanent=!!hydration && typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled;
@@ -1493,8 +1555,15 @@ function installIndependentReader(win) {
     }
     recipientDetails.addEventListener('toggle',()=>{
       recipientSummary.setAttribute('aria-expanded',String(recipientDetails.open));
-      if(recipientDetails.open){if(activeHeaderDetails && activeHeaderDetails!==recipientDetails)activeHeaderDetails.open=false;activeHeaderDetails=recipientDetails;renderRecipientDetails();loadIndependentEnvelope(header).then(()=>{if(isCurrent() && recipientDetails.open)renderRecipientDetails();});}
-      else if(activeHeaderDetails===recipientDetails)activeHeaderDetails=null;
+      if (recipientDetails.open) {
+        if (activeHeaderDetails && activeHeaderDetails !== recipientDetails)
+          activeHeaderDetails.open = false;
+        activeHeaderDetails = recipientDetails;
+        renderRecipientDetails();
+        loadIndependentEnvelope(header).then(() => {
+          if (isCurrent() && recipientDetails.open) renderRecipientDetails();
+        });
+      } else if (activeHeaderDetails === recipientDetails) activeHeaderDetails = null;
     });
     recipientSummary.addEventListener('click',event=>{
       event.stopPropagation();
@@ -1564,7 +1633,16 @@ function installIndependentReader(win) {
     if(!permanent){attachmentRegion.hidden=true;article.append(attachmentRegion);}
     if(pendingBody){if(!permanent)article.append(pendingBody);body.style.position='absolute';body.style.visibility='hidden';body.style.inlineSize='100%';
       if(permanent){body.inert=true;body.style.blockSize='0';body.style.overflow='hidden';}}
-    function revealSavedBody(){if(!pendingBody || permanent)return;preserveReaderPosition(host,article,()=>{pendingBody.remove();pendingBody=null;body.style.position='';body.style.visibility='';body.style.inlineSize='';});}
+    function revealSavedBody() {
+      if (!pendingBody || permanent) return;
+      preserveReaderPosition(host, article, () => {
+        pendingBody.remove();
+        pendingBody = null;
+        body.style.position = '';
+        body.style.visibility = '';
+        body.style.inlineSize = '';
+      });
+    }
     let attachmentHeading=null;
     let browser=null,timeout=null,zoom=null,bodyResize=null,contentChanges=null,contentLoad=null,resizeFrame=null,ready=false,toggleQuotes=null,restoreCommands=null,focusCleanup=null,scrollCleanup=null,messageActions=null,defaultReplyControl=null,attachmentListenerCleanup=null;
     if(permanent){
@@ -1626,7 +1704,18 @@ function installIndependentReader(win) {
         previewBox.disabled=!available() || typeof attachment.open!=='function';previewBox.addEventListener('click',()=>buttons[0].click());
         if(!available())status.textContent='Attachment unavailable.';row.append(status,previewBox);
         if(attachments.indexOf(attachment)<12)thumbnailQueue=thumbnailQueue.then(async()=>{
-          try{const thumbnail=await attachmentThumbnail(doc,attachment,available);if(thumbnail && available()){const image=doc.createElement('img');image.alt='Preview of '+name;image.setAttribute('src',thumbnail);previewBox.replaceChildren(image);}}catch(error){if(available())previewBox.title='Preview unavailable: '+String(error?.message || error);}
+          try {
+            const thumbnail = await attachmentThumbnail(doc, attachment, available);
+            if (thumbnail && available()) {
+              const image = doc.createElement('img');
+              image.alt = 'Preview of ' + name;
+              image.setAttribute('src', thumbnail);
+              previewBox.replaceChildren(image);
+            }
+          } catch (error) {
+            if (available())
+              previewBox.title = 'Preview unavailable: ' + String(error?.message || error);
+          }
         });
       }
     }
@@ -1718,7 +1807,17 @@ function installIndependentReader(win) {
       body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
     }
     function showExpanded(){
-      body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');error.hidden=true;
+      body.hidden = false;
+      if (permanent && pendingBody) {
+        pendingBody.hidden = savedView;
+        if (hydration.viewControls) hydration.viewControls.hidden = false;
+      }
+      attachmentRegion.hidden = !attachmentRegion.children.length;
+      if (attachmentHeading) attachmentHeading.hidden = attachmentRegion.hidden;
+      preview.hidden = true;
+      article.setAttribute('data-expanded', '');
+      toggle.setAttribute('aria-expanded', 'true');
+      error.hidden = true;
     }
     function expandCard(done=null,nativeOnly=false){
       bodyQueue.remove(article);finishBodyLoad=done;showExpanded();
@@ -1769,7 +1868,18 @@ function installIndependentReader(win) {
       browser.addEventListener('MsgLoaded',()=>{
         if(closed || token!==ticket || browser!==frame)return;
         if(timeout!==null)win.clearTimeout(timeout);timeout=null;ready=true;error.hidden=true;if(permanent && hydration.savedButton)hydration.savedButton.disabled=false;
-        frames.set(independentMessageKey(header),frame);if(afterNative){const callback=afterNative;afterNative=null;win.setTimeout(()=>{if(isCurrent() && ready)callback();},0);}for(const button of [headerStar,headerReply,headerMore])button.disabled=false;renderRecipientDetails();updateActions();renderAttachments();
+        frames.set(independentMessageKey(header), frame);
+        if (afterNative) {
+          const callback = afterNative;
+          afterNative = null;
+          win.setTimeout(() => {
+            if (isCurrent() && ready) callback();
+          }, 0);
+        }
+        for (const button of [headerStar, headerReply, headerMore]) button.disabled = false;
+        renderRecipientDetails();
+        updateActions();
+        renderAttachments();
         // Keep visual and keyboard order aligned, retaining native star behavior.
         const star=frame.contentDocument.getElementById('starMessageButton');
         const replyControl=frame.contentDocument.getElementById('hdrReplyToSenderButton');
@@ -1950,17 +2060,61 @@ function installIndependentReader(win) {
       if(independentSenderSelected(win.getSelection?.(),sender))return;
       activateMessage(header);
       if(body.hidden) {
-        if(browser || directBody) {body.hidden=false;if(permanent && pendingBody){pendingBody.hidden=savedView;if(hydration.viewControls)hydration.viewControls.hidden=false;}attachmentRegion.hidden=!attachmentRegion.children.length;if(attachmentHeading)attachmentHeading.hidden=attachmentRegion.hidden;preview.hidden=true;article.setAttribute('data-expanded','');toggle.setAttribute('aria-expanded','true');if(directBody)armPlainRead();zoomResizers.get(browser)?.();}
-        else expandCard();
+        if (browser || directBody) {
+          body.hidden = false;
+          if (permanent && pendingBody) {
+            pendingBody.hidden = savedView;
+            if (hydration.viewControls) hydration.viewControls.hidden = false;
+          }
+          attachmentRegion.hidden = !attachmentRegion.children.length;
+          if (attachmentHeading) attachmentHeading.hidden = attachmentRegion.hidden;
+          preview.hidden = true;
+          article.setAttribute('data-expanded', '');
+          toggle.setAttribute('aria-expanded', 'true');
+          if (directBody) armPlainRead();
+          zoomResizers.get(browser)?.();
+        } else expandCard();
       } else {
         // Retain a loaded frame while folded so footer Reply/Print still target
         // the latest message. A small, settled conversation may stay warm briefly.
-        bodyQueue.remove(article);finishBodyLoad?.();finishBodyLoad=null;clearPlainRead();body.hidden=true;attachmentRegion.hidden=true;if(attachmentHeading)attachmentHeading.hidden=true;if(permanent && pendingBody){pendingBody.hidden=true;if(hydration.viewControls)hydration.viewControls.hidden=true;}preview.hidden=false;article.removeAttribute('data-expanded');toggle.setAttribute('aria-expanded','false');
+        bodyQueue.remove(article);
+        finishBodyLoad?.();
+        finishBodyLoad = null;
+        clearPlainRead();
+        body.hidden = true;
+        attachmentRegion.hidden = true;
+        if (attachmentHeading) attachmentHeading.hidden = true;
+        if (permanent && pendingBody) {
+          pendingBody.hidden = true;
+          if (hydration.viewControls) hydration.viewControls.hidden = true;
+        }
+        preview.hidden = false;
+        article.removeAttribute('data-expanded');
+        toggle.setAttribute('aria-expanded', 'false');
       }
     });
-    cleanups.add(()=>{bodyQueue.remove(article);if(permanent){permanentBodies.delete(pendingBody);hydration.showSaved=null;}release();});if(!hydration){if(before)cards.insertBefore(article,before);else cards.append(article);}if(expand){
-      if(deferBody){showExpanded();body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');bodyQueue.add(article,done=>{if(!closed && token===ticket && !body.hidden)expandCard(done);else done();});}
-      else expandCard();
+    cleanups.add(() => {
+      bodyQueue.remove(article);
+      if (permanent) {
+        permanentBodies.delete(pendingBody);
+        hydration.showSaved = null;
+      }
+      release();
+    });
+    if (!hydration) {
+      if (before) cards.insertBefore(article, before);
+      else cards.append(article);
+    }
+    if (expand) {
+      if (deferBody) {
+        showExpanded();
+        body.setAttribute('data-gm-loading', '');
+        body.setAttribute('aria-busy', 'true');
+        bodyQueue.add(article, (done) => {
+          if (!closed && token === ticket && !body.hidden) expandCard(done);
+          else done();
+        });
+      } else expandCard();
     }
     renderRecipientDetails();
     return article;
@@ -2058,120 +2212,248 @@ function installIndependentReader(win) {
     setMessageTag(header,tag.key,!(keys.includes(tag.key) || tag.key===`$label${header.label}`));
   }
   return {
-    zoom:zoomConversation,
+    zoom: zoomConversation,
     handleTagKey(event) {
-      const number=independentTagKey(event);
-      if(number===null || host.hidden || closed)return false;
-      const header=messageDocs.get(event.currentTarget) || messageDocs.get(event.target?.ownerDocument) || activeHeader;
-      event.preventDefault();event.stopImmediatePropagation();
-      try {toggleTagNumber(header,number)}catch(_){status.hidden=false;gmBindValue(status, "textContent", () => gmText("Could not update the label on this message. Try again."))}
+      const number = independentTagKey(event);
+      if (number === null || host.hidden || closed) return false;
+      const header =
+        messageDocs.get(event.currentTarget) ||
+        messageDocs.get(event.target?.ownerDocument) ||
+        activeHeader;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try {
+        toggleTagNumber(header, number);
+      } catch (_) {
+        status.hidden = false;
+        gmBindValue(status, 'textContent', () =>
+          gmText('Could not update the label on this message. Try again.')
+        );
+      }
       return true;
     },
-    async open(header,options={}){
-      const {focusMessage=false}=options || {},draft=options?.folder?options:options?.draft || null;
-      if(closed)return;
-      const view=win.gDBView;
-      let neighbors=[];
-      if(view?.findIndexOfMsgHdr && !draft){
-        const index=view.findIndexOfMsgHdr(header,false);
-        neighbors=consecutiveConversationRows(view,header,index,MailServices.headerParser);
+    async open(header, options = {}) {
+      const { focusMessage = false } = options || {},
+        draft = options?.folder ? options : options?.draft || null;
+      if (closed) return;
+      const view = win.gDBView;
+      let neighbors = [];
+      if (view?.findIndexOfMsgHdr && !draft) {
+        const index = view.findIndexOfMsgHdr(header, false);
+        neighbors = consecutiveConversationRows(view, header, index, MailServices.headerParser);
       }
-      const runSignature=JSON.stringify(neighbors.map(independentMessageKey));
-      if(warm){
-        const reuse=warm.runSignature===runSignature && !draft && warm.key===independentMessageKey(header) && warm.focus===focusMessage &&
-          warm.folder===win.gFolder?.URI && warm.expires>Date.now() && warm.signature===warmSignature();
-        const scroll=warm.scroll;
-        if(reuse){
-          if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}
-          warm=null;cancelWarmTimer();cancelHideCleanup();host.hidden=false;layout.classList.add('gm-independent-open');
-          host.scrollTop=scroll;refreshTags();updateActions();notifyLabelScope();
-          for(const resize of zoomResizers.values())resize();
+      const runSignature = JSON.stringify(neighbors.map(independentMessageKey));
+      if (warm) {
+        const reuse =
+          warm.runSignature === runSignature &&
+          !draft &&
+          warm.key === independentMessageKey(header) &&
+          warm.focus === focusMessage &&
+          warm.folder === win.gFolder?.URI &&
+          warm.expires > Date.now() &&
+          warm.signature === warmSignature();
+        const scroll = warm.scroll;
+        if (reuse) {
+          if (typeof inlineComposeControllers !== 'undefined') {
+            const composer = inlineComposeControllers.get(win);
+            if (composer?.park) composer.park();
+            else composer?.float();
+          }
+          warm = null;
+          cancelWarmTimer();
+          cancelHideCleanup();
+          host.hidden = false;
+          layout.classList.add('gm-independent-open');
+          host.scrollTop = scroll;
+          refreshTags();
+          updateActions();
+          notifyLabelScope();
+          for (const resize of zoomResizers.values()) resize();
           return;
         }
         dropWarm();
       }
-      openedRun=runSignature;openedKey=independentMessageKey(header);openedFocus=focusMessage;
-      if(typeof inlineComposeControllers!=='undefined'){const composer=inlineComposeControllers.get(win);if(composer?.park)composer.park();else composer?.float();}const token=++ticket;query?.cancel();
-      finishOpening?.();finishOpening=typeof beginMessageOpening==='function'?beginMessageOpening(win):null;
-      historyExpanded=false;resolving=true;host.hidden=false;layout.classList.add('gm-independent-open');host.scrollTop=0;
-      gmBindValue(title, "textContent", () => header.mime2DecodedSubject || gmText("(No subject)"));title.append(titleTags);status.hidden=false;gmBindValue(status, "textContent", () => gmText("Loading conversation…"));
-      query=lookups.get(header);
+      openedRun = runSignature;
+      openedKey = independentMessageKey(header);
+      openedFocus = focusMessage;
+      if (typeof inlineComposeControllers !== 'undefined') {
+        const composer = inlineComposeControllers.get(win);
+        if (composer?.park) composer.park();
+        else composer?.float();
+      }
+      const token = ++ticket;
+      query?.cancel();
+      finishOpening?.();
+      finishOpening = typeof beginMessageOpening === 'function' ? beginMessageOpening(win) : null;
+      historyExpanded = false;
+      resolving = true;
+      host.hidden = false;
+      layout.classList.add('gm-independent-open');
+      host.scrollTop = 0;
+      gmBindValue(title, 'textContent', () => header.mime2DecodedSubject || gmText('(No subject)'));
+      title.append(titleTags);
+      status.hidden = false;
+      gmBindValue(status, 'textContent', () => gmText('Loading conversation…'));
+      query = lookups.get(header);
       // Cached membership avoids first rendering an incomplete folder-only list.
-      const initial=[...(query.cached?.messages || []),...[header,...neighbors].flatMap(independentFolderThread)];
-      render(independentMessages(initial,header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI),header,token,focusMessage);
-      const result=await query.promise;
-      if(closed || token!==ticket)return;
-      resolving=false;
+      const initial = [
+        ...(query.cached?.messages || []),
+        ...[header, ...neighbors].flatMap(independentFolderThread)
+      ];
+      render(
+        independentMessages(initial, header).filter(
+          (message) => !draft || message.folder?.URI !== draft.folder?.URI
+        ),
+        header,
+        token,
+        focusMessage
+      );
+      const result = await query.promise;
+      if (closed || token !== ticket) return;
+      resolving = false;
       // A Sent notification can arrive while the initial index query is still
       // running. Keep that confirmed message when the older query finishes.
-      result.messages=independentMessages([...result.messages,...currentHeaders],header).filter(message=>!draft || message.folder?.URI!==draft.folder?.URI);
-      const same=currentHeaders.length===result.messages.length && currentHeaders.every((message,index)=>independentMessageKey(message)===independentMessageKey(result.messages[index]));
-      if(!same)enrichConversation(result.messages,header,token,focusMessage);else updateActions();
-      status.textContent=gmCount('$1 message','$1 messages',result.messages.length);
-      status.hidden=result.messages.length===1;
-      gmBindValue(status, "title", () => result.indexed?'':gmText("Conversation assembled from this folder and locally available sent messages"));
+      result.messages = independentMessages([...result.messages, ...currentHeaders], header).filter(
+        (message) => !draft || message.folder?.URI !== draft.folder?.URI
+      );
+      const same =
+        currentHeaders.length === result.messages.length &&
+        currentHeaders.every(
+          (message, index) =>
+            independentMessageKey(message) === independentMessageKey(result.messages[index])
+        );
+      if (!same) enrichConversation(result.messages, header, token, focusMessage);
+      else updateActions();
+      status.textContent = gmCount('$1 message', '$1 messages', result.messages.length);
+      status.hidden = result.messages.length === 1;
+      gmBindValue(status, 'title', () =>
+        result.indexed
+          ? ''
+          : gmText('Conversation assembled from this folder and locally available sent messages')
+      );
       notifyLabelScope();
-      if(draft && typeof resumeInlineDraft==='function'){
-        const labelHeaders=currentHeaders.slice();
-        await resumeInlineDraft(win,draft,{
-          container:conversation,scrollHost:host,isCurrent:()=>!closed && token===ticket && !host.hidden,
-          labelMessages:()=>token===ticket?currentHeaders:labelHeaders,onSendState:state=>sendFeedback(state,token)
-        }).catch(error=>{if(!closed && token===ticket){status.hidden=false;status.textContent=error.message || 'Could not resume the saved draft.'}});
+      if (draft && typeof resumeInlineDraft === 'function') {
+        const labelHeaders = currentHeaders.slice();
+        await resumeInlineDraft(win, draft, {
+          container: conversation,
+          scrollHost: host,
+          isCurrent: () => !closed && token === ticket && !host.hidden,
+          labelMessages: () => (token === ticket ? currentHeaders : labelHeaders),
+          onSendState: (state) => sendFeedback(state, token)
+        }).catch((error) => {
+          if (!closed && token === ticket) {
+            status.hidden = false;
+            status.textContent = error.message || 'Could not resume the saved draft.';
+          }
+        });
       }
     },
-    hide(immediate=true){
+    hide(immediate = true) {
       closeHeaderDetails();
-      for(const frame of frames.values())frame.contentDocument?.getElementById('otherActionsPopup')?.hidePopup?.();
-      if(!immediate && host.hidden && warm)return;
-      if(typeof inlineComposeControllers!=='undefined')inlineComposeControllers.get(win)?.float();
-      finishOpening?.();finishOpening=null;
-      const keep=!immediate && !host.hidden && canKeepWarm();
-      if(!keep)++ticket;
-      query?.cancel();query=null;resolving=false;
+      for (const frame of frames.values())
+        frame.contentDocument?.getElementById('otherActionsPopup')?.hidePopup?.();
+      if (!immediate && host.hidden && warm) return;
+      if (typeof inlineComposeControllers !== 'undefined') inlineComposeControllers.get(win)?.float();
+      finishOpening?.();
+      finishOpening = null;
+      const keep = !immediate && !host.hidden && canKeepWarm();
+      if (!keep) ++ticket;
+      query?.cancel();
+      query = null;
+      resolving = false;
       stopConversationReadTimers(frames);
-      host.hidden=true;layout.classList.remove('gm-independent-open');
+      host.hidden = true;
+      layout.classList.remove('gm-independent-open');
       cancelHideCleanup();
-      if(immediate){clearCards();return;}
-      if(keep){
-        warm={runSignature:openedRun,key:openedKey,focus:openedFocus,folder:win.gFolder?.URI,signature:warmSignature(),scroll:host.scrollTop,expires:Date.now()+8000};
-        const retained=warm;warmTimer=win.setTimeout(()=>{if(warm===retained)dropWarm();},8000);
+      if (immediate) {
+        clearCards();
+        return;
+      }
+      if (keep) {
+        warm = {
+          runSignature: openedRun,
+          key: openedKey,
+          focus: openedFocus,
+          folder: win.gFolder?.URI,
+          signature: warmSignature(),
+          scroll: host.scrollTop,
+          expires: Date.now() + 8000
+        };
+        const retained = warm;
+        warmTimer = win.setTimeout(() => {
+          if (warm === retained) dropWarm();
+        }, 8000);
         return;
       }
       // Paint the inbox before unloading potentially many native message viewers.
-      hideCleanupFrame=win.requestAnimationFrame(()=>{
-        hideCleanupFrame=null;
-        hideCleanupTimer=win.setTimeout(()=>{
-          hideCleanupTimer=null;
-          if(host.hidden && !closed)clearCards();
-        },0);
+      hideCleanupFrame = win.requestAnimationFrame(() => {
+        hideCleanupFrame = null;
+        hideCleanupTimer = win.setTimeout(() => {
+          hideCleanupTimer = null;
+          if (host.hidden && !closed) clearCards();
+        }, 0);
       });
     },
-    close(){this.hide(true);bodyQueue.close();closed=true;win.removeEventListener?.('folderURIChanged',dropWarm);try{Services.obs?.removeObserver(pressureObserver,'memory-pressure');}catch(_){}stopSnooze?.();contextMenu.close();lookups.close();sentCache.close();previews.close();win.removeEventListener?.('focus',refreshTags);MailServices.mfn?.removeListener(tagListener);stopLanguageRefresh();host.remove();layoutStyle.remove()},
-    refresh:refreshTags,
-    navigateMessage(direction){
-      if(resolving || !currentHeaders.length)return;
-      const index=currentHeaders.indexOf(activeHeader || actionHeader),target=currentHeaders[index+direction];
-      if(!target)return;const card=messageCards.get(target),toggle=card?.querySelector('.toggle');
-      if(card)card.hidden=false;
-      if(toggle?.getAttribute('aria-expanded')!=='true')toggle?.click();
-      activateMessage(target);toggle?.focus();card?.scrollIntoView({block:'nearest'});
+    close() {
+      this.hide(true);
+      bodyQueue.close();
+      closed = true;
+      win.removeEventListener?.('folderURIChanged', dropWarm);
+      try {
+        Services.obs?.removeObserver(pressureObserver, 'memory-pressure');
+      } catch (_) {}
+      stopSnooze?.();
+      contextMenu.close();
+      lookups.close();
+      sentCache.close();
+      previews.close();
+      win.removeEventListener?.('focus', refreshTags);
+      MailServices.mfn?.removeListener(tagListener);
+      stopLanguageRefresh();
+      host.remove();
+      layoutStyle.remove();
     },
-    expandAll(expand){
-      if(resolving)return;
-      historyExpanded=true;cards.querySelector?.('.history-gap')?.remove();
-      for(const card of messageCards.values()){
-        card.hidden=false;const toggle=card.querySelector('.toggle');
-        if((toggle?.getAttribute('aria-expanded')==='true')!==expand)toggle?.click();
+    refresh: refreshTags,
+    navigateMessage(direction) {
+      if (resolving || !currentHeaders.length) return;
+      const index = currentHeaders.indexOf(activeHeader || actionHeader),
+        target = currentHeaders[index + direction];
+      if (!target) return;
+      const card = messageCards.get(target),
+        toggle = card?.querySelector('.toggle');
+      if (card) card.hidden = false;
+      if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click();
+      activateMessage(target);
+      toggle?.focus();
+      card?.scrollIntoView({ block: 'nearest' });
+    },
+    expandAll(expand) {
+      if (resolving) return;
+      historyExpanded = true;
+      cards.querySelector?.('.history-gap')?.remove();
+      for (const card of messageCards.values()) {
+        card.hidden = false;
+        const toggle = card.querySelector('.toggle');
+        if ((toggle?.getAttribute('aria-expanded') === 'true') !== expand) toggle?.click();
       }
     },
-    compose(command,separate=false){
-      const target=activeHeader || actionHeader;if(!target || resolving)return;
-      if(separate){const controller=frames.get(independentMessageKey(target))?.contentWindow?.commandController;if(controller?.isCommandEnabled(command))controller.doCommand(command);}
-      else runCommand(command,target);
+    compose(command, separate = false) {
+      const target = activeHeader || actionHeader;
+      if (!target || resolving) return;
+      if (separate) {
+        const controller = frames.get(independentMessageKey(target))?.contentWindow?.commandController;
+        if (controller?.isCommandEnabled(command)) controller.doCommand(command);
+      } else runCommand(command, target);
     },
-    print(){runCommand('cmd_print')},
-    getActiveMessage(){return host.hidden ? null : activeHeader;},
-    getMessages(){return resolving || host.hidden?[]:currentHeaders.slice()}
+    print() {
+      runCommand('cmd_print');
+    },
+    getActiveMessage() {
+      return host.hidden ? null : activeHeader;
+    },
+    getMessages() {
+      return resolving || host.hidden ? [] : currentHeaders.slice();
+    }
   };
 }
 
