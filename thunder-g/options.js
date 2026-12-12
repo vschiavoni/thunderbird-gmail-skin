@@ -244,6 +244,26 @@ if (gmailLabelIcons) {
   });
 }
 
+const gmailFolderIcons = document.getElementById('gmail-folder-icons');
+if (gmailFolderIcons) {
+  gmailFolderIcons.disabled = true;
+  browser.storage.local.get({gmailFolderIcons:true}).then(settings => {
+    gmailFolderIcons.checked = settings.gmailFolderIcons !== false;
+    gmailFolderIcons.disabled = false;
+  }).catch(console.error);
+  gmailFolderIcons.addEventListener('change', async () => {
+    gmailFolderIcons.disabled = true;
+    try {
+      await browser.storage.local.set({gmailFolderIcons:gmailFolderIcons.checked});
+    } catch (error) {
+      gmailFolderIcons.checked = !gmailFolderIcons.checked;
+      console.error(error);
+    } finally {
+      gmailFolderIcons.disabled = false;
+    }
+  });
+}
+
 const personalIndicators = document.getElementById('personal-indicators');
 if (personalIndicators) {
   personalIndicators.disabled = true;
