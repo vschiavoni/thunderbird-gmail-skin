@@ -121,3 +121,80 @@ test('failed native color update restores the previous text choice', () => {
   }), /write failed/);
   assert.deepEqual(values, original);
 });
+
+test('24 built-ins plus reusable custom pairs survive reassignment, reset and reload', () => {
+  const {prefs, service, values} = bulkFixture();
+  prefs.clearUserPref = key => values.delete(key);
+  prefs.getChildList = prefix => [...values.keys()].filter(key => key.startsWith(prefix));
+  assert.equal(vm.runInContext('presetPairs.size', scope), 24);
+  values.set('extensions.thunderg.labelText.p', '#123456#ffffff');
+  const set = (color, foreground) => scope.applyBulkLabelChanges(service, prefs, ['p'], {color, foreground});
+  set('#ABCDEF', '#000000');
+  set('#abcdef', '#000000');
+  set('#abcdef', '#ffffff');
+  set('#e7e7e7', '#464646');
+  set('');
+  const reloaded = require('./localization-context.cjs').createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../thunder-g/label-menu.js'), 'utf8'), reloaded);
+  assert.deepEqual([...reloaded.savedLabelColors(prefs)], ['#123456#ffffff', '#abcdef#000000', '#abcdef#ffffff']);
+});
+
+test('HEX input accepts short and long colors and rejects incomplete values', () => {
+  assert.equal(scope.normalizeLabelHex(' #AbC '), '#aabbcc');
+  assert.equal(scope.normalizeLabelHex('ABCDEF'), '#abcdef');
+  for (const value of ['#abcd', '12345', 'red', '##fff', '#gggggg']) {
+    assert.equal(scope.normalizeLabelHex(value), '');
+  }
+});
+
+test('replacing a saved combination updates all exact matches and deduplicates presets', () => {
+  const {prefs, service, values, colors} = bulkFixture();
+  prefs.clearUserPref = key => values.delete(key);
+  prefs.getChildList = prefix => [...values.keys()].filter(key => key.startsWith(prefix));
+  scope.applyBulkLabelChanges(service, prefs, ['p', 'x'], {color:'#123456', foreground:'#ffffff'});
+  scope.applyBulkLabelChanges(service, prefs, ['p'], {color:'#abcdef', foreground:'#000000', replacePair:'#123456#ffffff'});
+  assert.deepEqual([...scope.savedLabelColors(prefs)], ['#abcdef#000000']);
+  assert.equal(colors.get('x'), '#abcdef');
+  assert.equal(values.get('extensions.thunderg.labelText.x'), '#abcdef#000000');
+  assert.equal(colors.get('g'), '#123456');
+  scope.applyBulkLabelChanges(service, prefs, ['p'], {color:'#e7e7e7', foreground:'#464646', replacePair:'#abcdef#000000'});
+  assert.deepEqual([...scope.savedLabelColors(prefs)], []);
+});
+
+test('HEX fields reject non-color data before preview and before any write', () => {
+  for (const value of [null, false, 123456, ['#abcdef'], '#abcdef;', '<b>', 'var(--color)',
+    '#abc\n', '#ab\u0000c', '#abc\u200b', 'ＡＢＣ', '#abcdef' + ' '.repeat(10000)]) {
+    assert.equal(scope.normalizeLabelHex(value), '');
+    for (const field of ['foreground', 'color']) {
+      let writes = 0;
+      const {service, prefs} = bulkFixture(() => { writes++; return false; });
+      const changes = {parentKey:'o', color:'#abcdef', foreground:'#123456', [field]:value};
+      assert.throws(() => scope.applyBulkLabelChanges(service, prefs, ['p'], changes), /valid label color/);
+      assert.equal(writes, 0);
+    }
+  }
+});
+
+test('only valid HEX pairs from saved preferences reach the palette', () => {
+  const {prefs, values} = bulkFixture();
+  values.set('extensions.thunderg.customLabelColors', JSON.stringify([
+    null, '#abcdef#123456', '#abc#def', '#ffffff;#000000', ['#abcdef#ffffff']
+  ]));
+  assert.deepEqual([...scope.savedLabelColors(prefs)], ['#abcdef#123456']);
+});
+
+test('override counts exact pairs and rejects changed membership before writing', () => {
+  const {service, prefs, colors} = bulkFixture();
+  const pair = '#123456#ffffff';
+  scope.applyBulkLabelChanges(service, prefs, ['p','x'], {color:'#123456', foreground:'#ffffff'});
+  scope.applyBulkLabelChanges(service, prefs, ['g'], {color:'#123456', foreground:'#000000'});
+  const expectedKeys = new Set(scope.labelsUsingPair(service.getAllTags(), prefs, pair).map(t => t.key));
+  assert.deepEqual(expectedKeys, new Set(['p','x']));
+  scope.applyBulkLabelChanges(service, prefs, ['x'], {color:'#abcdef', foreground:'#ffffff'});
+  assert.equal(colors.get('p'), '#123456');
+  assert.throws(() => scope.applyBulkLabelChanges(service, prefs, ['p'], {
+    color:'#112233', foreground:'#ffffff', replacePair:pair, expectedKeys
+  }), /Labels changed/);
+  assert.equal(colors.get('p'), '#123456');
+  assert.equal(colors.get('x'), '#abcdef');
+});

@@ -9,6 +9,9 @@ const labelPresets = [
   ['#ff7537','#ffffff'], ['#ffad46','#7a4706'], ['#ebdbde','#662e37'],
   ['#cca6ac','#662e37'], ['#42d692','#094228'], ['#16a765','#ffffff'],
 ];
+const CUSTOM_LABEL_COLORS = 'extensions.thunderg.customLabelColors';
+const presetPairs = new Set(labelPresets.map(pair => pair.join('')));
+
 function normalizeLabelHex(input) {
   if (typeof input !== 'string' || input.length > 32) return '';
   const match = /^[ \t]*#?([a-f0-9]{3}|[a-f0-9]{6})[ \t]*$/i.exec(input);
@@ -16,6 +19,28 @@ function normalizeLabelHex(input) {
   let digits = match[1].toLowerCase();
   if (digits.length === 3) digits = digits.replace(/./g, digit => digit + digit);
   return '#' + digits;
+}
+
+function savedLabelColors(prefs) {
+  let saved;
+  try {
+    saved = JSON.parse(prefs.getStringPref(CUSTOM_LABEL_COLORS, '[]'));
+  } catch {
+    saved = [];
+  }
+  const pairs = new Set();
+  function include(pair) {
+    if (typeof pair !== 'string' || !/^#[a-f0-9]{6}#[a-f0-9]{6}$/i.test(pair)) return;
+    const normalized = pair.toLowerCase();
+    if (!presetPairs.has(normalized)) pairs.add(normalized);
+  }
+  if (Array.isArray(saved)) saved.forEach(include);
+  if (prefs.getStringPref(CUSTOM_LABEL_COLORS, '')) return [...pairs];
+  // Import combinations assigned before the palette had its own history.
+  for (const key of prefs.getChildList?.(LABEL_TEXT_PREF) || []) {
+    include(prefs.getStringPref(key, ''));
+  }
+  return [...pairs];
 }
 
 const labelPalette = [
@@ -85,6 +110,10 @@ function bulkLabelMovePlan(tags,keys,parentKey) {
   for(const item of plan){const name=item.after.normalize('NFKC').toLocaleLowerCase();if(names.has(name))throw new Error(gmText("A label with that path already exists."));names.add(name);}
   return plan.filter(item=>item.before!==item.after);
 }
+function labelsUsingPair(tags, prefs, pair) {
+  return tags.filter(tag => normalizeLabelHex(tag.color || '') === pair.slice(0, 7) &&
+    prefs.getStringPref(LABEL_TEXT_PREF + tag.key, '').toLowerCase() === pair);
+}
 function applyBulkLabelChanges(service,prefs,keys,changes) {
   const tags=service.getAllTags(),selected=new Set(keys),items=tags.filter(tag=>selected.has(tag.key));
   const plan=bulkLabelMovePlan(tags,keys,changes.parentKey);
@@ -94,11 +123,39 @@ function applyBulkLabelChanges(service,prefs,keys,changes) {
   if (changes.foreground !== undefined && (!validColor(changes.foreground) || !validColor(changes.color)))
     throw new Error(gmText("Choose a valid label color."));
   if(changes.sidebar!==undefined && !['show','unread','hide'].includes(changes.sidebar))throw new Error(gmText("Unknown label visibility."));
+  let colorTargets = items;
+  if (changes.replacePair) {
+    if (!savedLabelColors(prefs).includes(changes.replacePair) || !changes.foreground)
+      throw new Error(gmText("Choose a valid label color."));
+    colorTargets = labelsUsingPair(tags, prefs, changes.replacePair);
+    if (!colorTargets.some(tag => selected.has(tag.key)) ||
+        (changes.expectedKeys && (changes.expectedKeys.size !== colorTargets.length ||
+          colorTargets.some(tag => !changes.expectedKeys.has(tag.key)))))
+      throw new Error(gmText("Labels changed. Reopen the color picker."));
+  }
   const undo=[];
   function write(action,rollback){undo.push(rollback);action();}
   try{
     for(const item of plan)write(()=>service.setTagForKey(item.key,item.after),()=>service.setTagForKey(item.key,item.before));
-    if (changes.color !== undefined) for (const item of items) {
+    if (changes.color !== undefined) {
+      const before = prefs.getStringPref(CUSTOM_LABEL_COLORS, '');
+      const custom = savedLabelColors(prefs);
+      if (changes.color && changes.foreground) {
+        const pair = (changes.color + changes.foreground).toLowerCase();
+        const index = custom.indexOf(changes.replacePair);
+        const add = !presetPairs.has(pair) && !custom.includes(pair);
+        if (index >= 0 && changes.replacePair !== pair) {
+          if (add) custom[index] = pair;
+          else custom.splice(index, 1);
+        } else if (add) custom.push(pair);
+      }
+      const after = JSON.stringify(custom);
+      if ((before || '[]') !== after || (!before && changes.replacePair)) write(
+        () => prefs.setStringPref(CUSTOM_LABEL_COLORS, after),
+        () => !before ? prefs.clearUserPref(CUSTOM_LABEL_COLORS) : prefs.setStringPref(CUSTOM_LABEL_COLORS, before)
+      );
+    }
+    if (changes.color !== undefined) for (const item of colorTargets) {
       const pref = LABEL_TEXT_PREF + item.key;
       const previous = prefs.getStringPref(pref, '');
       const next = changes.color && changes.foreground ? changes.color.toLowerCase() + changes.foreground : '';
@@ -286,6 +343,8 @@ function installSidebarLabelMenu(win,service,prefs) {
     separator();button(bulk?gmText("Edit selected labels…"):gmText("Edit"),()=>bulk?bulkEditor():editor(false));if(bulk)return;button(gmText("Remove label"),()=>{
       const item=tag();
       if(!Services.prompt.confirm(win.top,gmText("Remove label"),gmText("Remove “$1”? Emails and sublabels will be kept.", item.tag)))return;
+      const custom = savedLabelColors(prefs);
+      if (custom.length) prefs.setStringPref(CUSTOM_LABEL_COLORS, JSON.stringify(custom));
       service.deleteKey(currentKey);prefs.clearUserPref(LABEL_TEXT_PREF + currentKey);panel.hidePopup();
     });button(gmText("Add sublabel"),()=>editor(true));
   }
@@ -308,7 +367,8 @@ function installSidebarLabelMenu(win,service,prefs) {
     grid.className = 'gm-label-colors';
     palette.append(grid);
     grid.setAttribute('role','group');gmBindAttribute(grid, 'aria-label', () => gmText("Label colors"));
-    for (const [color, foreground] of labelPresets) {
+    const custom = savedLabelColors(prefs).map(pair => [pair.slice(0, 7), pair.slice(7)]);
+    for (const [color, foreground] of [...labelPresets, ...custom]) {
       const node=doc.createElement('button');node.type='button';
       node.style.backgroundColor=color;node.style.color=foreground;
       gmBindValue(node, "title", () => gmText("Label color $1", color));gmBindAttribute(node, 'aria-label', () => gmText("Set label color $1", color));
@@ -331,6 +391,8 @@ function installSidebarLabelMenu(win,service,prefs) {
     const keys = [...currentKeys];
     const color = normalizeLabelHex(item.color || '') || '#e7e7e7';
     const foreground = labelForeground(color, item.key) || (needsWhiteText(labelRGB(color)) ? '#ffffff' : '#000000');
+    const pair = (color + foreground).toLowerCase();
+    const expectedKeys = new Set(labelsUsingPair(service.getAllTags(), prefs, pair).map(tag => tag.key));
     const choice = {color, foreground};
     panel.hidePopup();
     dialog.replaceChildren();
@@ -348,13 +410,22 @@ function installSidebarLabelMenu(win,service,prefs) {
     const error = doc.createElement('div');
     error.setAttribute('role', 'alert');
     dialog.append(heading, row, fields);
+    const override = doc.createElement('input');
+    override.type = 'checkbox';
+    if (keys.length === 1 && expectedKeys.has(item.key) && savedLabelColors(prefs).includes(pair)) {
+      const label = doc.createElement('label');
+      label.append(override, expectedKeys.size === 1
+        ? gmText("Replace current custom color (1 label)")
+        : gmText("Replace current custom color ($1 labels)", expectedKeys.size));
+      dialog.append(label);
+    }
     const actions = doc.createElement('div');
     actions.className = 'gm-color-actions';
     dialog.append(error, actions);
     button(gmText("Cancel"), () => dialog.close(), actions);
     const save = button(gmText("Apply"), () => {
       try {
-        applyBulkLabelChanges(service, prefs, keys, choice);
+        applyBulkLabelChanges(service, prefs, keys, {...choice, expectedKeys, replacePair: override.checked ? pair : undefined});
         dialog.close();
       } catch (failure) {
         error.textContent = failure.message;
