@@ -265,20 +265,52 @@ Already-open composers keep their recipients. Explicit Reply/Reply-all menu or
 footer actions and the `r`/`a` keyboard shortcuts retain their named behavior.
 
 
-### Experimental LanguageTool compatibility trial
+### Experimental manual LanguageTool check
 
-On the experimental branch, Writing → LanguageTool compatibility trial adds a
-collapsible diagnostic panel to newly opened embedded composers. It is off by
-default. Open the panel and choose **Check compatibility** to inspect whether
-LanguageTool is installed, active, and attached to the embedded editor.
+Writing → **Grammar and spelling check (experimental)** adds a collapsible
+**Writing check (experimental)** panel to embedded new messages, replies and
+resumed drafts. It is off by default. Enabling or disabling it updates open composers immediately.
+Disabling also cancels pending checks and removes underlines and popups.
+Choose French, English (US) or Italian,
+then click **Check**.
 
-The diagnostic does not read message text, contact a service, enable another
-add-on, inject its code, or modify spellchecking preferences. Attachment is not
-proof that checking, suggestions, replacement, and Undo work. Test those manually
-with disposable text, comparing an embedded composer and a separate composer.
-The panel includes a short French test sentence to copy manually.
+Only clicking Check sends your authored text to `https://api.languagetool.org/v2/check`.
+Recognized quoted history and signatures are excluded: native quote/signature
+elements, quoted `>` lines, reply-attribution lines, and standard `-- ` signature
+separators. Text within a quoted block is excluded, including any answers typed
+inside that block. Unmarked pasted history or signatures cannot always be
+distinguished from authored text. Subject, recipients, attachments,
+account details and HTML markup are excluded. Review
+[LanguageTool's privacy policy](https://languagetool.org/legal/privacy).
+No installed LanguageTool add-on or account is required.
 
-LanguageTool is a separate add-on and may transmit text according to its own
-settings. Configure its local server or cloud checking deliberately before
-activating it. No sending of email is needed for this trial. A disabled add-on
-is reported as disabled; the trial does not override that choice.
+Opening a composer, typing, switching languages, saving or sending email does
+not initiate a check. There are no background requests, automatic retries or
+text caching. Each request checks a snapshot of the current body. If you edit
+it before results arrive, they are discarded; later edits clear suggestions.
+
+Suggestions appear as red spelling and blue grammar underlines directly in the
+embedded editor. Hover over or click an underlined word to open its correction
+popup. Choose a replacement to accept it, or × to dismiss it for this check.
+Use **Next suggestion**, beside the Writing check heading, to open suggestions
+with the keyboard, and Escape to
+close the popup. Decorations live outside the email markup.
+Corrections use Thunderbird's native undo transaction.
+Focus the editor and press Cmd+Z / Ctrl+Z to undo. Click Check again for fresh
+suggestions after other edits. Some suggestions crossing layout boundaries may
+not support replacement in this experimental version.
+
+Longer authored text is split into UTF-8-safe parts of at most 18 KB, preferably
+at whitespace. Parts are checked sequentially, with suggestion offsets mapped
+back to the editor. Progress shows the current part; **Cancel check** stops
+remaining work. Shared request and byte budgets may pause a large check until
+service capacity is available. Each network request times out after 15 seconds.
+Closing the composer or disabling the setting cancels the check. Editing during
+a check discards results and stops further parts. Splitting may reduce grammar
+context at part boundaries.
+Underlines appear only after an explicit check; typing never sends requests.
+
+The **Privacy and service** note is in the Writing settings, rather than in the
+composer. Checking remains manual: the public LanguageTool API does not allow
+automatic requests. Automatic checking would require a local server or an
+Enterprise endpoint.

@@ -663,7 +663,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setMouseNavigationHistory(enabled){mouseNavigationHistoryEnabled=enabled===true;},
       async setDefaultReplyBehavior(value){setThunderGDefaultReplyBehavior(value);},
       async setInlineReplyEnabled(enabled){inlineReplyEnabled=enabled===true;},
-      async setLanguageToolTrial(enabled){languageToolTrial=enabled===true;},
+      async setLanguageToolTrial(enabled){setLanguageToolTrialEnabled(enabled);},
       async setGmailInlineReplyHeader(enabled){gmailInlineReplyHeader=enabled!==false;},
       async setInlineNewMessageEnabled(enabled){inlineNewMessageEnabled=enabled===true;},
       async setBimiEnabled(enabled){independentBimiEnabled=enabled===true;for(const refresh of independentBimiListeners)refresh();},

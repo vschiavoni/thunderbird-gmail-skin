@@ -707,3 +707,111 @@ test('LanguageTool trial reports missing, inactive, ready and attached states wi
   assert.match(await scope.embeddedLanguageToolStatus(native,async()=>{throw Error('unavailable')}),/Unable to inspect/);
   assert.equal(scope.languageToolTrial,false,'trial is disabled by default');
 });
+
+test('manual LanguageTool check sends only the clicked draft body with selected language',async()=>{
+ const text='My own text.\nThis is an test.';
+ const content={body:{textContent:text}},native={gMsgCompose:{type:9,originalMsgURI:'private-uri',editor:{},compFields:{subject:'private subject',to:'private@example.test'}},GetCurrentEditorElement:()=>({contentDocument:content})};
+ for(const language of ['fr','en-US','it']){
+  const result=await scope.checkLanguageToolText(native,async(url,options)=>{
+   assert.equal(url,'https://api.languagetool.org/v2/check');assert.equal(options.method,'POST');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+   const params=new URLSearchParams(options.body);assert.deepEqual([...params.keys()],['language','text']);assert.equal(params.get('text'),text);assert.equal(params.get('language'),language);
+   return {ok:true,json:async()=>({matches:[null,{offset:0,length:2,replacements:[null,{value:'Our'}]},{offset:-1,length:2},{offset:1000,length:2}]})};
+  },undefined,language);
+  assert.equal(result.text,text);assert.equal(result.matches.length,1);assert.deepEqual(Array.from(result.matches[0].replacements),['Our']);
+ }
+ content.body.textContent='';await assert.rejects(scope.checkLanguageToolText(native,()=>assert.fail('empty')),/No text was sent/);
+
+ content.body.textContent=text;
+ await assert.rejects(scope.checkLanguageToolText(native,async()=>({ok:false,status:429})),/rate limit/);
+ await assert.rejects(scope.checkLanguageToolText(native,async()=>{content.body.textContent='edited';return {ok:true,json:async()=>({matches:[]})}}),/changed/);
+ for(const language of ['auto','__proto__'])await assert.rejects(scope.checkLanguageToolText(native,()=>assert.fail('unsupported'),undefined,language),/Choose French/);
+});
+test('manual LanguageTool preserves rich-text line boundaries and maps suggestions to text nodes',()=>{
+ const text=value=>({nodeType:3,textContent:value});const element=(localName,...childNodes)=>({nodeType:1,localName,childNodes});
+ const first=text('First'),second=text('This is '),third=text('an test.');
+ const content={body:{childNodes:[element('p',first),element('p',second,element('b',third)),element('br'),text('Last')]},createRange:()=>({setStart(node,offset){this.start={node,offset}},setEnd(node,offset){this.end={node,offset}}})};
+ assert.equal(scope.languageToolSnapshot(content).text,'First\nThis is an test.\n\nLast');
+ const range=scope.languageToolTextRange(content,14,2);assert.equal(range.start.node,third);assert.equal(range.start.offset,0);assert.equal(range.end.offset,2);
+});
+test('LanguageTool corrections use native undo transactions and reject stale text',()=>{
+ const text='My own speling mistake.';const node={textContent:text};const selection={removeAllRanges(){},addRange(range){this.range=range}};let transactions=0;
+ const content={body:node,createRange:()=>({setStart(n,p){this.start=p},setEnd(n,p){this.end=p}})};
+ const editor={selection,beginTransaction(){transactions++},endTransaction(){transactions--},insertText(value){const r=selection.range;node.textContent=node.textContent.slice(0,r.start)+value+node.textContent.slice(r.end)}};
+ const native={gMsgCompose:{editor},GetCurrentEditor:()=>editor,GetCurrentEditorElement:()=>({contentDocument:content,contentWindow:{focus(){}}})};
+ const match={offset:7,length:7,replacements:['spelling']},session={content,text,matches:[match]};
+ scope.applyLanguageToolCorrection(native,session,match,'spelling');assert.equal(node.textContent,'My own spelling mistake.');assert.equal(session.text,node.textContent);assert.equal(transactions,0);
+ node.textContent='edited';assert.throws(()=>scope.applyLanguageToolCorrection(native,session,match,'spelling'),/text changed/);
+});
+test('manual LanguageTool panel does not read or send on open or language change and aborts on close',async()=>{
+ const nodes=[];const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){const node={tag,style:{},listeners:{},children:[],setAttribute(){},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},addEventListener(type,fn){this.listeners[type]=fn}};nodes.push(node);return node;}};
+ const content={body:{textContent:'My own test text'}};let calls=0,reads=0,signal;
+ const native={AbortController,gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content}),fetch:async(url,options)=>{calls++;signal=options.signal;return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(Error('cancelled'),{name:'AbortError'}))))}};
+ const panel=scope.createLanguageToolTrial(doc,()=>{reads++;return native});assert.equal(reads,0);assert.equal(calls,0);
+ const select=nodes.find(n=>n.tag==='select');select.value='it';select.listeners.change();assert.equal(reads,0);assert.equal(calls,0);
+ const button=nodes.find(n=>n.textContent==='Check');const checking=button.listeners.click();await button.listeners.click();await Promise.resolve();await Promise.resolve();assert.equal(calls,1);assert.equal(button.disabled,true);
+ panel.close();assert.equal(signal.aborted,true);await checking;assert.equal(button.disabled,false);
+ assert.equal(scope.languageToolTrial,false,'experimental setting stays disabled by default');
+});
+test('writing underline coordinates follow nested frames and scaling',()=>{
+ const target={},middle={frameElement:{offsetWidth:200,offsetHeight:100,clientLeft:0,clientTop:0,getBoundingClientRect:()=>({left:30,top:40,width:400,height:200}),ownerDocument:{defaultView:target}}};
+ const source={browsingContext:{embedderElement:{offsetWidth:100,offsetHeight:50,clientLeft:1,clientTop:1,getBoundingClientRect:()=>({left:10,top:20,width:100,height:50}),ownerDocument:{defaultView:middle}}}};
+ const result=scope.languageToolOuterRect({left:5,top:6,width:20,height:10},source,target);
+ assert.equal(result.left,62);assert.equal(result.top,94);assert.equal(result.width,40);assert.equal(result.height,20);
+ assert.throws(()=>scope.languageToolOuterRect({left:0,top:0,width:1,height:1},{},target),/unavailable/);
+});
+test('inline writing suggestions paint outside the body, accept or dismiss on demand, and clean up',()=>{
+ const targets=[];function target(extra={}){const value=Object.assign({listeners:new Map(),addEventListener(type,fn){this.listeners.set(type,fn)},removeEventListener(type){this.listeners.delete(type)}},extra);targets.push(value);return value;}
+ const win=target({innerWidth:600,innerHeight:400,setTimeout,clearTimeout,requestAnimationFrame:()=>1,cancelAnimationFrame(){}});
+ const created=[];const doc=target({defaultView:win,documentElement:{append(...items){created.push(...items)}},createElement(tag){return target({tag,style:{},children:[],hidden:false,setAttribute(){},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},contains(node){return this.children.includes(node)},getBoundingClientRect:()=>({width:200,height:80}),querySelector(){return this.children.find(n=>n.tag==='button')},focus(){this.focused=true},remove(){this.removed=true}})}});
+ const textNode={nodeType:3,textContent:'wron'};const content=target({defaultView:win,body:{childNodes:[textNode]},createRange:()=>({setStart(){},setEnd(){},getClientRects:()=>[{left:10,top:20,right:50,bottom:40,width:40,height:20}]})});
+ const native={GetCurrentEditorElement:()=>({contentDocument:content})};const match={offset:0,length:4,message:'Spelling',spelling:true,replacements:['wrong']};let accepted=0,dismissed=0;
+ const hook=scope.createInlineLanguageToolSuggestions(doc,native,{content,text:'wron',matches:[match]},{accept(m,r){assert.equal(m,match);assert.equal(r,'wrong');accepted++},dismiss(m){assert.equal(m,match);dismissed++}});
+ assert.equal(content.body.childNodes.length,1);assert.equal(created[0].children.length,1);assert.match(created[0].children[0].style.cssText,/%23d93025/);
+ content.listeners.get('pointermove')({clientX:25,clientY:30});const popup=created[1];assert.equal(popup.hidden,false);
+ const buttons=popup.children.filter(n=>n.tag==='button');buttons[0].listeners.get('click')();buttons[1].listeners.get('click')();assert.equal(accepted,1);assert.equal(dismissed,1);
+ hook.close();assert.ok(created.every(n=>n.removed));assert.equal(content.listeners.size,0);assert.equal(win.listeners.size,0);assert.equal(doc.listeners.size,0);
+});
+test('writing-check setting refreshes open composers immediately and defaults to off',()=>{
+ let refreshes=0;scope.writingSettingTestRefresh=()=>refreshes++;
+ vm.runInContext('languageToolSettingListeners.add(writingSettingTestRefresh)',scope);
+ try{scope.setLanguageToolTrialEnabled(true);assert.equal(scope.languageToolTrial,true);scope.setLanguageToolTrialEnabled(false);assert.equal(scope.languageToolTrial,false);assert.equal(refreshes,2);}
+ finally{vm.runInContext('languageToolSettingListeners.delete(writingSettingTestRefresh)',scope);delete scope.writingSettingTestRefresh;}
+});
+test('Next suggestion stays beside the writing-check heading and privacy lives only in settings',()=>{
+ const nodes=[];const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){const node={tag,style:{},listeners:{},children:[],setAttribute(){},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},addEventListener(type,fn){this.listeners[type]=fn}};nodes.push(node);return node;}};
+ const panel=scope.createLanguageToolTrial(doc,()=>assert.fail('no draft access on construction'));
+ const heading=nodes.find(n=>n.tag==='summary'),next=nodes.find(n=>n.textContent==='Next suggestion');assert.ok(heading.children.includes(next));assert.equal(next.disabled,true);
+ let prevented=false,stopped=false;next.listeners.click({preventDefault(){prevented=true},stopPropagation(){stopped=true}});assert.equal(prevented,true);assert.equal(stopped,true);
+ assert.equal(nodes.some(n=>n.textContent==='Privacy and service'),false);
+ const settings=fs.readFileSync(path.join(__dirname,'../thunder-g/options.html'),'utf8');assert.match(settings,/Grammar and spelling check \(experimental\)/);assert.match(settings,/Privacy and service/);assert.match(settings,/Typing never sends requests/);panel.close();
+});
+test('writing checks exclude native quotes and signatures, retaining authored answers and DOM offsets',()=>{
+ const text=value=>({nodeType:3,textContent:value});const element=(tag,classes,...childNodes)=>({nodeType:1,localName:tag,classList:{contains:name=>classes.includes(name)},childNodes});
+ const answer=text('My speling answer.');const content={body:{childNodes:[text('Hello\n'),element('div',['moz-cite-prefix'],text('On Friday someone wrote:')),element('blockquote',[],text('PRIVATE HISTORY')),answer,element('pre',['moz-signature'],text('PRIVATE SIGNATURE'))]},createRange:()=>({setStart(node,offset){this.start={node,offset}},setEnd(node,offset){this.end={node,offset}}})};
+ const snapshot=scope.languageToolSnapshot(content);assert.equal(snapshot.text,'Hello\nMy speling answer.\n');assert.doesNotMatch(snapshot.text,/PRIVATE|Friday/);
+ const range=scope.languageToolTextRange(content,9,7);assert.equal(range.start.node,answer);assert.equal(range.start.offset,3);assert.equal(range.end.offset,10);
+});
+test('plaintext reply markers and signature separators are not transmitted, and later authored lines map correctly',()=>{
+ const node={nodeType:3,textContent:'My reply\nOn Friday, Pat wrote:\n> secret history\nMy speling answer\n-- \nPrivate signature'};
+ const content={body:{childNodes:[node]},createRange:()=>({setStart(n,p){this.start=p},setEnd(n,p){this.end=p}})};
+ const snapshot=scope.languageToolSnapshot(content);assert.equal(snapshot.text,'My reply\nMy speling answer\n');
+ const range=scope.languageToolTextRange(content,12,7);assert.equal(range.start,node.textContent.indexOf('speling'));assert.equal(range.end,range.start+7);
+});
+test('long writing checks use byte-bounded chunks without splitting Unicode and remap returned offsets',async()=>{
+ const text=('é😀 Sentence with words.\n').repeat(1600)+'A speling ending.';
+ const chunks=scope.languageToolChunks(text);assert.ok(chunks.length>1);assert.equal(chunks.map(c=>c.text).join(''),text);
+ for(const chunk of chunks){assert.ok(Buffer.byteLength(chunk.text,'utf8')<=18000);assert.equal(text.slice(chunk.offset,chunk.offset+chunk.text.length),chunk.text);assert.doesNotMatch(chunk.text,/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);}
+ const content={body:{textContent:text}},native={gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content})};let requests=0;
+ const result=await scope.checkLanguageToolText(native,async(url,options)=>{requests++;const value=new URLSearchParams(options.body).get('text'),offset=value.indexOf('speling');return {ok:true,json:async()=>({matches:offset<0?[]:[{offset,length:7,replacements:[{value:'spelling'}]}]})}},undefined,'en-US',()=>{},async()=>{});
+ assert.equal(requests,chunks.length);assert.equal(result.matches[0].offset,text.indexOf('speling'));
+});
+test('editing during a multipart check stops before the next request',async()=>{
+ const content={body:{textContent:'word '.repeat(8000)}},native={gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content})};let requests=0;
+ await assert.rejects(scope.checkLanguageToolText(native,async()=>{requests++;content.body.textContent='edited';return {ok:true,json:async()=>({matches:[]})}},undefined,'en-US',()=>{},async()=>{}),/changed/);assert.equal(requests,1);
+});
+test('multipart public API budget waits before exceeding the shared byte allowance and honors cancellation',async()=>{
+ let now=100000,waited=0;const isolated=require('./localization-context.cjs').createContext({Date:{now:()=>now},setTimeout(fn,ms){waited+=ms;now+=ms;queueMicrotask(fn);return 1},clearTimeout(){}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/compose.js'),'utf8'),isolated);
+ for(let i=0;i<5;i++)await isolated.reserveLanguageToolRequest('x'.repeat(18000));assert.equal(waited,61000);
+ const abort=new AbortController();abort.abort();await assert.rejects(isolated.reserveLanguageToolRequest('test',abort.signal),error=>error.name==='AbortError');
+});
