@@ -132,8 +132,20 @@ function installNativePagination(win, reader) {
   bar.setAttribute('role','navigation');gmBindAttribute(bar, 'aria-label', () => gmText("Message pages"));
   const count=doc.createElement('span');count.setAttribute('aria-live','polite');
   const previous=doc.createElement('button'),next=doc.createElement('button');
-  for(const [button,label,glyph] of [[previous,gmText("Previous page"),'‹'],[next,gmText("Next page"),'›']]) {
-    button.type='button';button.title=label;button.setAttribute('aria-label',label);button.textContent=glyph;
+  for(const [button,label,path,glyph] of [
+    [previous,gmText("Previous page"),'M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z','‹'],
+    [next,gmText("Next page"),'M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z','›'],
+  ]) {
+    button.type='button';button.title=label;button.setAttribute('aria-label',label);
+    if (typeof doc.createElementNS === 'function') {
+      const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 -960 960 960');svg.setAttribute('width','20');svg.setAttribute('height','20');
+      svg.setAttribute('fill','currentColor');svg.setAttribute('aria-hidden','true');
+      const shape=doc.createElementNS(svg.namespaceURI,'path');shape.setAttribute('d',path);svg.append(shape);
+      button.append(svg);
+    } else {
+      button.textContent=glyph;
+    }
   }
   bar.append(count,previous,next);
   const quickFilter=doc.getElementById('threadPaneQuickFilterButton');
@@ -153,11 +165,11 @@ function installNativePagination(win, reader) {
     .gm-native-pagination { display:inline-flex !important; justify-content:flex-end; align-items:center;
       gap:.25em; padding:0; margin-inline-start:.5em; flex:0 0 auto !important;
       inline-size:auto !important; color:inherit; font:inherit; white-space:nowrap; }
-    .gm-native-pagination > span { margin-inline-end:.35em; font-size:.9em; }
+    .gm-native-pagination > span { margin-inline-end:.45em; font-size:12px; }
     .gm-native-pagination > button { appearance:none !important; box-sizing:border-box !important;
       display:inline-flex !important; align-items:center; justify-content:center;
-      flex:0 0 2em !important; inline-size:2em !important; min-inline-size:2em !important; max-inline-size:2em !important;
-      block-size:2em !important; min-block-size:2em !important; max-block-size:2em !important;
+      flex:0 0 32px !important; inline-size:32px !important; min-inline-size:32px !important; max-inline-size:32px !important;
+      block-size:32px !important; min-block-size:32px !important; max-block-size:32px !important;
       padding:0 !important; margin:0 !important; font:inherit !important; line-height:1 !important;
       background:transparent; color:inherit; border:0 !important; border-radius:50% !important;
       box-shadow:none !important; cursor:pointer; }

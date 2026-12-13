@@ -554,7 +554,9 @@ function installReadingMode(win) {
     back.textContent = '';
     back.title = label;
     back.setAttribute('aria-label', label);
-    back.append(icon(selection ? 'M6 6l12 12 M18 6 6 18' : 'M20 12H4 M11 5l-7 7 7 7'));
+    back.append(materialIcon(selection
+      ? 'm256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z'
+      : 'm313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z'));
   }
   function separator() {
     const divider = doc.createElement('span');
@@ -572,9 +574,14 @@ function installReadingMode(win) {
     button.addEventListener('click', () => handler(button));
     toolbar.append(button); return button;
   }
+  function materialAction(label, path, handler) {
+    const button = action(label, path, handler);
+    button.replaceChildren(materialIcon(path));
+    return button;
+  }
   function command(name, returnToList = false) {
     if (!win.commandController.isCommandEnabled(name)) return;
-    const removesRows=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk'].includes(name);
+    const removesRows=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk','cmd_markAsNotJunk'].includes(name);
     const pendingSelection=tree._gmSmartActionPending;
     // Native asynchronous removal selects a successor after we clear bulk
     // selection. Keep that implicit selection suppressed until real user input.
@@ -583,12 +590,71 @@ function installReadingMode(win) {
     catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
     if (returnToList) { if (active) leave(true); else clearBulk(); }
   }
-  action(gmText("Archive"), 'M4 8h16v13H4z M3 3h18v5H3z M9 12h6 M12 10v7 m-3-3 3 3 3-3',
-    () => command('cmd_archive', true));
-  action(gmText("Mark as spam"), 'M8 3h8l5 5v8l-5 5H8l-5-5V8z M12 7v7 M12 17v1',
-    () => command('cmd_markAsJunk', true));
-  action(gmText("Delete"), 'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 9v9 M14 9v9',
+  function folderActionState() {
+    const messages = win.gDBView?.getSelectedMsgHdrs?.() || [];
+    const folder = win.gFolder || messages[0]?.folder || null;
+    const flags = typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : null;
+    const inboxFlag = flags?.Inbox ?? 0x1000;
+    const archiveFlag = flags?.Archive ?? 0x4000;
+    const junkFlag = flags?.Junk ?? 0x40000000;
+    const trashFlag = flags?.Trash ?? 0x0100;
+    const inInbox = !!folder?.isSpecialFolder?.(inboxFlag, false);
+    const inJunk = !!folder?.isSpecialFolder?.(junkFlag, false);
+    const inTrash = !!folder?.isSpecialFolder?.(trashFlag, false);
+    const inArchive = !!folder?.isSpecialFolder?.(archiveFlag, false);
+    const inAllMail = !!win.folderPane?.activeModes?.includes?.('gmAllMail');
+    const inboxFolder = !inInbox && (inArchive || inJunk || inTrash || inAllMail)
+      ? (messages[0]?.folder || folder)?.server?.rootFolder?.getFolderWithFlags?.(inboxFlag) || null
+      : null;
+    const anyJunk = inJunk || messages.some(m => m.getStringProperty?.('junkscore') === '100');
+    return { inboxFolder, anyJunk, inTrash };
+  }
+  function materialIcon(path) {
+    const svg = icon(path);
+    svg.setAttribute('viewBox', '0 -960 960 960');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('stroke', 'none');
+    return svg;
+  }
+  function syncFolderActions() {
+    const { inboxFolder, anyJunk, inTrash } = folderActionState();
+    const archiveLabel = inboxFolder ? gmText("Move to inbox") : gmText("Archive");
+    archiveButton.title = archiveLabel;
+    archiveButton.setAttribute('aria-label', archiveLabel);
+    if (inboxFolder) {
+      archiveButton.replaceChildren(materialIcon('M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-120H640q-30 38-71.5 59T480-240q-47 0-88.5-21T320-320H200v120Zm280-120q38 0 69-22t43-58h168v-360H200v360h168q12 36 43 58t69 22ZM480-400 320-560l56-58 64 64v-166h80v166l64-64 56 58-160 160Z'));
+    } else {
+      archiveButton.replaceChildren(materialIcon('m480-240 160-160-56-56-64 64v-168h-80v168l-64-64-56 56 160 160ZM200-640v440h560v-440H200Zm0 520q-33 0-56.5-23.5T120-200v-499q0-14 4.5-27t13.5-24l50-61q11-14 27.5-21.5T250-840h460q18 0 34.5 7.5T772-811l50 61q9 11 13.5 24t4.5 27v499q0 33-23.5 56.5T760-120H200Zm16-600h528l-34-40H250l-34 40Zm264 300Z'));
+    }
+    const spamLabel = anyJunk ? gmText("Not spam") : gmText("Move to spam");
+    spamButton.title = spamLabel;
+    spamButton.setAttribute('aria-label', spamLabel);
+    spamButton.replaceChildren(materialIcon(anyJunk
+      ? 'M820-28 692-156l-62 36H330L120-330v-300l36-62L28-820l56-56L876-84l-56 56ZM364-200h230l41-41-435-435-41 41v229l205 206Zm396-130-43-43v-221L551-760H366l-52-52 16-28h300l210 210v300ZM480-320q17 0 28.5-11.5T520-360q0-17-11.5-28.5T480-400q-17 0-28.5 11.5T440-360q0 17 11.5 28.5T480-320Z'
+      : 'M330-120 120-330v-300l210-210h300l210 210v300L630-120H330Zm36-80h228l166-166v-228L594-760H366L200-594v228l166 166Zm114-120q17 0 28.5-11.5T520-360q0-17-11.5-28.5T480-400q-17 0-28.5 11.5T440-360q0 17 11.5 28.5T480-320Zm-40-120h80v-200h-80v200Zm40-40Z'));
+    const deleteLabel = inTrash ? gmText("Delete forever") : gmText("Delete");
+    deleteButton.title = deleteLabel;
+    deleteButton.setAttribute('aria-label', deleteLabel);
+    deleteButton.replaceChildren(materialIcon('M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z'));
+  }
+  const archiveButton = action(gmText("Archive"), 'M4 8h16v13H4z M3 3h18v5H3z M9 12h6 M12 10v7 m-3-3 3 3 3-3', () => {
+    const { inboxFolder } = folderActionState();
+    if (inboxFolder) {
+      const pendingSelection = tree._gmSmartActionPending;
+      tree._gmSmartActionPending = true;
+      try { win.commandController.doCommand('cmd_moveMessage', inboxFolder); }
+      catch (error) { tree._gmSmartActionPending = pendingSelection; throw error; }
+      if (active) leave(true); else clearBulk();
+    } else {
+      command('cmd_archive', true);
+    }
+  });
+  const spamButton = action(gmText("Move to spam"), 'M8 3h8l5 5v8l-5 5H8l-5-5V8z M12 7v7 M12 17v1', () => {
+    command(folderActionState().anyJunk ? 'cmd_markAsNotJunk' : 'cmd_markAsJunk', true);
+  });
+  const deleteButton = action(gmText("Delete"), 'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 9v9 M14 9v9',
     () => command('cmd_deleteMessage', true));
+  syncFolderActions();
   separator();
   function readAction() {
     const messages = win.gDBView?.getSelectedMsgHdrs() || [];
@@ -601,8 +667,9 @@ function installReadingMode(win) {
     gmBindValue(readButton,'title',()=>readAction().label);
     gmBindAttribute(readButton,'aria-label',()=>readAction().label);
     const unread=name==='cmd_markAsUnread';
-    const svg=icon(unread ? MATERIAL_MARK_EMAIL_UNREAD : 'M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z M3 9l9 6 9-6');
-    if(unread){svg.setAttribute('fill','currentColor');svg.setAttribute('stroke','none');}
+    const svg=unread
+      ? (() => { const s = icon(MATERIAL_MARK_EMAIL_UNREAD); s.setAttribute('fill','currentColor'); s.setAttribute('stroke','none'); return s; })()
+      : materialIcon('M160-80q-33 0-56.5-23.5T80-160v-440q0-23 11.5-42t31.5-30l357-214 357 214q20 11 31.5 30t11.5 42v440q0 33-23.5 56.5T800-80H160Zm320-260 318-190-318-190-318 190 318 190Zm0 94L160-436v276h640v-276L480-246Zm0 86h320-640 320Z');
     readButton.replaceChildren(svg);
   }
   const readButton = action('Mark as unread', MATERIAL_MARK_EMAIL_UNREAD,
@@ -617,7 +684,7 @@ function installReadingMode(win) {
     tree._gmSmartActionPending=true;
     leave(false);clearBulk();tree.invalidate?.();
   }}) : null;
-  const snoozeButton = action(gmText("Snooze until…"), 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 6v6l4 3', () => {
+  const snoozeButton = materialAction(gmText("Snooze until…"), 'm612-292 56-56-148-148v-184h-80v216l172 172ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q133 0 226.5-93.5T800-480q0-133-93.5-226.5T480-800q-133 0-226.5 93.5T160-480q0 133 93.5 226.5T480-160Zm0-320Z', () => {
     const headers=snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
     if(headers.length)snoozeUI?.choose(headers,null,snoozeButton);
   });
@@ -638,7 +705,7 @@ function installReadingMode(win) {
       if (active) leave(true); else clearBulk();
     }
   });
-  const moveButton = action(gmText("Move to…"), 'M3 6h7l2 2h9v12H3z M12 10v7 m-3-3 3 3 3-3',
+  const moveButton = materialAction(gmText("Move to…"), 'M480-320 640-480l-56-56-64 64v-168h-80v168l-64-64-56 56 160 160ZM160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H447l-80-80H160v480Zm0 0v-480 480Z',
     button => movePopup.openPopup(button, 'after_start', 0, 0, false, false));
   const tagPopup = doc.createXULElement('panel');
   tagPopup.classList.add('gm-label-panel');
@@ -831,7 +898,7 @@ function installReadingMode(win) {
   });
   function createSidebarLabel(event){event.preventDefault();showNewLabel(event.detail.anchor,false);}
   win.addEventListener('gm-create-sidebar-label',createSidebarLabel);
-  const labelsButton = action(gmText("Labels… (L)"), 'M3 4h9l9 8-9 8H3z M7 10v4', anchor=>showLabels(anchor,true));
+  const labelsButton = materialAction(gmText("Labels… (L)"), 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z', anchor=>showLabels(anchor,true));
   search.addEventListener('input', renderTags);
   tagPopup.addEventListener('popupshown', () => {
     pickerOpen = true; search.focus();
@@ -1153,7 +1220,7 @@ function installReadingMode(win) {
       color:inherit; background:transparent; border:0; border-radius:0; margin:0;
       padding:4px 12px 4px 45px; height:26px; min-height:26px; box-sizing:border-box; cursor:pointer; }
     `;
-  const printButton = action(gmText("Print conversation"), 'M6 8V3h12v5 M3 17V9h18v8h-3 M6 14h12v7H6z M17 11h1', () => {
+  const printButton = materialAction(gmText("Print conversation"), 'M640-640v-120H320v120h-80v-200h480v200h-80Zm-480 80h640-640Zm560 100q17 0 28.5-11.5T760-500q0-17-11.5-28.5T720-540q-17 0-28.5 11.5T680-500q0 17 11.5 28.5T720-460Zm-80 260v-160H320v160h320Zm80 80H240v-160H80v-240q0-51 35-85.5t85-34.5h560q51 0 85.5 34.5T880-520v240H720v160Zm80-240v-160q0-17-11.5-28.5T760-560H200q-17 0-28.5 11.5T160-520v160h80v-80h480v80h80Z', () => {
     if(useIndependent) {independent?.print();return}
     const conversationDoc = doc.getElementById('multiMessageBrowser')?.contentDocument;
     const print = conversationDoc?.querySelector('conversation-footer')?.shadowRoot?.querySelector('.print');
@@ -1172,17 +1239,25 @@ function installReadingMode(win) {
     tree.scrollToIndex?.(index);
     open({index, dataset:{}});
   }
-  const previousButton = action(gmText("Previous message"), 'M15 5l-7 7 7 7', () => navigate(-1));
-  const nextButton = action(gmText("Next message"), 'M9 5l7 7-7 7', () => navigate(1));
+  const previousButton = materialAction(gmText("Previous message"), 'M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z', () => navigate(-1));
+  const nextButton = materialAction(gmText("Next message"), 'M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z', () => navigate(1));
   previousButton.hidden = nextButton.hidden = true;
   layout.append(toolbar);
   let selectionControl=null,selectionControlHome=null;
+  const bulkFolders = new Set();
   function syncBulk() {
+    syncFolderActions();
     syncReadAction();
     if (active || closed || !threadPane) return;
     previousButton.hidden = nextButton.hidden = true;
     printButton.hidden = true;
+    const selectedRows = tree.selectedIndices?.length || 0;
     const count = win.gDBView?.getSelectedMsgHdrs().length || 0;
+    const folderURI = win.gFolder?.URI;
+    if (!bulk && (selectedRows > 1 || (folderURI && bulkFolders.has(folderURI) && selectedRows > 0))) {
+      bulk = true;
+    }
+    if (bulk && count > 0 && folderURI) bulkFolders.add(folderURI);
     toolbar.hidden = !bulk || !count;
     if(selectionControl){
       if(!toolbar.hidden){toolbar.prepend(selectionControl);back.hidden=true;}
@@ -1199,6 +1274,7 @@ function installReadingMode(win) {
   }
   function clearBulk() {
     bulk = false;
+    if (win.gFolder?.URI) bulkFolders.delete(win.gFolder.URI);
     tree.selectedIndices = [];
     win.threadPaneHeader?.updateSelectedCount();
     syncBulk();
@@ -1215,6 +1291,7 @@ function installReadingMode(win) {
   for (const heading of headingTargets) heading.addEventListener('click', headingClick);
   function selectionChanged() {
     tagPopup.hidePopup();
+    if (!(tree.selectedIndices?.length || 0) && win.gFolder?.URI) bulkFolders.delete(win.gFolder.URI);
     // A collapsed thread can select several messages as one row. Only explicit
     // checkbox/modifier clicks enter bulk mode; let the native reader show threads.
     syncBulk();
@@ -1313,6 +1390,7 @@ function installReadingMode(win) {
     snoozeButton.disabled = !snoozeUI;
     gmBindAttribute(toolbar, 'aria-label', () => gmText("Conversation navigation"));
     toolbar.hidden = false;
+    syncFolderActions();
     syncReadAction();
     previousButton.hidden = nextButton.hidden = false;
     printButton.hidden = false;
@@ -1393,7 +1471,10 @@ function installReadingMode(win) {
     }
   };
   MailServices.mfn.addListener(moveListener, Ci.nsIMsgFolderNotificationService.msgsMoveCopyCompleted);
-  function folderChange() { resetKeyboardCursor();tagPopup.hidePopup(); leave(false); bulk = false; toolbar.hidden = true; threadPane?.classList.remove('gm-bulk-selecting'); }
+  function folderChange() {
+    resetKeyboardCursor();tagPopup.hidePopup(); leave(false); bulk = false; toolbar.hidden = true; threadPane?.classList.remove('gm-bulk-selecting');
+    win.requestAnimationFrame?.(() => { if (!closed) syncBulk(); });
+  }
   function labelViewOpened(){leave(true);}
   win.addEventListener('gm-open-label-view',labelViewOpened);
   function backClick() {
@@ -1402,8 +1483,10 @@ function installReadingMode(win) {
   }
   tree.addEventListener('click', selectionClick, true);
   tree.addEventListener('pointerdown',resetKeyboardCursor,true);
-  tree.addEventListener('viewchange',resetKeyboardCursor);
-  tree.addEventListener('rowcountchange',resetKeyboardCursor);
+  function onViewChange() { resetKeyboardCursor(); syncBulk(); }
+  tree.addEventListener('viewchange', onViewChange);
+  function onRowCountChange() { resetKeyboardCursor(); syncBulk(); }
+  tree.addEventListener('rowcountchange', onRowCountChange);
   tree.addEventListener('select', selectionChanged);
   tree.addEventListener('click', click, true);
   tree.addEventListener('dblclick', doubleClick, true);
@@ -1421,8 +1504,8 @@ function installReadingMode(win) {
     MailServices.mfn.removeListener(moveListener);
     tree.removeEventListener('click', selectionClick, true);
     tree.removeEventListener('pointerdown',resetKeyboardCursor,true);
-    tree.removeEventListener('viewchange',resetKeyboardCursor);
-    tree.removeEventListener('rowcountchange',resetKeyboardCursor);
+    tree.removeEventListener('viewchange', onViewChange);
+    tree.removeEventListener('rowcountchange', onRowCountChange);
     tree.removeEventListener('select', selectionChanged);
     tree.removeEventListener('click', click, true);
     tree.removeEventListener('dblclick', doubleClick, true);
@@ -1444,6 +1527,10 @@ function installReadingMode(win) {
   }
   win.addEventListener('unload', close, {once:true});
   return {close,getActiveMessage:()=>active && useIndependent ? independent?.getActiveMessage() : null,zoom:zoomReading,showList(){leave(false);},
+    openSnooze(anchor,resolvedHeaders=null){
+      const headers=resolvedHeaders || snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
+      if(headers.length)snoozeUI?.choose(headers,null,anchor||snoozeButton);
+    },
     isActive:()=>active,
     isPickerOpen:()=>pickerOpen || shortcutHelp?.open===true,
     getCurrentMessage:()=>active ? (previous?.message || null) : null,

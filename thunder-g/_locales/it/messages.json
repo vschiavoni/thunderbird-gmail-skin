@@ -2434,5 +2434,41 @@
   },
   "trash": {
     "message": "Cestino"
+  },
+  "forward_as_attachment": {
+    "message": "Inoltra come allegato"
+  },
+  "move_to_inbox": {
+    "message": "Sposta in Posta in arrivo"
+  },
+  "not_spam": {
+    "message": "Non è spam"
+  },
+  "report_spam": {
+    "message": "Sposta in Spam"
+  },
+  "delete_forever": {
+    "message": "Elimina definitivamente"
+  },
+  "snooze": {
+    "message": "Posticipa"
+  },
+  "move_to": {
+    "message": "Sposta in"
+  },
+  "mute": {
+    "message": "Ignora"
+  },
+  "unmute": {
+    "message": "Non ignorare"
+  },
+  "find_emails_from": {
+    "message": "Trova email da $1"
+  },
+  "open_in_new_window": {
+    "message": "Apri in una nuova finestra"
+  },
+  "emails_selected_count": {
+    "message": "$1 email selezionate"
   }
 }

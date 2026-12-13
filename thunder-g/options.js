@@ -264,6 +264,26 @@ if (gmailFolderIcons) {
   });
 }
 
+const gmailContextMenu = document.getElementById('gmail-context-menu');
+if (gmailContextMenu) {
+  gmailContextMenu.disabled = true;
+  browser.storage.local.get({gmailContextMenu:true}).then(settings => {
+    gmailContextMenu.checked = settings.gmailContextMenu !== false;
+    gmailContextMenu.disabled = false;
+  }).catch(console.error);
+  gmailContextMenu.addEventListener('change', async () => {
+    gmailContextMenu.disabled = true;
+    try {
+      await browser.storage.local.set({gmailContextMenu:gmailContextMenu.checked});
+    } catch (error) {
+      gmailContextMenu.checked = !gmailContextMenu.checked;
+      console.error(error);
+    } finally {
+      gmailContextMenu.disabled = false;
+    }
+  });
+}
+
 const personalIndicators = document.getElementById('personal-indicators');
 if (personalIndicators) {
   personalIndicators.disabled = true;
