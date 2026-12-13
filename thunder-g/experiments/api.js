@@ -542,8 +542,31 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const contextMenu = installGmailContextMenu(doc.defaultView, {
         isEnabled: () => gmailContextMenu,
         getActiveMessage: () => readers.get(doc)?.getActiveMessage?.(),
+        resolveConversationHeaders: async selected => {
+          const lookup=acquireConversationLookups(doc.defaultView);
+          try{
+            const view=doc.defaultView.gDBView;
+            const roots=[];
+            if(view?.selection?.getRangeCount){
+              for(let r=0;r<view.selection.getRangeCount();r++){
+                const first={},last={};view.selection.getRangeAt(r,first,last);
+                for(let i=first.value;i<=last.value;i++){const h=view.getMsgHdrAt(i);if(h)roots.push(h);}
+              }
+            }
+            const seeds=roots.length?roots:selected;
+            const results=await Promise.all(seeds.map(async h=>{
+              const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
+              const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
+              const result=await lookup.get(h).promise;
+              return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
+            })),messages=new Map();
+            for(const result of results)for(const h of result)messages.set(h.messageId || independentMessageKey(h),h);
+            return [...messages.values()];
+          }finally{lookup.close();}
+        },
+        runConversationAction: (name,headers,arg)=>runConversationContextAction(doc.defaultView,name,headers,arg),
         isSnoozed: header => !!(thunderGSnooze?.forHeaders?.([header])?.length),
-        onSnooze: anchor => reader.openSnooze?.(anchor),
+        onSnooze: (anchor,headers) => reader.openSnooze?.(anchor,headers),
         onUnsnooze: async headers => {
           const jobs = thunderGSnooze?.forHeaders?.(headers) || [];
           if (!jobs.length) return;

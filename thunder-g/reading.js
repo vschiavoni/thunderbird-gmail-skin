@@ -1527,8 +1527,8 @@ function installReadingMode(win) {
   }
   win.addEventListener('unload', close, {once:true});
   return {close,getActiveMessage:()=>active && useIndependent ? independent?.getActiveMessage() : null,zoom:zoomReading,showList(){leave(false);},
-    openSnooze(anchor){
-      const headers=snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
+    openSnooze(anchor,resolvedHeaders=null){
+      const headers=resolvedHeaders || snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
       if(headers.length)snoozeUI?.choose(headers,null,anchor||snoozeButton);
     },
     isActive:()=>active,

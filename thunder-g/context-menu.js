@@ -152,6 +152,37 @@ function triggerSenderSearch(win, email) {
   return false;
 }
 
+// Dispatch against explicit headers, never the current folder's partial selection.
+function runConversationContextAction(win,name,headers,arg,mail=MailServices){
+  const batches=new Map();
+  for(const h of conversationPhysicalMessages(headers)){
+    if(!batches.has(h.folder))batches.set(h.folder,[]);batches.get(h.folder).push(h);
+  }
+  if(name==='cmd_archive'){
+    const {MessageArchiver}=ChromeUtils.importESModule('resource:///modules/MessageArchiver.sys.mjs');
+    const archiver=new MessageArchiver();archiver.interactive=true;archiver.archiveMessages([...batches.values()].flat());return true;
+  }
+  if(name==='cmd_deleteMessage' && [...batches.keys()].some(folder=>folder.isSpecialFolder(Ci.nsMsgFolderFlags.Trash,false)) &&
+    !win.confirm(gmText('Delete forever')+'?'))return false;
+  for(const [folder,messages] of batches){
+    if(name==='cmd_markAsRead' || name==='cmd_markAsUnread')folder.markMessagesRead(messages,name==='cmd_markAsRead');
+    else if(name==='cmd_deleteMessage'){
+      // Use Trash for every folder; retain Thunderbird's confirmation for permanent deletion.
+      folder.deleteMessages(messages,win.msgWindow,false,false,null,true);
+    }else if(name==='cmd_moveMessage'){
+      if(folder.URI!==arg.URI)mail.copy.copyMessages(folder,messages,arg,true,null,win.msgWindow,true);
+    }else if(name==='cmd_markAsJunk' || name==='cmd_markAsNotJunk'){
+      const junk=name==='cmd_markAsJunk';folder.setJunkScoreForMessages(messages,junk?'100':'0');
+      for(const h of messages)folder.msgDatabase.setStringProperty(h.messageKey,'junkscoreorigin','user');
+      const destination=(folder.rootFolder || folder.server?.rootFolder)?.getFolderWithFlags(junk?Ci.nsMsgFolderFlags.Junk:Ci.nsMsgFolderFlags.Inbox);
+      if(destination && destination.URI!==folder.URI)mail.copy.copyMessages(folder,messages,destination,true,null,win.msgWindow,true);
+    }else if(name==='cmd_killThread'){
+      for(const h of messages){const thread=folder.msgDatabase.getThreadContainingMsgHdr(h);folder.msgDatabase.markThreadIgnored(thread.threadKey,!!arg,null);}
+    }else return false;
+  }
+  return true;
+}
+
 function installGmailContextMenu(win, options = {}) {
   const doc = win?.document;
   const popup = doc?.getElementById?.('mailContext');
@@ -163,6 +194,8 @@ function installGmailContextMenu(win, options = {}) {
   let closed = false;
   let styleEl = null;
   let activeSnapshot = null;
+  let resolvedSelection=null,resolution=0;
+  const signature=items=>JSON.stringify(items.map(h=>[h.folder?.URI,h.messageKey]));
 
   function ensureStyle() {
     if (styleEl || !doc.createElement) return;
@@ -172,12 +205,17 @@ function installGmailContextMenu(win, options = {}) {
     (doc.head || doc.documentElement)?.append?.(styleEl);
   }
 
-  function selectedHeaders() {
+  function rawSelectedHeaders() {
     const viewHeaders = win.gDBView?.getSelectedMsgHdrs?.();
     if (viewHeaders?.length) return Array.from(viewHeaders);
     const active = options.getActiveMessage?.();
     if (active) return [active];
     return win.gMessage ? [win.gMessage] : [];
+  }
+
+  function selectedHeaders(){
+    const raw=rawSelectedHeaders();
+    return resolvedSelection?.key===signature(raw)?resolvedSelection.headers:raw;
   }
 
   function commandEnabled(name) {
@@ -209,6 +247,12 @@ function installGmailContextMenu(win, options = {}) {
     const pendingSelection = tree?._gmSmartActionPending;
     if (removesRows && tree) tree._gmSmartActionPending = true;
     try {
+      const scoped=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk','cmd_markAsNotJunk','cmd_moveMessage','cmd_markAsRead','cmd_markAsUnread','cmd_killThread'];
+      if(options.runConversationAction && scoped.includes(name)){
+        const raw=rawSelectedHeaders();
+        if(resolvedSelection?.key!==signature(raw))return false;
+        return options.runConversationAction(name,resolvedSelection.headers,arg);
+      }
       win.commandController.doCommand(name, arg);
       return true;
     } catch (error) {
@@ -318,6 +362,21 @@ function installGmailContextMenu(win, options = {}) {
       return;
     }
     restoreMenu();
+    const raw=rawSelectedHeaders(),key=signature(raw);
+    const ready=!options.resolveConversationHeaders || resolvedSelection?.key===key;
+    if(!ready && raw.length){
+      const ticket=++resolution;
+      Promise.resolve(options.resolveConversationHeaders(raw)).then(headers=>{
+        if(closed || !isEnabled() || ticket!==resolution || signature(rawSelectedHeaders())!==key || !activeSnapshot)return;
+        resolvedSelection={key,headers};onPopupShowing({target:popup});
+      },error=>{
+        console.error('Thunder-G: conversation menu lookup failed',error);
+        if(ticket===resolution && activeSnapshot){
+          const item=[...popup.children].find(n=>n.id==='gm-context-selection-header');
+          item?.setAttribute('label',gmText('Could not load conversation. Close this menu and try again.'));
+        }
+      });
+    }
     const headers = selectedHeaders();
     if (!isMessageContext(headers)) return;
 
@@ -378,19 +437,19 @@ function installGmailContextMenu(win, options = {}) {
         icon: 'snooze',
         onCommand: () => {
           if (anySnoozed && typeof options.onUnsnooze === 'function') options.onUnsnooze(headers);
-          else options.onSnooze(snoozeAnchor);
+          else options.onSnooze(snoozeAnchor,headers);
         },
       });
     }
 
-    const moveMenu = adaptNativeSubmenu('mailContext-moveMenu', gmText('Move to'), 'move_to', modifiedMenus);
-    const tagMenu = adaptNativeSubmenu('mailContext-tags', gmText('Label as'), 'label', modifiedMenus);
+    const moveMenu = ready ? adaptNativeSubmenu('mailContext-moveMenu', gmText('Move to'), 'move_to', modifiedMenus) : null;
+    const tagMenu = ready ? adaptNativeSubmenu('mailContext-tags', gmText('Label as'), 'label', modifiedMenus) : null;
     const muteItem = createMenuItem({
       id: 'gm-context-mute',
       label: isIgnored ? gmText('Unmute') : gmText('Mute'),
       icon: 'mute',
       disabled: isNativeDisabled('mailContext-ignoreThread', 'cmd_killThread'),
-      onCommand: () => triggerNativeAction('mailContext-ignoreThread', 'cmd_killThread'),
+      onCommand: () => runNativeCommand('cmd_killThread', !isIgnored),
     });
 
     const singleMessage = headers.length === 1;
@@ -421,12 +480,12 @@ function installGmailContextMenu(win, options = {}) {
       : null;
 
     const fragment = [];
-    if (headers.length > 1) {
+    if (!ready || headers.length > 1) {
       const headerItem = doc.createXULElement ? doc.createXULElement('menuitem') : doc.createElement('menuitem');
       headerItem.id = 'gm-context-selection-header';
       headerItem.setAttribute('class', 'gm-context-header gm-context-custom');
       headerItem.setAttribute('disabled', 'true');
-      headerItem.setAttribute('label', gmText('$1 emails selected', headers.length));
+      headerItem.setAttribute('label', ready?gmText('$1 emails selected', headers.length):gmText('Loading conversation…'));
       fragment.push(headerItem, createSeparator());
     }
     for (const spec of group1) fragment.push(createMenuItem(spec));
@@ -445,13 +504,29 @@ function installGmailContextMenu(win, options = {}) {
       fragment.push(openWindowItem);
     }
 
-    for (const node of fragment) popup.append(node);
+    for (const node of fragment) {
+      if(!ready && node.localName!=='menuseparator')node.setAttribute('disabled','true');
+      popup.append(node);
+    }
   }
 
   function onPopupHiding(event) {
-    if (event.target === popup) restoreMenu();
+    if (event.target === popup) {resolution++;resolvedSelection=null;restoreMenu();}
   }
 
+  function scopedSubmenuCommand(event){
+    if(!options.runConversationAction || !activeSnapshot)return;
+    const target=event.target,headers=selectedHeaders();
+    if(resolvedSelection?.key!==signature(rawSelectedHeaders()))return;
+    if(target._folder){event.preventDefault();event.stopImmediatePropagation();runNativeCommand('cmd_moveMessage',target._folder);}
+    else if(target.getAttribute?.('type')==='checkbox' && target.getAttribute('value')){
+      event.preventDefault();event.stopImmediatePropagation();
+      const key=target.getAttribute('value');
+      const add=!headers.every(h=>assignedTags(h,[{key}]).length);
+      applyMessageLabels(headers,key,add,win);target.setAttribute('checked',String(add));
+    }
+  }
+  popup.addEventListener('command',scopedSubmenuCommand,true);
   popup.addEventListener('popupshowing', onPopupShowing);
   popup.addEventListener('popuphiding', onPopupHiding);
 
@@ -460,7 +535,8 @@ function installGmailContextMenu(win, options = {}) {
       if (!isEnabled()) restoreMenu();
     },
     close() {
-      closed = true;
+      closed = true;resolution++;resolvedSelection=null;
+      popup.removeEventListener('command',scopedSubmenuCommand,true);
       popup.removeEventListener('popupshowing', onPopupShowing);
       popup.removeEventListener('popuphiding', onPopupHiding);
       restoreMenu();

@@ -94,6 +94,7 @@ function createFixture({
   hideMessageItems = false,
   showCopyItem = false,
   messageCount = 1,
+  scopedOptions = {},
 } = {}) {
   const head = makeNode('head');
   const popup = makeNode('menupopup', { id: 'mailContext' });
@@ -190,10 +191,14 @@ function createFixture({
     isEnabled: () => currentEnabled,
     isSnoozed: () => isSnoozed,
     onSnooze: anchor => snoozeCalls.push(anchor),
+    ...scopedOptions,
   });
 
   return {
     popup,
+    win,
+    scope,
+    headers,
     head,
     moveMenu,
     tagsMenu,
@@ -337,4 +342,48 @@ test('Multi-selection shows unselectable count header and hides single-message i
   assert.equal(visible[1].localName, 'menuseparator');
   assert.equal(visible.some(n => n.id === 'gm-context-find-sender'), false);
   assert.equal(visible.some(n => n.id === 'gm-context-open-window'), false);
+});
+
+test('menu resolves seven native messages to ten logical messages and actions use that snapshot',async()=>{
+ let finish;const calls=[];
+ const f=createFixture({messageCount:7,scopedOptions:{
+   resolveConversationHeaders:()=>new Promise(resolve=>finish=resolve),
+   runConversationAction:(...args)=>calls.push(args)
+ }});
+ f.show();
+ const item=id=>f.popup.children.find(n=>n.id===id);
+ assert.equal(item('gm-context-selection-header').getAttribute('label'),'Loading conversation…');
+ assert.equal(item('gm-context-delete').getAttribute('disabled'),'true');
+ const ten=[...f.headers,...[101,102,103].map(messageKey=>({...f.headers[0],messageKey,folder:{URI:'sent'}}))];
+ finish(ten);await new Promise(setImmediate);
+ assert.equal(item('gm-context-selection-header').getAttribute('label'),'10 emails selected');
+ item('gm-context-mark-read').dispatchEvent({type:'command'});
+ assert.equal(calls[0][0],'cmd_markAsRead');assert.equal(calls[0][1].length,10);
+ f.hide();f.controller.close();
+});
+
+test('closed menu ignores a late conversation resolution',async()=>{
+ let finish;
+ const f=createFixture({scopedOptions:{resolveConversationHeaders:()=>new Promise(resolve=>finish=resolve),runConversationAction(){throw Error('must not run')}}});
+ f.show();f.hide();finish(f.headers);await new Promise(setImmediate);
+ assert.equal(f.popup.hasAttribute('data-gm-context-menu'),false);f.controller.close();
+});
+
+test('conversation actions batch Inbox, Sent and Archives explicitly without using native selection',()=>{
+ const f=createFixture(),calls=[];
+ f.scope.conversationPhysicalMessages=messages=>messages;
+ const folders=['inbox','sent','archive'].map(URI=>({URI,isSpecialFolder:()=>false,
+   markMessagesRead:(headers,read)=>calls.push(['read',URI,headers.length,read]),
+   deleteMessages:(headers,...args)=>calls.push(['delete',URI,headers.length,...args])}));
+ const headers=Array.from({length:10},(_,i)=>({folder:folders[i%3],messageKey:i}));
+ f.scope.runConversationContextAction(f.win,'cmd_markAsRead',headers,null,{});
+ assert.deepEqual(calls.map(c=>c.slice(0,4)),[['read','inbox',4,true],['read','sent',3,true],['read','archive',3,true]]);
+ calls.length=0;
+ f.scope.runConversationContextAction(f.win,'cmd_deleteMessage',headers,null,{});
+ assert.deepEqual(calls.map(c=>c.slice(0,3)),[['delete','inbox',4],['delete','sent',3],['delete','archive',3]]);
+ calls.length=0;
+ const mail={copy:{copyMessages:(folder,items,dest,move,listener,msgWindow,undo)=>calls.push([folder.URI,items.length,dest.URI,move,undo])}};
+ f.scope.runConversationContextAction(f.win,'cmd_moveMessage',headers,{URI:'target'},mail);
+ assert.deepEqual(calls,[['inbox',4,'target',true,true],['sent',3,'target',true,true],['archive',3,'target',true,true]]);
+ f.controller.close();
 });
