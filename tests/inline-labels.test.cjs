@@ -127,3 +127,23 @@ test('successful label writes update Inbox chips without waiting for native row 
   assert.equal(f.row.line.querySelector('.gm-inline-labels').children[0].textContent,'University');
   controller.close();assert.equal(events.has('gm-labels-written'),false);
 });
+
+test('label views omit only the active chip and restore it in Inbox on reused rows', async () => {
+  const f = fixture();
+  const tree = {selectedRow:{dataset:{tagKey:'project'}}};
+  f.win.document.getElementById = id => id === 'folderTree' ? tree : null;
+  const controller = f.scope.installInlineLabels();
+  await Promise.resolve();
+  const chips = () => f.row.line.querySelector('.gm-inline-labels');
+  assert.equal(chips().title, 'University');
+  tree.selectedRow.dataset.tagKey = 'institution';
+  f.row.fillRow();
+  assert.equal(chips().title, 'Project <A>');
+  f.setKeywords('institution');
+  f.row.fillRow();
+  assert.equal(chips(), undefined);
+  tree.selectedRow = {dataset:{}};
+  f.row.fillRow();
+  assert.equal(chips().title, 'University');
+  controller.close();
+});

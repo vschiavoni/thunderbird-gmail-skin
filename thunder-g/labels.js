@@ -53,6 +53,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     definitions=new Map(visible.map((tag,index)=>[tag.key,{tag,index}]));
     revision++;
   }
+  const folderTree = doc.getElementById?.("folderTree");
   const rendered = new WeakMap();
   const style = doc.createElement("style");
   style.textContent = `
@@ -124,15 +125,17 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       const header = window.gDBView?.getMsgHdrAt(row.index);
       if (!header) {existing?.remove();return;}
       const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
+      const activeKey=folderTree?.selectedRow?.dataset?.tagKey;
       const previous=rendered.get(row);
-      if(existing && previous?.revision===revision && previous.keywords===keywords && previous.legacy===legacy)return;
+      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy)return;
       const keys=new Set(keywords.split(/\s+/));
       if(legacy)keys.add(`$label${legacy}`);
+      if(activeKey)keys.delete(activeKey);
       // Look up only assigned keys, retaining Thunderbird's label order.
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
         .sort((a,b)=>a.index-b.index).map(item=>item.tag);
       const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
-      rendered.set(row,{revision,keywords,legacy,signature});
+      rendered.set(row,{revision,activeKey,keywords,legacy,signature});
       if(existing && previous?.signature===signature)return;
     } catch (_) {existing?.remove();return;}
     if (!labels.length) {existing?.remove();return;}
@@ -161,6 +164,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     readDefinitions();
     for (const row of doc.querySelectorAll("#threadTree tr.table-layout")) render(row);
   };
+  window.addEventListener("folderURIChanged",refresh);
   window.addEventListener("gm-labels-written",refresh);
   window.customElements.whenDefined("thread-row").then(() => {
     if (disposed) return;
@@ -181,6 +185,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     style.remove();
     if (sheetUtils) sheetUtils.removeSheetUsingURIString(headerSheet, Ci.nsIDOMWindowUtils.USER_SHEET);
     for (const node of doc.querySelectorAll(".gm-inline-labels")) node.remove();
+    window.removeEventListener("folderURIChanged",refresh);
     window.removeEventListener("gm-labels-written",refresh);
     window.removeEventListener("unload", close);
   }
