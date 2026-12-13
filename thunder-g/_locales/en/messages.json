@@ -2434,5 +2434,41 @@
   },
   "trash": {
     "message": "Trash"
+  },
+  "forward_as_attachment": {
+    "message": "Forward as attachment"
+  },
+  "move_to_inbox": {
+    "message": "Move to inbox"
+  },
+  "not_spam": {
+    "message": "Not spam"
+  },
+  "report_spam": {
+    "message": "Move to spam"
+  },
+  "delete_forever": {
+    "message": "Delete forever"
+  },
+  "snooze": {
+    "message": "Snooze"
+  },
+  "move_to": {
+    "message": "Move to"
+  },
+  "mute": {
+    "message": "Mute"
+  },
+  "unmute": {
+    "message": "Unmute"
+  },
+  "find_emails_from": {
+    "message": "Find emails from $1"
+  },
+  "open_in_new_window": {
+    "message": "Open in new window"
+  },
+  "emails_selected_count": {
+    "message": "$1 emails selected"
   }
 }

@@ -396,7 +396,8 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    const contextMenus = new Map();
     const readers = new Map();
     const tagMenus=new Map();
     const pagedDocuments = new Map(), zoomWindows = new Map();
@@ -538,12 +539,26 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const dates = installCompactDates(doc.defaultView);
       const inbox = installInboxControls(doc.defaultView,{threadGuides,threadExpandArrows,personalIndicators,inboxDensity,coloredStars,previewTrimming,reader,openSettings:()=>settingsFire?.async().catch(console.error)});
       const searchStatus=installGmailSearchStatus(doc.defaultView);
+      const contextMenu = installGmailContextMenu(doc.defaultView, {
+        isEnabled: () => gmailContextMenu,
+        getActiveMessage: () => readers.get(doc)?.getActiveMessage?.(),
+        isSnoozed: header => !!(thunderGSnooze?.forHeaders?.([header])?.length),
+        onSnooze: anchor => reader.openSnooze?.(anchor),
+        onUnsnooze: async headers => {
+          const jobs = thunderGSnooze?.forHeaders?.(headers) || [];
+          if (!jobs.length) return;
+          if (thunderGSnooze.cancelMany) await thunderGSnooze.cancelMany(jobs.map(job => job.id));
+          else for (const job of jobs) await thunderGSnooze.cancel?.(job.id);
+        },
+      });
+      contextMenus.set(doc, contextMenu);
       const conversationBrowser = watchConversationBrowser(doc.defaultView, attach);
       const detach=event=>{if(event.target!==doc)return;const controller=documents.get(doc);documents.delete(doc);controller?.close();};
       doc.defaultView.addEventListener('unload',detach,{once:true});
       documents.set(doc, { setPreviewTrimming:inbox.setPreviewTrimming, setColoredStars:inbox.setColoredStars, setPersonalIndicators:inbox.setPersonalIndicators, setInboxDensity:inbox.setInboxDensity, setThreadExpandArrows:inbox.setThreadExpandArrows, setThreadGuides(enabled){inbox.setThreadGuides(enabled);}, refresh() { labels.refresh(); dates.refresh(); }, close() {
         doc.defaultView.removeEventListener('unload',detach);
         searchStatus.close();folderSize.close();
+        contextMenus.delete(doc); contextMenu.close();
         readers.delete(doc);
         snoozeOrder?.close();
         pages.close(); pagedDocuments.delete(doc); history.close(); zoom.close();
@@ -743,6 +758,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
       async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},
+      async setGmailContextMenu(enabled){gmailContextMenu=enabled!==false;for(const menu of contextMenus.values())menu.refresh?.();},
       async setShowNewMessageSymbol(enabled){showNewMessageSymbol=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);},
       async setPersonalIndicators(enabled){personalIndicators=enabled===true;for(const controller of documents.values())controller.setPersonalIndicators(personalIndicators);},
       async setThreadExpandArrows(enabled){threadExpandArrows=enabled===true;for(const controller of documents.values())controller.setThreadExpandArrows?.(threadExpandArrows);},
