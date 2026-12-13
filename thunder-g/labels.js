@@ -39,9 +39,65 @@ function chipColors(color, key) {
   };
 }
 
-function installInlineLabels(window = globalThis.window, MailServices = globalThis.MailServices, labelPrefs = null) {
+function allMailFolderLabel(folder, flags = {}, translate = gmText) {
+  if (!folder || folder.isServer) return null;
+  if (flags.Inbox && folder.isSpecialFolder?.(flags.Inbox, false)) {
+    return { key: 'inbox', label: translate('Inbox'), folder, URI: folder.URI, isInbox: true };
+  }
+  if (flags.Archive && folder.isSpecialFolder?.(flags.Archive, true)) return null;
+  const excludedFlags =
+    (flags.SentMail || 0) |
+    (flags.Junk || 0) |
+    (flags.Trash || 0) |
+    (flags.Drafts || 0) |
+    (flags.Templates || 0) |
+    (flags.Queue || 0);
+  if ((excludedFlags && folder.isSpecialFolder?.(excludedFlags, true)) || folder.name === 'Thunder-G Snoozed') {
+    return null;
+  }
+  const root = folder.server?.rootFolder;
+  const segments = [];
+  let cur = folder, guard = 0;
+  while (cur && !cur.isServer && cur !== root && guard++ < 32) {
+    segments.unshift({ name: cur.localizedName || cur.name || '', folder: cur });
+    cur = cur.parent;
+  }
+  if (segments.length > 1 && /^(?:\[Gmail\]|\[Google Mail\])$/i.test(segments[0].name)) segments.shift();
+  if (segments.length > 1 && flags.Inbox && segments[0].folder?.isSpecialFolder?.(flags.Inbox, false)) segments.shift();
+  const label = segments.map(item => item.name).filter(Boolean).join('/');
+  if (!label) return null;
+  return { key: 'folder:' + folder.URI, label, folder, URI: folder.URI, isInbox: false };
+}
+
+function derivedRowFolderChips(row, header, view, flags = {}, translate = gmText) {
+  const messages = [];
+  try {
+    if (view?.isContainer?.(row?.index) && !view.isContainerOpen?.(row.index)) {
+      const thread = view.getThreadContainingIndex?.(row.index);
+      for (let i = 0; i < (thread?.numChildren || 0); i++) messages.push(thread.getChildHdrAt(i));
+    }
+  } catch (_) { /* Unavailable thread summary falls back to the row header. */ }
+  if (!messages.length && header) messages.push(header);
+  let inboxChip = null;
+  const custom = new Map();
+  for (const msg of messages) {
+    const chip = allMailFolderLabel(msg?.folder, flags, translate);
+    if (!chip) continue;
+    if (chip.isInbox) inboxChip ||= chip;
+    else if (!custom.has(chip.URI || chip.label)) custom.set(chip.URI || chip.label, chip);
+  }
+  const compare = new Intl.Collator(undefined, { numeric: true }).compare;
+  return [
+    ...(inboxChip ? [inboxChip] : []),
+    ...[...custom.values()].sort((a, b) => compare(a.label, b.label)),
+  ];
+}
+
+function installInlineLabels(window = globalThis.window, MailServices = globalThis.MailServices, labelPrefs = null, options = {}) {
   const doc = window.document;
-  let disposed = false;
+  const isAllMailFolder = options.isAllMailFolder || (() => false);
+  const folderFlags = options.folderFlags || (typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : {});
+  let disposed = false, refreshFrame = null;
   let prototype, original, wrapped;
   let definitions=new Map(),revision=0,definitionSignature='';
   function readDefinitions(){
@@ -120,30 +176,48 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     if (!line) return;
     const existing=line.querySelector('.gm-inline-labels');
     if ((row.dataset.properties || "").split(" ").includes("dummy")) {existing?.remove();return;}
-    let labels;
+    let labels, folderChips = [];
     try {
       const header = window.gDBView?.getMsgHdrAt(row.index);
       if (!header) {existing?.remove();return;}
       const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
       const activeKey=folderTree?.selectedRow?.dataset?.tagKey;
+      const folderURI = header.folder?.URI || '';
+      const allMailView = Boolean(isAllMailFolder(window.gFolder));
+      const collapsedThread = Boolean(window.gDBView?.isContainer?.(row.index) && !window.gDBView?.isContainerOpen?.(row.index));
       const previous=rendered.get(row);
-      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy)return;
+      if(existing && !collapsedThread && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.allMailView===allMailView && previous.folderURI===folderURI)return;
+      if (allMailView) folderChips = derivedRowFolderChips(row, header, window.gDBView, folderFlags);
       const keys=new Set(keywords.split(/\s+/));
       if(legacy)keys.add(`$label${legacy}`);
       if(activeKey)keys.delete(activeKey);
       // Look up only assigned keys, retaining Thunderbird's label order.
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
         .sort((a,b)=>a.index-b.index).map(item=>item.tag);
-      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
-      rendered.set(row,{revision,activeKey,keywords,legacy,signature});
+      const signature=JSON.stringify([
+        folderChips.map(chip=>[chip.key,chip.label]),
+        labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)])
+      ]);
+      rendered.set(row,{revision,activeKey,keywords,legacy,allMailView,folderURI,signature});
       if(existing && previous?.signature===signature)return;
     } catch (_) {existing?.remove();return;}
-    if (!labels.length) {existing?.remove();return;}
+    if (!folderChips.length && !labels.length) {existing?.remove();return;}
     existing?.remove();
     const container = doc.createElement("span");
     container.className = "gm-inline-labels";
-    gmBindAttribute(container, "aria-label", () => gmText("Labels: $1", labels.map(tag => tag.tag).join(", ")));
-    container.title = labels.map(tag => tag.tag).join(", ");
+    const names = [...folderChips.map(chip => chip.label), ...labels.map(tag => tag.tag)];
+    gmBindAttribute(container, "aria-label", () => gmText("Labels: $1", names.join(", ")));
+    container.title = names.join(", ");
+    for (const folderChip of folderChips) {
+      const chip = doc.createElement("span");
+      chip.className = folderChip.isInbox ? "gm-inline-label gm-folder-chip gm-inbox-chip" : "gm-inline-label gm-folder-chip";
+      chip.textContent = folderChip.label;
+      chip.title = folderChip.label;
+      if (typeof bindFolderNavigation === 'function') bindFolderNavigation(chip, folderChip, window);
+      chip.style.setProperty("--gm-chip-bg", "light-dark(#e0e3e1, #444746)");
+      chip.style.setProperty("--gm-chip-fg", "light-dark(#444746, #e0e3e1)");
+      container.append(chip);
+    }
     for (const tag of labels) {
       const chip = doc.createElement("span");
       chip.className = "gm-inline-label";
@@ -178,9 +252,29 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     prototype.fillRow = wrapped;
     refresh();
   });
+  const mfnFlags = typeof Ci !== 'undefined' && Ci.nsIMsgFolderNotificationService
+    ? (Ci.nsIMsgFolderNotificationService.msgsMoveCopyCompleted | Ci.nsIMsgFolderNotificationService.folderRenamed)
+    : 0;
+  const folderListener = {
+    msgsMoveCopyCompleted() { scheduleRefresh(); },
+    folderRenamed() { scheduleRefresh(); },
+  };
+  function scheduleRefresh() {
+    if (disposed || !isAllMailFolder(window.gFolder)) return;
+    if (typeof window.requestAnimationFrame !== 'function') { refresh(); return; }
+    if (refreshFrame !== null) return;
+    refreshFrame = window.requestAnimationFrame(() => {
+      refreshFrame = null;
+      if (!disposed) refresh();
+    });
+  }
+  if (mfnFlags && MailServices?.mfn?.addListener) MailServices.mfn.addListener(folderListener, mfnFlags);
   function close() {
     if (disposed) return;
     disposed = true;
+    if (refreshFrame !== null && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(refreshFrame);
+    refreshFrame = null;
+    if (mfnFlags && MailServices?.mfn?.removeListener) MailServices.mfn.removeListener(folderListener);
     if (prototype?.fillRow === wrapped) prototype.fillRow = original;
     style.remove();
     if (sheetUtils) sheetUtils.removeSheetUsingURIString(headerSheet, Ci.nsIDOMWindowUtils.USER_SHEET);

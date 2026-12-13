@@ -312,6 +312,9 @@
 :root[data-gm-folder-icons] #folderTree :is([data-gm-folder-type="all-mail"], [data-mode="gmAllMail"] li, .gm-unified-all-mail-row) > .container > .icon {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M240-80q-33 0-56.5-23.5T160-160v-440q0-33 23.5-56.5T240-680h560q33 0 56.5 23.5T880-600v440q0 33-23.5 56.5T800-80H240Zm0-80h560v-440H240v440Zm280-160 280-180v-80L520-400 240-580v80l280 180ZM80-280v-480q0-33 23.5-56.5T160-840h600v80H160v480H80Zm160 120v-440 440Z'/%3E%3C/svg%3E") !important;
 }
+:root[data-gm-folder-icons] #folderTree :is([data-gm-folder-type="starred"], [data-mode="gmStarred"] li, .gm-unified-starred-row) > .container > .icon {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m354-287 126-76 126 77-33-144 111-96-146-13-58-136-58 135-146 13 111 97-33 143ZM233-120l65-281L80-590l288-25 112-265 112 265 288 25-218 189 65 281-247-149-247 149Zm247-350Z'/%3E%3C/svg%3E") !important;
+}
 
 /* Hide redundant mode/account header when All Folders shows a single mailbox. */
 #folderTree [data-mode="all"]:has(> ul > li:only-child) > .mode-container,
@@ -325,11 +328,31 @@
 #folderTree [data-mode="all"] > ul > li:only-child > ul > li {
   --depth: 0 !important;
 }
-#folderTree [data-mode="all"] > ul > li:only-child > ul > li > .container {
-  padding-inline-start: 6px !important;
-}
-#folderTree [data-tag-key] > .container {
+#folderTree [data-mode="all"] > ul > li:only-child > ul > li > .container,
+#folderTree [data-mode="tags"] > ul > li > .container {
   position: relative !important;
+  padding-inline-start: 18px !important;
+}
+#folderTree [data-mode="all"] > ul > li:only-child > ul > li li > .container,
+#folderTree [data-mode="tags"] > ul > li li > .container {
+  padding-inline-start: calc(18px + var(--depth, 1) * 16px) !important;
+}
+#folderTree [data-mode="all"] > ul > li:only-child > ul > li > .container > .twisty,
+#folderTree [data-tag-key] > .container > .twisty {
+  position: absolute !important;
+  inset-inline-start: 2px !important;
+  inset-block-start: 50% !important;
+  transform: translateY(-50%) !important;
+  inline-size: 14px !important;
+  min-inline-size: 14px !important;
+  margin-inline: 0 !important;
+}
+#folderTree [data-mode="all"] > ul > li:only-child > ul > li li > .container > .twisty,
+#folderTree [data-tag-key] [data-tag-key] > .container > .twisty {
+  inset-inline-start: calc(2px + var(--depth, 1) * 16px) !important;
+}
+#folderTree [data-mode="tags"] > .mode-container {
+  padding-inline-start: 18px !important;
 }
 #folderTree [data-tag-key] > .container > :is(.gm-label-more, .folder-count-badge) {
   transition: none !important;
@@ -362,10 +385,6 @@
 }
 #folderTree [data-tag-key] > .container:is(:hover, :focus-within, :has(.gm-label-more[aria-expanded="true"])) > .folder-count-badge {
   opacity: 0 !important;
-}
-#folderTree [data-mode="all"] > ul > li:only-child > ul > li > .container > .twisty {
-  inline-size: 1em !important;
-  min-inline-size: 1em !important;
 }
 :root[data-gm-folder-icons] #folderTree [data-gm-folder-type="trash"] > .container > .twisty {
   visibility: hidden !important;

@@ -4,7 +4,7 @@
 function isReadingClick(event) {
   return event.button === 0 && !event.ctrlKey && !event.metaKey &&
     !event.shiftKey && !event.altKey &&
-    !event.target.closest('button, input, a, .button-column, .select-column, .selectcol-column, .twisty, .gm-reading-toolbar, [data-gm-label-link]');
+    !event.target.closest('button, input, a, .button-column, .select-column, .selectcol-column, .twisty, .gm-reading-toolbar, [data-gm-label-link], [data-gm-folder-link]');
 }
 
 function readingMessageWasMoved(previous, move, messages) {
@@ -1049,7 +1049,7 @@ function installReadingMode(win) {
             [accel+' + Enter','Send'],[accel+' + Shift + c / b','Show Cc / Bcc'],[accel+' + Shift + f','Focus From']]],
           ['Navigation',[
             ['/','Search'],['j / k','Next / Previous conversation'],['o / Enter','Open conversation'],['u','Return to list'],
-            ['n / p','Next / Previous message'],['; / :','Expand / Collapse all messages'],['g then i / t / d','Inbox / Sent / Drafts'],['g then n / p','Next / Previous page']]],
+            ['n / p','Next / Previous message'],['; / :','Expand / Collapse all messages'],['g then i / t / d / a','Inbox / Sent / Drafts / All Mail'],['g then n / p','Next / Previous page']]],
           ['Actions',[
             ['e','Archive'],['#','Delete'],['!','Mark as spam'],['s','Toggle star'],['Shift + i / u','Mark as read / unread'],
             ['l / v','Labels / Move to'],['b','Snooze'],['z','Undo'],[',','Focus toolbar']]],
@@ -1098,7 +1098,11 @@ function installReadingMode(win) {
     }
     if(action.startsWith('folder-')){
       const name=action.slice(7),flags={inbox:Ci.nsMsgFolderFlags.Inbox,sent:Ci.nsMsgFolderFlags.SentMail,drafts:Ci.nsMsgFolderFlags.Drafts};
-      const folder=win.gFolder?.server?.rootFolder?.getFolderWithFlags(flags[name]);
+      const folder=name==='all-mail'
+        ?(typeof thunderGAllMail!=='undefined'?thunderGAllMail?.unifiedFolder?.():null)
+        :name==='starred'
+          ?(typeof thunderGStarred!=='undefined'?thunderGStarred?.unifiedFolder?.():null)
+          :win.gFolder?.server?.rootFolder?.getFolderWithFlags(flags[name]);
       if(folder){leave(false);win.displayFolder(folder.URI);}return true;
     }
     if(action==='toolbar'){(toolbar.hidden?doc.querySelector('.gm-inbox-select-group input'):back)?.focus();return true;}

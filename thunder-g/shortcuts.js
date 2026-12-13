@@ -49,7 +49,7 @@ function handleGmailShortcutHelpKey(event,panel,router){
 }
 function gmailShortcutAction(key,prefix=''){
   if(prefix==='*')return ({a:'select-all',n:'select-none',r:'select-read',u:'select-unread',s:'select-starred',t:'select-unstarred'})[key];
-  if(prefix==='g')return ({i:'folder-inbox',t:'folder-sent',d:'folder-drafts',n:'page-next',p:'page-previous'})[key];
+  if(prefix==='g')return ({i:'folder-inbox',t:'folder-sent',d:'folder-drafts',a:'folder-all-mail',s:'folder-starred',n:'page-next',p:'page-previous'})[key];
   return ({c:'compose',r:'reply',R:'reply-window',a:'reply-all',A:'reply-all-window',f:'forward',F:'forward-window',
     e:'archive','#':'delete','!':'spam',s:'star',I:'read',U:'unread',u:'back',j:'next',k:'previous',o:'open',Enter:'open',
     n:'message-next',p:'message-previous',';':'expand-all',':':'collapse-all',x:'toggle-selection',v:'move',l:'labels','/':'search',z:'undo',',':'toolbar',b:'snooze','?':'help'})[key];

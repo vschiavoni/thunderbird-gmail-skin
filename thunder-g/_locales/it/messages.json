@@ -2562,5 +2562,20 @@
   },
   "emails_selected_count": {
     "message": "$1 email selezionate"
+  },
+  "all_mail": {
+    "message": "Tutti i messaggi"
+  },
+  "starred": {
+    "message": "Speciali"
+  },
+  "open_inbox": {
+    "message": "Apri Posta in arrivo"
+  },
+  "open_folder": {
+    "message": "Apri $1"
+  },
+  "shortcut_folders_all_mail": {
+    "message": "Posta in arrivo / Inviati / Bozze / Tutti i messaggi"
   }
 }

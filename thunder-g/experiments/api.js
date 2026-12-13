@@ -68,6 +68,7 @@ function nativeFolderSettings(doc, action = "", enabled = false) {
   const ids = ["folderPaneMoreContextAllFolders", "folderPaneMoreContextUnifiedFolders",
     "folderPaneMoreContextUnreadFolders", "folderPaneMoreContextFavoriteFolders",
     "folderPaneMoreContextRecentFolders", "folderPaneMoreContextTags", "gm-snoozed-folder-mode",
+    "gm-all-mail-folder-mode", "gm-starred-folder-mode",
     "folderPaneMoreContextCompactToggle", "folderPaneHeaderToggleGetMessages",
     "folderPaneHeaderToggleNewMessage", "folderPaneHeaderToggleTotalCount",
     "folderPaneHeaderToggleFolderSize", "folderPaneHeaderToggleFullPath",
@@ -99,6 +100,8 @@ function nativeFolderSettings(doc, action = "", enabled = false) {
 
 var thunderGSnooze=null;
 var thunderGSnoozeOrder=null;
+var thunderGAllMail=null;
+var thunderGStarred=null;
 var { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 var verifyIndependentDkim = null,openIndependentDkimPopup=null;
 // Retain the composer snapshot as the visible sent body.
@@ -145,6 +148,7 @@ function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = ty
   function folderType(row) {
     if (row.classList?.contains('gm-unified-snoozed-row')) return 'snoozed';
     if (row.classList?.contains('gm-unified-all-mail-row')) return 'all-mail';
+    if (row.classList?.contains('gm-unified-starred-row')) return 'starred';
     const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(row.uri);
     if (!folder || folder.isServer) return null;
     if (folder.isSpecialFolder?.(flags.Inbox, false)) return 'inbox';
@@ -176,26 +180,66 @@ function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = ty
         const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(row.uri);
         updateDraftCount(row, folder);
       }
-      if (type === 'trash') {
-        const trashLabel = typeof gmText === 'function' ? gmText('Trash') : 'Trash';
-        if (row.name !== trashLabel) {
-          if (row._gmOriginalName === undefined) row._gmOriginalName = row.name;
-          row.name = trashLabel;
-        }
-        if (row.classList && !row.classList.contains('collapsed')) row.classList.add('collapsed');
+      const gmailLabel = type === 'sent'
+        ? (typeof gmText === 'function' ? gmText('Sent') : 'Sent')
+        : type === 'trash'
+          ? (typeof gmText === 'function' ? gmText('Trash') : 'Trash')
+          : null;
+      if (gmailLabel && row.name !== gmailLabel) {
+        if (row._gmOriginalName === undefined) row._gmOriginalName = row.name;
+        row.name = gmailLabel;
+      }
+      if (type === 'trash' && row.classList && !row.classList.contains('collapsed')) {
+        row.classList.add('collapsed');
       }
     } else if (row.dataset?.gmFolderType) {
       delete row.dataset.gmFolderType;
+    }
+  }
+  const GMAIL_FOLDER_ORDER = {
+    inbox: 0,
+    snoozed: 1,
+    drafts: 2,
+    'all-mail': 3,
+    starred: 4,
+    sent: 5,
+    templates: 6,
+    archive: 7,
+    junk: 8,
+    trash: 9,
+    outbox: 10,
+  };
+  function orderSingleAccountFolders() {
+    const allList = win.folderPane?._modes?.all?.containerList;
+    if (!allList || allList.children?.length !== 1) return;
+    const accountRow = allList.children[0];
+    if (accountRow.classList?.contains('collapsed')) accountRow.classList.remove('collapsed');
+    const folderList = accountRow.childList || accountRow.querySelector?.('ul');
+    if (!folderList?.children?.length) return;
+    const rows = [...folderList.children];
+    const rank = row => {
+      const type = row.dataset?.gmFolderType || folderType(row);
+      return type && type in GMAIL_FOLDER_ORDER ? GMAIL_FOLDER_ORDER[type] : 11;
+    };
+    const sorted = rows
+      .map((row, index) => ({ row, index, rank: rank(row) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map(item => item.row);
+    if (sorted.every((row, index) => rows[index] === row)) return;
+    observer?.disconnect();
+    try {
+      sorted.forEach((row, index) => {
+        if (folderList.children[index] !== row) folderList.insertBefore(row, folderList.children[index] || null);
+      });
+    } finally {
+      observer?.observe(tree, { childList: true, subtree: true });
     }
   }
   function scan(root = tree) {
     if (closed) return;
     if (root.localName === 'li') tagRow(root);
     for (const row of root.querySelectorAll?.('li') || []) tagRow(row);
-    const allList = win.folderPane?._modes?.all?.containerList;
-    if (allList?.children?.length === 1 && allList.children[0].classList?.contains('collapsed')) {
-      allList.children[0].classList.remove('collapsed');
-    }
+    orderSingleAccountFolders();
   }
   const observer = win.MutationObserver ? new win.MutationObserver(records => {
     for (const record of records) {
@@ -365,7 +409,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     };
     let gmailImporter = null,labelBackupController=null,conversationLabelInheritance=null;
     const labelCommandDocuments=new Map();
-    let snoozeRuntime=null,snoozeOrdering=null;
+    let snoozeRuntime=null,snoozeOrdering=null,allMailRuntime=null,starredRuntime=null;
     const folderSizes=createFolderSizeDefault(typeof Services==='undefined'?null:Services.xulStore);
     const documents = new Map();
     const messageMarkupDocuments = new Map();
@@ -586,7 +630,13 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const folderSize=folderSizes.attach(doc.defaultView);
       loadSkin(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-hide-column-headers", !showColumnHeaders);
-      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
+      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs, {
+        isAllMailFolder: folder => Boolean(thunderGAllMail?.isAllMailFolder?.(folder)),
+      });
+      const allMailMode = thunderGAllMail ? installAllMailFolderMode(doc.defaultView, thunderGAllMail) : null;
+      const starredMode = thunderGStarred && typeof installStarredFolderMode === 'function'
+        ? installStarredFolderMode(doc.defaultView, thunderGStarred)
+        : null;
       const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
@@ -652,7 +702,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-folder-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
+        nestedLabels.close(); folderIcons.close(); starredMode?.close(); allMailMode?.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
@@ -745,6 +795,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       // old background may shut down after its replacement has already started.
       snoozeRuntime?.close();
       if (thunderGSnooze === snoozeRuntime) thunderGSnooze=null;
+      allMailRuntime?.close();
+      if (thunderGAllMail === allMailRuntime) thunderGAllMail=null;
+      starredRuntime?.close();
+      if (thunderGStarred === starredRuntime) thunderGStarred=null;
       gmailImporter?.close(); gmailImporter=null;
       labelBackupController?.close();labelBackupController=null;
       conversationLabelInheritance?.close();conversationLabelInheritance=null;
@@ -922,6 +976,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       } catch (_) { console.warn('Thunder-G: could not configure draft autosave settings.'); }
       try{snoozeRuntime=createNativeSnooze();thunderGSnooze=snoozeRuntime;snoozeOrdering=createSnoozeOrder();thunderGSnoozeOrder=snoozeOrdering;}
       catch(error){console.error('Thunder-G snooze initialization:',error);}
+      try{if(typeof createAllMailService==='function'){allMailRuntime=createAllMailService(MailServices);thunderGAllMail=allMailRuntime;}}
+      catch(error){console.error('Thunder-G All Mail initialization:',error);}
+      try{if(typeof createStarredService==='function'){starredRuntime=createStarredService(MailServices);thunderGStarred=starredRuntime;}}
+      catch(error){console.error('Thunder-G Starred initialization:',error);}
       conversationLabelInheritance=installConversationLabelInheritance();
       started = true;
       Services.prefs.addObserver("mailnews.tags.", observer);
