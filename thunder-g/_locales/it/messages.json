@@ -1,4 +1,8 @@
 {
+  "inbox_select_row": {
+    "message": "Seleziona",
+    "description": "Select"
+  },
   "label_color_preview_caption": {
     "message": "Anteprima colore etichetta",
     "description": "Preview label color"

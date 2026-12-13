@@ -1640,7 +1640,7 @@ function installIndependentReader(win) {
     headerMore.setAttribute('aria-haspopup','menu');gmBindAttribute(headerMore,'aria-label',()=>gmText('More actions'));gmBindValue(headerMore,'title',()=>gmText('More actions'));
     function renderHeaderStar(){
       const flagged=!!header.isFlagged;headerStar.setAttribute('aria-pressed',String(flagged));
-      const label=flagged?gmText('Unstar message'):gmText('Star message');headerStar.title=label;headerStar.setAttribute('aria-label',label);
+      const label=flagged?gmText('Unstar message'):gmText('Star message');headerStar.title=label.replace(/\s+message$/i,'');headerStar.setAttribute('aria-label',label);
       const path='M12 2 14.81 8.63 22 9.24 16.54 13.97 18.18 21 12 17.27 5.82 21 7.46 13.97 2 9.24 9.19 8.63Z';
       const icon=typeof gmStarImage==='function'?gmStarImage(flagged?'yellow-star':null):`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${path}" fill="${flagged?'black':'none'}" stroke="black" stroke-width="2"/></svg>`)}")`;
       headerStar.style.setProperty('--gm-header-star',icon);
