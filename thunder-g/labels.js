@@ -39,6 +39,33 @@ function chipColors(color, key) {
   };
 }
 
+const GM_FOLDER_LABEL_COLORS = ['#4285f4', '#0b8043', '#e67c73', '#f6bf26', '#8e24aa', '#039be5', '#f4511e', '#33b679', '#7986cb', '#d81b60'];
+
+function gmFolderLabelColor(folder, mail = globalThis.MailServices, prefs = globalThis.Services?.prefs) {
+  if (!folder) return null;
+  const uri = folder.URI;
+  try {
+    const raw = prefs?.getStringPref?.('extensions.thunderg.folderLabelColors', '');
+    if (raw && uri) {
+      const saved = JSON.parse(raw);
+      if (Object.prototype.hasOwnProperty.call(saved, uri)) return saved[uri] || '#5f6368';
+    }
+  } catch (_) { /* Ignore malformed color preference JSON. */ }
+  const name = (folder.name || '').trim();
+  if (!name) return GM_FOLDER_LABEL_COLORS[0];
+  const lower = name.toLowerCase();
+  for (const tag of mail?.tags?.getAllTags?.() || []) {
+    const tagName = (tag.tag || '').trim().toLowerCase();
+    const leaf = tagName.includes('/') ? tagName.slice(tagName.lastIndexOf('/') + 1) : tagName;
+    if ((tagName === lower || leaf === lower) && /^#[0-9a-f]{6}$/i.test(tag.color || '')) {
+      return tag.color;
+    }
+  }
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = ((hash * 31) + name.charCodeAt(i)) >>> 0;
+  return GM_FOLDER_LABEL_COLORS[hash % GM_FOLDER_LABEL_COLORS.length];
+}
+
 function allMailFolderLabel(folder, flags = {}, translate = gmText) {
   if (!folder || folder.isServer) return null;
   if (flags.Inbox && folder.isSpecialFolder?.(flags.Inbox, false)) {
@@ -55,6 +82,11 @@ function allMailFolderLabel(folder, flags = {}, translate = gmText) {
   if ((excludedFlags && folder.isSpecialFolder?.(excludedFlags, true)) || folder.name === 'Thunder-G Snoozed') {
     return null;
   }
+  if (isGmailLabelServer(folder.server) &&
+      /^(?:important|importanti|wichtig|importantes|starred|speciali|markiert|destacados|messages suivis)$/i.test(folder.name || '') &&
+      (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)\//i.test(folder.URI || '') || folder.parent?.isServer)) {
+    return null;
+  }
   const root = folder.server?.rootFolder;
   const segments = [];
   let cur = folder, guard = 0;
@@ -66,7 +98,67 @@ function allMailFolderLabel(folder, flags = {}, translate = gmText) {
   if (segments.length > 1 && flags.Inbox && segments[0].folder?.isSpecialFolder?.(flags.Inbox, false)) segments.shift();
   const label = segments.map(item => item.name).filter(Boolean).join('/');
   if (!label) return null;
-  return { key: 'folder:' + folder.URI, label, folder, URI: folder.URI, isInbox: false };
+  const color = isGmailLabelServer(folder.server) ? gmFolderLabelColor(folder) : null;
+  return { key: 'folder:' + folder.URI, label, folder, URI: folder.URI, isInbox: false, color };
+}
+
+function isGmailLabelServer(server) {
+  if (!server) return false;
+  if (server.isGMailServer) return true;
+  const host = server.realHostName || server.hostName || '';
+  if (/(?:^|\.)(?:gmail|googlemail)\.com$/i.test(host)) return true;
+  const identity = `${server.username || ''} ${server.prettyName || ''} ${server.rootFolder?.URI || ''}`;
+  return /@(?:gmail|googlemail)\.com\b/i.test(identity);
+}
+
+function collectGmailServerFolders(root) {
+  if (!root) return [];
+  if (root.descendants) return Array.from(root.descendants);
+  const out = [], seen = new Set();
+  function visit(parent) {
+    for (const child of parent.subFolders || []) {
+      if (!child || seen.has(child)) continue;
+      seen.add(child);
+      out.push(child);
+      visit(child);
+    }
+  }
+  visit(root);
+  return out;
+}
+
+function gmailAssociatedLabelChips(header, flags = {}, translate = gmText) {
+  const messageId = header?.messageId;
+  const server = header?.folder?.server;
+  if (!messageId || !isGmailLabelServer(server) || !server?.rootFolder) return [];
+  const chips = [];
+  const seen = new Set();
+  for (const folder of collectGmailServerFolders(server.rootFolder)) {
+    if (!folder || folder.isServer) continue;
+    if (flags.Virtual && (folder.flags & flags.Virtual)) continue;
+    if (flags.ImapNoselect && (folder.flags & flags.ImapNoselect)) continue;
+    const chip = allMailFolderLabel(folder, flags, translate);
+    if (!chip) continue;
+    if (/^(?:important|importanti|wichtig|importantes|starred|speciali|markiert|destacados|messages suivis)$/i.test(folder.name || '') &&
+        (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)\//i.test(folder.URI || '') || folder.parent?.isServer)) {
+      continue;
+    }
+    if (folder !== header.folder) {
+      let match = null;
+      try {
+        match = folder.msgDatabase?.getMsgHdrForMessageID?.(messageId) || null;
+      } catch (_) {
+        match = null;
+      }
+      if (!match) continue;
+    }
+    const key = chip.URI || chip.label;
+    if (!seen.has(key)) {
+      seen.add(key);
+      chips.push(chip);
+    }
+  }
+  return chips;
 }
 
 function derivedRowFolderChips(row, header, view, flags = {}, translate = gmText) {
@@ -81,10 +173,15 @@ function derivedRowFolderChips(row, header, view, flags = {}, translate = gmText
   let inboxChip = null;
   const custom = new Map();
   for (const msg of messages) {
-    const chip = allMailFolderLabel(msg?.folder, flags, translate);
-    if (!chip) continue;
-    if (chip.isInbox) inboxChip ||= chip;
-    else if (!custom.has(chip.URI || chip.label)) custom.set(chip.URI || chip.label, chip);
+    const candidates = [
+      allMailFolderLabel(msg?.folder, flags, translate),
+      ...gmailAssociatedLabelChips(msg, flags, translate),
+    ];
+    for (const chip of candidates) {
+      if (!chip) continue;
+      if (chip.isInbox) inboxChip ||= chip;
+      else if (!custom.has(chip.URI || chip.label)) custom.set(chip.URI || chip.label, chip);
+    }
   }
   const compare = new Intl.Collator(undefined, { numeric: true }).compare;
   return [
@@ -96,7 +193,7 @@ function derivedRowFolderChips(row, header, view, flags = {}, translate = gmText
 function installInlineLabels(window = globalThis.window, MailServices = globalThis.MailServices, labelPrefs = null, options = {}) {
   const doc = window.document;
   const isAllMailFolder = options.isAllMailFolder || (() => false);
-  const folderFlags = options.folderFlags || (typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : {});
+  const folderFlags = options.folderFlags || (typeof Ci !== 'undefined' && Ci.nsMsgFolderFlags) || {};
   let disposed = false, refreshFrame = null;
   let prototype, original, wrapped;
   let definitions=new Map(),revision=0,definitionSignature='';
@@ -183,11 +280,18 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
       const activeKey=folderTree?.selectedRow?.dataset?.tagKey;
       const folderURI = header.folder?.URI || '';
-      const allMailView = Boolean(isAllMailFolder(window.gFolder));
+      const currentURI = window.gFolder?.URI || '';
+      const isVirtualView = Boolean(
+        isAllMailFolder(window.gFolder) ||
+        (folderFlags.Virtual && (window.gFolder?.flags & folderFlags.Virtual))
+      );
       const collapsedThread = Boolean(window.gDBView?.isContainer?.(row.index) && !window.gDBView?.isContainerOpen?.(row.index));
       const previous=rendered.get(row);
-      if(existing && !collapsedThread && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.allMailView===allMailView && previous.folderURI===folderURI)return;
-      if (allMailView) folderChips = derivedRowFolderChips(row, header, window.gDBView, folderFlags);
+      if(existing && !collapsedThread && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.currentURI===currentURI && previous.folderURI===folderURI)return;
+      if (isVirtualView || currentURI) {
+        folderChips = derivedRowFolderChips(row, header, window.gDBView, folderFlags)
+          .filter(chip => isVirtualView || chip.URI !== currentURI);
+      }
       const keys=new Set(keywords.split(/\s+/));
       if(legacy)keys.add(`$label${legacy}`);
       if(activeKey)keys.delete(activeKey);
@@ -195,10 +299,10 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
         .sort((a,b)=>a.index-b.index).map(item=>item.tag);
       const signature=JSON.stringify([
-        folderChips.map(chip=>[chip.key,chip.label]),
+        folderChips.map(chip=>[chip.key,chip.label,chip.color || null]),
         labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)])
       ]);
-      rendered.set(row,{revision,activeKey,keywords,legacy,allMailView,folderURI,signature});
+      rendered.set(row,{revision,activeKey,keywords,legacy,currentURI,folderURI,signature});
       if(existing && previous?.signature===signature)return;
     } catch (_) {existing?.remove();return;}
     if (!folderChips.length && !labels.length) {existing?.remove();return;}
@@ -214,8 +318,14 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       chip.textContent = folderChip.label;
       chip.title = folderChip.label;
       if (typeof bindFolderNavigation === 'function') bindFolderNavigation(chip, folderChip, window);
-      chip.style.setProperty("--gm-chip-bg", "light-dark(#e0e3e1, #444746)");
-      chip.style.setProperty("--gm-chip-fg", "light-dark(#444746, #e0e3e1)");
+      if (folderChip.color && !folderChip.isInbox) {
+        const colors = chipColors(folderChip.color);
+        chip.style.setProperty("--gm-chip-bg", colors.background);
+        chip.style.setProperty("--gm-chip-fg", colors.foreground);
+      } else {
+        chip.style.setProperty("--gm-chip-bg", "light-dark(#e0e3e1, #444746)");
+        chip.style.setProperty("--gm-chip-fg", "light-dark(#444746, #e0e3e1)");
+      }
       container.append(chip);
     }
     for (const tag of labels) {

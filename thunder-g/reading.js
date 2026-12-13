@@ -1098,11 +1098,14 @@ function installReadingMode(win) {
     }
     if(action.startsWith('folder-')){
       const name=action.slice(7),flags={inbox:Ci.nsMsgFolderFlags.Inbox,sent:Ci.nsMsgFolderFlags.SentMail,drafts:Ci.nsMsgFolderFlags.Drafts};
+      const server=(typeof thunderGAllMail!=='undefined'?thunderGAllMail?.serverForFolder?.(win.gFolder):null)
+        ||(typeof thunderGStarred!=='undefined'?thunderGStarred?.serverForFolder?.(win.gFolder):null)
+        ||win.gFolder?.server;
       const folder=name==='all-mail'
-        ?(typeof thunderGAllMail!=='undefined'?thunderGAllMail?.unifiedFolder?.():null)
+        ?(typeof thunderGAllMail!=='undefined'?(thunderGAllMail?.folderForServer?.(server)||thunderGAllMail?.unifiedFolder?.()):null)
         :name==='starred'
-          ?(typeof thunderGStarred!=='undefined'?thunderGStarred?.unifiedFolder?.():null)
-          :win.gFolder?.server?.rootFolder?.getFolderWithFlags(flags[name]);
+          ?(typeof thunderGStarred!=='undefined'?(thunderGStarred?.folderForServer?.(server)||thunderGStarred?.unifiedFolder?.()):null)
+          :server?.rootFolder?.getFolderWithFlags(flags[name]);
       if(folder){leave(false);win.displayFolder(folder.URI);}return true;
     }
     if(action==='toolbar'){(toolbar.hidden?doc.querySelector('.gm-inbox-select-group input'):back)?.focus();return true;}

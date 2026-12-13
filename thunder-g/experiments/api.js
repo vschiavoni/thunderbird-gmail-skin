@@ -141,7 +141,12 @@ function createFolderSizeDefault(store) {
   };
 }
 
-function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : null) {
+function installGmailFolderIcons(
+  win,
+  mail = globalThis.MailServices,
+  flags = typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags : null,
+  prefs = typeof Services !== 'undefined' ? Services.prefs : null
+) {
   const doc = win.document, tree = doc.getElementById('folderTree');
   if (!tree || !flags) return { close() {} };
   let closed = false;
@@ -209,17 +214,208 @@ function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = ty
     trash: 9,
     outbox: 10,
   };
-  function orderSingleAccountFolders() {
-    const allList = win.folderPane?._modes?.all?.containerList;
-    if (!allList || allList.children?.length !== 1) return;
-    const accountRow = allList.children[0];
-    if (accountRow.classList?.contains('collapsed')) accountRow.classList.remove('collapsed');
-    const folderList = accountRow.childList || accountRow.querySelector?.('ul');
+  const labelsExpanded = new WeakMap();
+  const LABELS_HIDDEN_ATTRS = ['data-gm-snooze-storage', 'data-gm-all-mail-duplicate', 'data-gm-starred-duplicate'];
+  const LABEL_COLORS = ['#4285f4', '#0b8043', '#e67c73', '#f6bf26', '#8e24aa', '#039be5', '#f4511e', '#33b679', '#7986cb', '#d81b60'];
+  const FOLDER_COLORS_PREF = 'extensions.thunderg.folderLabelColors';
+  function isGmailServer(server, row = null, folderList = null) {
+    if (server?.isGMailServer) return true;
+    const host = server?.realHostName || server?.hostName || '';
+    if (/(?:^|\.)(?:gmail|googlemail)\.com$/i.test(host)) return true;
+    const identity = `${server?.username || ''} ${server?.prettyName || ''} ${row?.uri || ''} ${row?.name || ''}`;
+    if (/@(?:gmail|googlemail)\.com\b/i.test(identity) || /@(?:imap|smtp)\.(?:gmail|googlemail)\.com\b/i.test(identity)) {
+      return true;
+    }
+    for (const child of folderList?.children || []) {
+      if (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)(?:\/|$)/i.test(child?.uri || '')) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function serverForListRow(row) {
+    if (!row) return null;
+    const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(row.uri);
+    if (folder?.server) return folder.server;
+    const list = row.childList || row.querySelector?.('ul');
+    for (const child of list?.children || []) {
+      const childFolder = child._folder || mail?.folderLookup?.getFolderForURL?.(child.uri);
+      if (childFolder?.server) return childFolder.server;
+    }
+    for (const server of mail?.accounts?.allServers || []) {
+      if ((server?.rootFolder?.URI && server.rootFolder.URI === row.uri) ||
+          (server?.key && row.dataset?.serverKey === server.key)) {
+        return server;
+      }
+    }
+    return null;
+  }
+  function clearLabelsGroup(folderList) {
+    if (!folderList?.children) return;
+    const existing = [...folderList.children].find(row => row.classList?.contains('gm-labels-group-row')) || null;
+    if (existing) {
+      observer?.disconnect();
+      try { existing.remove?.(); } finally { observer?.observe(tree, { childList: true, subtree: true }); }
+    }
+    for (const row of folderList.children) {
+      if (row.classList?.contains('gm-label-item')) {
+        row.classList?.remove?.('gm-label-item', 'gm-labels-hidden');
+        row.removeAttribute?.('aria-hidden');
+        row.style?.removeProperty?.('--gm-label-color');
+      }
+      for (const nested of row.querySelectorAll?.('.gm-nested-label-item') || []) {
+        nested.classList?.remove?.('gm-nested-label-item');
+        nested.style?.removeProperty?.('--gm-label-color');
+      }
+    }
+  }
+  function readSavedLabelColors() {
+    try {
+      const raw = prefs?.getStringPref?.(FOLDER_COLORS_PREF, '');
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function folderLabelColor(row) {
+    const uri = row.uri || row._folder?.URI;
+    const folder = row._folder || mail?.folderLookup?.getFolderForURL?.(uri) || { URI: uri, name: row.name };
+    if (typeof gmFolderLabelColor === 'function') return gmFolderLabelColor(folder, mail, prefs);
+    const saved = readSavedLabelColors();
+    if (uri && Object.prototype.hasOwnProperty.call(saved, uri)) {
+      return saved[uri] || '#5f6368';
+    }
+    const name = (folder?.name || row.name || '').trim();
+    if (name) {
+      const lower = name.toLowerCase();
+      for (const tag of mail?.tags?.getAllTags?.() || []) {
+        const tagName = (tag.tag || '').trim().toLowerCase();
+        const leaf = tagName.includes('/') ? tagName.slice(tagName.lastIndexOf('/') + 1) : tagName;
+        if ((tagName === lower || leaf === lower) && /^#[0-9a-f]{6}$/i.test(tag.color || '')) {
+          return tag.color;
+        }
+      }
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) hash = ((hash * 31) + name.charCodeAt(i)) >>> 0;
+      return LABEL_COLORS[hash % LABEL_COLORS.length];
+    }
+    return LABEL_COLORS[0];
+  }
+  function isCustomLabelRow(row) {
+    if (!row || row.localName !== 'li') return false;
+    if (row.classList?.contains('gm-labels-group-row')) return false;
+    if (row.dataset?.tagKey || row.dataset?.serverType) return false;
+    if (LABELS_HIDDEN_ATTRS.some(attr => row.hasAttribute?.(attr))) return false;
+    const type = row.dataset?.gmFolderType || folderType(row);
+    return !type;
+  }
+  function setLabelRowsVisibility(folderList, expanded) {
+    for (const row of folderList?.children || []) {
+      if (!row.classList?.contains('gm-label-item')) continue;
+      row.classList?.toggle?.('gm-labels-hidden', !expanded);
+      row.setAttribute?.('aria-hidden', expanded ? 'false' : 'true');
+    }
+  }
+  function createLabelsGroupRow(folderList) {
+    if (typeof doc.createElement !== 'function') return null;
+    const row = doc.createElement('li');
+    row.className = 'gm-labels-group-row children';
+    const expanded = labelsExpanded.get(folderList) === true;
+    row.classList.toggle('collapsed', !expanded);
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-expanded', String(expanded));
+    const container = doc.createElement('div');
+    container.className = 'container';
+    const twisty = doc.createElement('div');
+    twisty.className = 'twisty';
+    const twistyIcon = doc.createElement('span');
+    twistyIcon.className = 'twisty-icon';
+    twistyIcon.setAttribute('aria-hidden', 'true');
+    twisty.append(twistyIcon);
+    const icon = doc.createElement('div');
+    icon.className = 'icon';
+    const nameEl = doc.createElement('span');
+    nameEl.className = 'name';
+    nameEl.textContent = typeof gmText === 'function' ? gmText('Labels') : 'Labels';
+    container.append(twisty, icon, nameEl);
+    row.append(container);
+    const ignoreTreeSelection = event => {
+      event.stopPropagation?.();
+    };
+    container.addEventListener?.('mousedown', ignoreTreeSelection, true);
+    container.addEventListener?.('pointerdown', ignoreTreeSelection, true);
+    container.addEventListener?.('click', event => {
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      const nextExpanded = row.classList.contains('collapsed');
+      labelsExpanded.set(folderList, nextExpanded);
+      row.classList.toggle('collapsed', !nextExpanded);
+      row.setAttribute('aria-expanded', String(nextExpanded));
+      setLabelRowsVisibility(folderList, nextExpanded);
+    }, true);
+    return row;
+  }
+  function groupCustomLabels(folderList) {
+    if (!folderList?.children) return;
+    const existing = [...folderList.children].find(row => row.classList?.contains('gm-labels-group-row')) || null;
+    for (const row of folderList.children) {
+      if (row.classList?.contains('gm-label-item') && !isCustomLabelRow(row)) {
+        row.classList?.remove?.('gm-label-item', 'gm-labels-hidden');
+        row.removeAttribute?.('aria-hidden');
+        row.style?.removeProperty?.('--gm-label-color');
+      }
+    }
+    const customRows = [...folderList.children].filter(isCustomLabelRow);
+    if (!customRows.length) {
+      if (existing) {
+        observer?.disconnect();
+        try { existing.remove?.(); } finally { observer?.observe(tree, { childList: true, subtree: true }); }
+      }
+      return;
+    }
+    const groupRow = existing || createLabelsGroupRow(folderList);
+    if (!groupRow) return;
+    if (groupRow.style) {
+      const siblingDepth = [...folderList.children]
+        .find(r => r !== groupRow && !r.classList?.contains('gm-label-item') && r.style?.getPropertyValue?.('--depth'))
+        ?.style.getPropertyValue('--depth');
+      if (siblingDepth) groupRow.style.setProperty?.('--depth', siblingDepth);
+    }
+    const expanded = labelsExpanded.get(folderList) === true;
+    groupRow.classList.toggle('collapsed', !expanded);
+    groupRow.setAttribute('aria-expanded', String(expanded));
+    for (const row of customRows) {
+      row.classList?.add?.('gm-label-item');
+      row.style?.setProperty?.('--gm-label-color', folderLabelColor(row));
+      for (const nested of row.querySelectorAll?.('li') || []) {
+        if (!nested.classList || nested.dataset?.tagKey || nested.dataset?.serverType) continue;
+        if (LABELS_HIDDEN_ATTRS.some(attr => nested.hasAttribute?.(attr))) continue;
+        nested.classList.add('gm-nested-label-item');
+        nested.style?.setProperty?.('--gm-label-color', folderLabelColor(nested));
+      }
+      if (row.style && row._gmOrigDepth === undefined) {
+        row._gmOrigDepth = row.style.getPropertyValue?.('--depth') || '';
+        const depth = Number.parseInt(row._gmOrigDepth, 10);
+        if (!Number.isNaN(depth)) row.style.setProperty?.('--depth', String(depth + 1));
+      }
+    }
+    setLabelRowsVisibility(folderList, expanded);
+    if (groupRow.parentNode !== folderList) {
+      observer?.disconnect();
+      try {
+        folderList.append(groupRow);
+      } finally {
+        observer?.observe(tree, { childList: true, subtree: true });
+      }
+    }
+  }
+  function sortFolderList(folderList) {
     if (!folderList?.children?.length) return;
     const rows = [...folderList.children];
     const rank = row => {
+      if (row.classList?.contains('gm-labels-group-row')) return 11;
       const type = row.dataset?.gmFolderType || folderType(row);
-      return type && type in GMAIL_FOLDER_ORDER ? GMAIL_FOLDER_ORDER[type] : 11;
+      return type && type in GMAIL_FOLDER_ORDER ? GMAIL_FOLDER_ORDER[type] : 12;
     };
     const sorted = rows
       .map((row, index) => ({ row, index, rank: rank(row) }))
@@ -235,11 +431,40 @@ function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = ty
       observer?.observe(tree, { childList: true, subtree: true });
     }
   }
+  function orderFolderLists() {
+    const smartList = win.folderPane?._modes?.smart?.containerList;
+    if (smartList) {
+      sortFolderList(smartList);
+      for (const child of smartList.children || []) {
+        if (!child.dataset?.serverType) continue;
+        const subList = child.childList || child.querySelector?.('ul');
+        if (subList) {
+          if (isGmailServer(serverForListRow(child), child, subList)) groupCustomLabels(subList);
+          else clearLabelsGroup(subList);
+          sortFolderList(subList);
+        }
+      }
+    }
+    const allList = win.folderPane?._modes?.all?.containerList;
+    if (!allList?.children?.length) return;
+    const singleAccount = allList.children.length === 1;
+    for (const accountRow of allList.children) {
+      if (singleAccount && accountRow.classList?.contains('collapsed')) {
+        accountRow.classList.remove('collapsed');
+      }
+      const list = accountRow.childList || accountRow.querySelector?.('ul');
+      if (list) {
+        if (isGmailServer(serverForListRow(accountRow), accountRow, list)) groupCustomLabels(list);
+        else clearLabelsGroup(list);
+        sortFolderList(list);
+      }
+    }
+  }
   function scan(root = tree) {
     if (closed) return;
     if (root.localName === 'li') tagRow(root);
     for (const row of root.querySelectorAll?.('li') || []) tagRow(row);
-    orderSingleAccountFolders();
+    orderFolderLists();
   }
   const observer = win.MutationObserver ? new win.MutationObserver(records => {
     for (const record of records) {
@@ -265,6 +490,21 @@ function installGmailFolderIcons(win, mail = globalThis.MailServices, flags = ty
       closed = true;
       if (intFlag != null) mail?.mailSession?.RemoveFolderListener?.(folderListener);
       observer?.disconnect();
+      for (const groupRow of tree.querySelectorAll?.('.gm-labels-group-row') || []) {
+        if (!groupRow.classList?.contains('gm-labels-group-row')) continue;
+        groupRow.remove?.();
+      }
+      for (const row of tree.querySelectorAll?.('.gm-label-item, .gm-nested-label-item') || []) {
+        if (!row.classList?.contains('gm-label-item') && !row.classList?.contains('gm-nested-label-item')) continue;
+        row.classList?.remove?.('gm-label-item', 'gm-nested-label-item', 'gm-labels-hidden');
+        row.removeAttribute?.('aria-hidden');
+        row.style?.removeProperty?.('--gm-label-color');
+        if (row._gmOrigDepth !== undefined) {
+          if (row._gmOrigDepth) row.style?.setProperty?.('--depth', row._gmOrigDepth);
+          else row.style?.removeProperty?.('--depth');
+          delete row._gmOrigDepth;
+        }
+      }
       for (const row of tree.querySelectorAll?.('[data-gm-folder-type]') || []) {
         delete row.dataset.gmFolderType;
         if (row._gmOriginalName !== undefined) {

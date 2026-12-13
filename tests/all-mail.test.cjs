@@ -547,5 +547,742 @@ test('installInlineLabels renders derived folder chips only in All Mail view and
   row.fillRow();
   assert.deepEqual(row.line.querySelector('.gm-inline-labels').children.map(c => c.textContent), ['Work', 'Project']);
 
+  // In a regular folder view (e.g. Sent), associated other-folder labels still render.
+  currentFolder = makeFolder('Sent', 'imap://user@example.com/Sent', FLAGS.SentMail);
+  row.fillRow();
+  assert.deepEqual(row.line.querySelector('.gm-inline-labels').children.map(c => c.textContent), ['Work', 'Project']);
+
   controller.close();
+});
+
+test('createAllMailService and createStarredService create per-account virtual folders for multiple accounts', () => {
+  const serverA = { key: 'server1', hostName: 'imap.example.com', type: 'imap', prettyName: 'Alice' };
+  const serverB = { key: 'server2', hostName: 'imap.example.org', type: 'imap', prettyName: 'Bob' };
+  const inboxA = makeFolder('Inbox', 'imap://a/INBOX', FLAGS.Inbox, null, serverA);
+  const sentA = makeFolder('Sent', 'imap://a/Sent', FLAGS.SentMail, null, serverA);
+  const rootA = makeFolder('Alice', 'imap://a', 0, null, serverA, [inboxA, sentA]);
+  rootA.isServer = true;
+  serverA.rootFolder = rootA;
+
+  const inboxB = makeFolder('Inbox', 'imap://b/INBOX', FLAGS.Inbox, null, serverB);
+  const sentB = makeFolder('Sent', 'imap://b/Sent', FLAGS.SentMail, null, serverB);
+  const rootB = makeFolder('Bob', 'imap://b', 0, null, serverB, [inboxB, sentB]);
+  rootB.isServer = true;
+  serverB.rootFolder = rootB;
+
+  const smartRoot = {
+    URI: 'mailbox://smart',
+    subFolders: [],
+    containsChildNamed(n) { return this.subFolders.some(c => c.name === n); },
+    getChildNamed(n) { return this.subFolders.find(c => c.name === n); },
+    createSubfolder(n) {
+      const child = {
+        name: n,
+        URI: `${this.URI}/${encodeURIComponent(n)}`,
+        subFolders: [],
+        containsChildNamed(cn) { return this.subFolders.some(c => c.name === cn); },
+        getChildNamed(cn) { return this.subFolders.find(c => c.name === cn); },
+        createSubfolder(cn) {
+          const grand = {
+            name: cn,
+            URI: `${this.URI}/${encodeURIComponent(cn)}`,
+            subFolders: [],
+            containsChildNamed(gn) { return this.subFolders.some(c => c.name === gn); },
+            getChildNamed(gn) { return this.subFolders.find(c => c.name === gn); },
+          };
+          this.subFolders.push(grand);
+          return grand;
+        },
+      };
+      this.subFolders.push(child);
+      return child;
+    },
+  };
+  const smartMailbox = { rootFolder: smartRoot };
+  const created = [];
+  const helper = {
+    createNewVirtualFolder(name, parent, folders, terms) {
+      const virtualFolder = makeFolder(name, `${parent.URI}/${encodeURIComponent(name)}`, FLAGS.Virtual, parent);
+      virtualFolder._searchFolders = folders;
+      virtualFolder._terms = terms;
+      parent.subFolders.push(virtualFolder);
+      created.push(virtualFolder);
+      return { virtualFolder };
+    },
+    wrapVirtualFolder(folder) {
+      return {
+        get searchFolderURIs() { return (folder._searchFolders || []).map(f => f.URI).join('|'); },
+        set searchFolders(val) { folder._searchFolders = val; },
+      };
+    },
+  };
+  const mail = { accounts: { allServers: [serverA, serverB], saveVirtualFolders() {} } };
+
+  const scope = vm.createContext({ setTimeout, clearTimeout, console });
+  vm.runInContext(fs.readFileSync('thunder-g/all-mail.js', 'utf8'), scope);
+
+  const allMailSvc = scope.createAllMailService(mail, helper, smartMailbox, FLAGS);
+  const unified = allMailSvc.unifiedFolder();
+  const perA = allMailSvc.folderForServer(serverA);
+  const perB = allMailSvc.folderForServer(serverB);
+
+  assert.equal(unified.URI, 'mailbox://smart/All%20Mail');
+  assert.deepEqual([...unified._searchFolders.map(f => f.URI)], ['imap://a/INBOX', 'imap://b/INBOX']);
+  assert.equal(perA.URI, 'mailbox://smart/Thunder-G/server1/All%20Mail');
+  assert.deepEqual([...perA._searchFolders.map(f => f.URI)], ['imap://a/INBOX']);
+  assert.equal(perB.URI, 'mailbox://smart/Thunder-G/server2/All%20Mail');
+  assert.deepEqual([...perB._searchFolders.map(f => f.URI)], ['imap://b/INBOX']);
+  assert.equal(allMailSvc.isAllMailFolder(perA), true);
+  assert.equal(allMailSvc.isAllMailFolder(perB), true);
+  assert.equal(allMailSvc.serverForFolder(perA), serverA);
+  assert.equal(allMailSvc.serverForFolder(perB), serverB);
+
+  const starredSvc = scope.createStarredService(mail, helper, smartMailbox, FLAGS);
+  const starredA = starredSvc.folderForServer(serverA);
+  const starredB = starredSvc.folderForServer(serverB);
+  assert.deepEqual([...starredA._searchFolders.map(f => f.URI)], ['imap://a/INBOX', 'imap://a/Sent']);
+  assert.deepEqual([...starredB._searchFolders.map(f => f.URI)], ['imap://b/INBOX', 'imap://b/Sent']);
+  assert.equal(starredSvc.isStarredFolder(starredA), true);
+
+  allMailSvc.close();
+  starredSvc.close();
+});
+
+test('installAllMailFolderMode and installStarredFolderMode place per-account virtual folders in each account and unified in smart mode', () => {
+  function node() {
+    return {
+      children: [],
+      attrs: {},
+      events: {},
+      classList: {
+        items: new Set(),
+        add(c) { this.items.add(c); },
+        remove(c) { this.items.delete(c); },
+        contains(c) { return this.items.has(c); },
+      },
+      get nextElementSibling() {
+        const i = this.parentNode?.children.indexOf(this) ?? -1;
+        return i >= 0 ? (this.parentNode.children[i + 1] || null) : null;
+      },
+      get lastElementChild() { return this.children.at(-1) || null; },
+      append(child) { child.remove?.(); child.parentNode = this; this.children.push(child); },
+      insertBefore(child, ref) {
+        child.remove?.();
+        child.parentNode = this;
+        const i = this.children.indexOf(ref);
+        if (i >= 0) this.children.splice(i, 0, child);
+        else this.children.push(child);
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      toggleAttribute(k, on) { if (on) this.attrs[k] = ''; else delete this.attrs[k]; },
+      addEventListener(k, v) { this.events[k] = v; },
+      removeEventListener(k) { delete this.events[k]; },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+        this.parentNode = null;
+      },
+      querySelector() { return node(); },
+    };
+  }
+
+  const serverA = { key: 'server1', rootFolder: { URI: 'imap://a' } };
+  const serverB = { key: 'server2', rootFolder: { URI: 'imap://b' } };
+  serverA.rootFolder.server = serverA;
+  serverB.rootFolder.server = serverB;
+
+  const smartList = node();
+  smartList.append(Object.assign(node(), { uri: 'mailbox://smart/Inbox' }));
+  smartList.append(Object.assign(node(), { uri: 'mailbox://smart/Drafts' }));
+  smartList.append(Object.assign(node(), { uri: 'mailbox://smart/Sent' }));
+
+  const accountListA = node();
+  accountListA.append(Object.assign(node(), { uri: 'imap://a/INBOX' }));
+  accountListA.append(Object.assign(node(), { uri: 'imap://a/Drafts' }));
+  accountListA.append(Object.assign(node(), { uri: 'imap://a/Sent' }));
+  const accountRowA = Object.assign(node(), { uri: 'imap://a', _folder: serverA.rootFolder, childList: accountListA });
+
+  const accountListB = node();
+  accountListB.append(Object.assign(node(), { uri: 'imap://b/INBOX' }));
+  accountListB.append(Object.assign(node(), { uri: 'imap://b/Drafts' }));
+  accountListB.append(Object.assign(node(), { uri: 'imap://b/Sent' }));
+  const accountRowB = Object.assign(node(), { uri: 'imap://b', _folder: serverB.rootFolder, childList: accountListB });
+
+  const allList = node();
+  allList.append(accountRowA);
+  allList.append(accountRowB);
+
+  const menu = node(), tree = node(), head = node(), separator = node();
+  const doc = {
+    head,
+    createElement: node,
+    createXULElement: node,
+    getElementById: id => ({ folderTree: tree, folderModesContextMenuPopup: menu, separatorAfterFolderModes: separator }[id]),
+  };
+  let active = ['smart', 'all'];
+  const pane = {
+    _modes: {
+      smart: {
+        active: true,
+        containerList: smartList,
+        _folderTypes: [{ type: 'inbox', folderURI: 'mailbox://smart/Inbox' }, { type: 'drafts', folderURI: 'mailbox://smart/Drafts' }],
+      },
+      all: {
+        active: true,
+        containerList: allList,
+      },
+    },
+    get activeModes() { return [...active]; },
+    set activeModes(values) {
+      active = values;
+      for (const name of ['gmAllMail', 'gmStarred']) {
+        const mode = this._modes[name];
+        if (!mode) continue;
+        if (values.includes(name)) {
+          if (!mode.active) {
+            mode.container = node();
+            mode.containerHeader = { querySelector: () => node() };
+            mode.containerList = node();
+            mode.init();
+          }
+          mode.active = true;
+        } else {
+          mode.active = false;
+        }
+      }
+    },
+    _createFolderRow(modeName, folder, style) {
+      return Object.assign(node(), { uri: folder.URI, modeName, style, childList: node() });
+    },
+    updateContextCheckedFolderMode() {},
+    toggleFolderMode() {},
+  };
+
+  const scope = vm.createContext({ gmText: t => t, console });
+  vm.runInContext(fs.readFileSync('thunder-g/all-mail.js', 'utf8'), scope);
+
+  const mail = { accounts: { allServers: [serverA, serverB] } };
+  const allMailService = {
+    unifiedFolder: () => ({ URI: 'mailbox://smart/All%20Mail', name: 'All Mail' }),
+    folderForServer: s => ({ URI: `mailbox://smart/Thunder-G/${s.key}/All%20Mail`, name: 'All Mail' }),
+    subscribe: () => () => {},
+  };
+  const starredService = {
+    unifiedFolder: () => ({ URI: 'mailbox://smart/Starred', name: 'Starred' }),
+    folderForServer: s => ({ URI: `mailbox://smart/Thunder-G/${s.key}/Starred`, name: 'Starred' }),
+    subscribe: () => () => {},
+  };
+
+  const prefs = { getBoolPref: () => true, setBoolPref() {} };
+  const allMailCtrl = scope.installAllMailFolderMode({ document: doc, folderPane: pane }, allMailService, mail, prefs);
+  const starredCtrl = scope.installStarredFolderMode({ document: doc, folderPane: pane }, starredService, mail, prefs);
+
+  assert.deepEqual(smartList.children.map(c => c.uri), [
+    'mailbox://smart/Inbox',
+    'mailbox://smart/Drafts',
+    'mailbox://smart/All%20Mail',
+    'mailbox://smart/Starred',
+    'mailbox://smart/Sent',
+  ]);
+  assert.deepEqual(accountListA.children.map(c => c.uri), [
+    'imap://a/INBOX',
+    'imap://a/Drafts',
+    'mailbox://smart/Thunder-G/server1/All%20Mail',
+    'mailbox://smart/Thunder-G/server1/Starred',
+    'imap://a/Sent',
+  ]);
+  assert.deepEqual(accountListB.children.map(c => c.uri), [
+    'imap://b/INBOX',
+    'imap://b/Drafts',
+    'mailbox://smart/Thunder-G/server2/All%20Mail',
+    'mailbox://smart/Thunder-G/server2/Starred',
+    'imap://b/Sent',
+  ]);
+
+  starredCtrl.close();
+  allMailCtrl.close();
+  assert.equal(smartList.children.length, 3);
+  assert.equal(accountListA.children.length, 3);
+  assert.equal(accountListB.children.length, 3);
+});
+
+test('smart mode unified All Mail and Starred expand into per-account rows for 2+ accounts and stay flat for 1 account', () => {
+  function node() {
+    return {
+      children: [], attrs: {}, events: {}, classList: {
+        items: new Set(), add(c) { this.items.add(c); }, remove(c) { this.items.delete(c); }, contains(c) { return this.items.has(c); },
+      },
+      get nextElementSibling() { const i = this.parentNode?.children.indexOf(this) ?? -1; return i >= 0 ? (this.parentNode.children[i + 1] || null) : null; },
+      get lastElementChild() { return this.children.at(-1) || null; },
+      append(child) { child.remove?.(); child.parentNode = this; this.children.push(child); },
+      insertBefore(child, ref) { child.remove?.(); child.parentNode = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, child); else this.children.push(child); },
+      setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+      toggleAttribute(k, on) { if (on) this.attrs[k] = ''; else delete this.attrs[k]; },
+      addEventListener(k, v) { this.events[k] = v; }, removeEventListener(k) { delete this.events[k]; },
+      remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; },
+      querySelector() { return node(); },
+    };
+  }
+
+  const serverA = { key: 'server1', prettyName: 'Alice Gmail' };
+  const serverB = { key: 'server2', prettyName: 'Bob Work' };
+  let accounts = [
+    { server: serverA, folder: { URI: 'mailbox://smart/Thunder-G/server1/All%20Mail', name: 'All Mail' } },
+    { server: serverB, folder: { URI: 'mailbox://smart/Thunder-G/server2/All%20Mail', name: 'All Mail' } },
+  ];
+  const smartList = node();
+  smartList.append(Object.assign(node(), { uri: 'mailbox://smart/Inbox' }));
+  smartList.append(Object.assign(node(), { uri: 'mailbox://smart/Drafts' }));
+
+  const menu = node(), tree = node(), head = node(), separator = node();
+  const doc = {
+    head, createElement: node, createXULElement: node,
+    getElementById: id => ({ folderTree: tree, folderModesContextMenuPopup: menu, separatorAfterFolderModes: separator }[id]),
+  };
+  let active = ['smart'];
+  const pane = {
+    _modes: {
+      smart: {
+        active: true, containerList: smartList,
+        _folderTypes: [{ type: 'inbox', folderURI: 'mailbox://smart/Inbox' }, { type: 'drafts', folderURI: 'mailbox://smart/Drafts' }],
+      },
+    },
+    get activeModes() { return [...active]; },
+    set activeModes(values) {
+      active = values;
+      const mode = this._modes.gmAllMail;
+      if (mode && values.includes('gmAllMail')) {
+        if (!mode.active) {
+          mode.container = node(); mode.containerHeader = { querySelector: () => node() };
+          mode.containerList = node(); mode.init();
+        }
+        mode.active = true;
+      } else if (mode) mode.active = false;
+    },
+    _createFolderRow(modeName, folder, style) {
+      return Object.assign(node(), { uri: folder.URI, modeName, style, childList: node() });
+    },
+    updateContextCheckedFolderMode() {},
+    toggleFolderMode() {},
+  };
+
+  const scope = vm.createContext({ gmText: t => t, console });
+  vm.runInContext(fs.readFileSync('thunder-g/all-mail.js', 'utf8'), scope);
+  const service = {
+    unifiedFolder: () => ({ URI: 'mailbox://smart/All%20Mail', name: 'All Mail' }),
+    accountFolders: () => accounts,
+    subscribe: () => () => {},
+  };
+  const ctrl = scope.installAllMailFolderMode({ document: doc, folderPane: pane }, service, { accounts: { allServers: [serverA, serverB] } }, { getBoolPref: () => true, setBoolPref() {} });
+
+  const allMailRow = smartList.children.find(r => r.uri === 'mailbox://smart/All%20Mail');
+  assert.equal(allMailRow.classList.contains('collapsed'), true);
+  assert.deepEqual(allMailRow.childList.children.map(c => c.name), ['Alice Gmail', 'Bob Work']);
+  assert.deepEqual(allMailRow.childList.children.map(c => c.uri), [
+    'mailbox://smart/Thunder-G/server1/All%20Mail',
+    'mailbox://smart/Thunder-G/server2/All%20Mail',
+  ]);
+
+  // Dropping to 1 account removes smart child rows.
+  accounts = [accounts[0]];
+  ctrl.refresh();
+  assert.equal(allMailRow.childList.children.length, 0);
+  ctrl.close();
+});
+
+test('installGmailFolderIcons orders both smart and multi-account all folder lists consistently', () => {
+  function row(uri, flags = 0, extraClasses = []) {
+    return {
+      localName: 'li',
+      uri,
+      dataset: {},
+      classList: { contains: c => extraClasses.includes(c), add() {}, remove() {} },
+      _folder: {
+        URI: uri,
+        isSpecialFolder: mask => Boolean(flags & mask),
+      },
+      setAttribute(k, v) { if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v; },
+      removeAttribute(k) { if (k.startsWith('data-')) delete this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())]; },
+      querySelectorAll: () => [],
+    };
+  }
+  function list(items) {
+    return {
+      children: [...items],
+      insertBefore(el, ref) {
+        this.children = this.children.filter(c => c !== el);
+        const i = this.children.indexOf(ref);
+        if (i >= 0) this.children.splice(i, 0, el);
+        else this.children.push(el);
+      },
+    };
+  }
+  const smartRows = [
+    row('mailbox://smart/Trash', FLAGS.Trash),
+    row('mailbox://smart/Starred', 0, ['gm-unified-starred-row']),
+    row('mailbox://smart/Sent', FLAGS.SentMail),
+    row('mailbox://smart/All%20Mail', 0, ['gm-unified-all-mail-row']),
+    row('mailbox://smart/Drafts', FLAGS.Drafts),
+    row('mailbox://smart/Snoozed', 0, ['gm-unified-snoozed-row']),
+    row('mailbox://smart/Inbox', FLAGS.Inbox),
+  ];
+  const smartList = list(smartRows);
+  const accARows = [
+    row('imap://a/Sent', FLAGS.SentMail),
+    row('imap://a/All%20Mail', 0, ['gm-unified-all-mail-row']),
+    row('imap://a/INBOX', FLAGS.Inbox),
+    row('imap://a/Drafts', FLAGS.Drafts),
+  ];
+  const accBRows = [
+    row('imap://b/Drafts', FLAGS.Drafts),
+    row('imap://b/Starred', 0, ['gm-unified-starred-row']),
+    row('imap://b/INBOX', FLAGS.Inbox),
+  ];
+  const accListA = list(accARows);
+  const accListB = list(accBRows);
+  const tree = { querySelectorAll: () => [...smartList.children, ...accListA.children, ...accListB.children] };
+  const fullApi = fs.readFileSync('thunder-g/experiments/api.js', 'utf8');
+  const start = fullApi.indexOf('function installGmailFolderIcons');
+  const end = fullApi.indexOf('function mailPaneReady');
+  const source = fullApi.slice(start, end);
+  const scope = vm.createContext({ gmText: t => t, Ci: { nsMsgFolderFlags: FLAGS } });
+  vm.runInContext(source, scope);
+  const ctrl = scope.installGmailFolderIcons({
+    document: { getElementById: id => id === 'folderTree' ? tree : null },
+    folderPane: {
+      _modes: {
+        smart: { containerList: smartList },
+        all: { containerList: { children: [{ childList: accListA }, { childList: accListB }] } },
+      },
+    },
+  }, {});
+  assert.deepEqual(smartList.children.map(r => r.uri), [
+    'mailbox://smart/Inbox',
+    'mailbox://smart/Snoozed',
+    'mailbox://smart/Drafts',
+    'mailbox://smart/All%20Mail',
+    'mailbox://smart/Starred',
+    'mailbox://smart/Sent',
+    'mailbox://smart/Trash',
+  ]);
+  assert.deepEqual(accListA.children.map(r => r.uri), [
+    'imap://a/INBOX',
+    'imap://a/Drafts',
+    'imap://a/All%20Mail',
+    'imap://a/Sent',
+  ]);
+  assert.deepEqual(accListB.children.map(r => r.uri), [
+    'imap://b/INBOX',
+    'imap://b/Drafts',
+    'imap://b/Starred',
+  ]);
+  ctrl.close();
+});
+
+test('installAllMailFolderMode and installStarredFolderMode hide duplicate Gmail All Mail and Starred rows and restore on close', () => {
+  function node() {
+    return {
+      children: [], attrs: {}, events: {}, classList: {
+        items: new Set(), add(c) { this.items.add(c); }, remove(c) { this.items.delete(c); }, contains(c) { return this.items.has(c); },
+      },
+      get nextElementSibling() { const i = this.parentNode?.children.indexOf(this) ?? -1; return i >= 0 ? (this.parentNode.children[i + 1] || null) : null; },
+      get lastElementChild() { return this.children.at(-1) || null; },
+      append(child) { child.remove?.(); child.parentNode = this; this.children.push(child); },
+      insertBefore(child, ref) { child.remove?.(); child.parentNode = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, child); else this.children.push(child); },
+      setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+      toggleAttribute(k, on) { if (on) this.attrs[k] = ''; else delete this.attrs[k]; },
+      addEventListener(k, v) { this.events[k] = v; }, removeEventListener(k) { delete this.events[k]; },
+      remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; },
+      querySelector() { return node(); },
+    };
+  }
+  const gmailServer = { key: 'g1', hostName: 'imap.gmail.com', isGMailServer: true };
+  const gmailRoot = { URI: 'imap://g', isServer: true, server: gmailServer };
+  gmailServer.rootFolder = gmailRoot;
+  const dupAllMailFolder = makeFolder('All Mail', 'imap://g/%5BGmail%5D/All%20Mail', FLAGS.Archive, { name: '[Gmail]', isServer: false }, gmailServer);
+  const dupImportantFolder = makeFolder('Important', 'imap://g/Important', 0, gmailRoot, gmailServer);
+  const dupStarredFolder = makeFolder('Starred', 'imap://g/Starred', 0, gmailRoot, gmailServer);
+  const customFolder = makeFolder('ABQ', 'imap://g/ABQ', 0, gmailRoot, gmailServer);
+  const userImportantFolder = makeFolder('important!', 'imap://g/important!', 0, gmailRoot, gmailServer);
+
+  const accList = node();
+  accList.append(Object.assign(node(), { uri: 'imap://g/INBOX' }));
+  const dupAllMailRow = Object.assign(node(), { uri: dupAllMailFolder.URI, _folder: dupAllMailFolder, modeName: 'all' });
+  const dupImportantRow = Object.assign(node(), { uri: dupImportantFolder.URI, _folder: dupImportantFolder, modeName: 'all' });
+  const dupStarredRow = Object.assign(node(), { uri: dupStarredFolder.URI, _folder: dupStarredFolder, modeName: 'all' });
+  const customRow = Object.assign(node(), { uri: customFolder.URI, _folder: customFolder, modeName: 'all' });
+  const userImportantRow = Object.assign(node(), { uri: userImportantFolder.URI, _folder: userImportantFolder, modeName: 'all' });
+  accList.append(dupAllMailRow);
+  accList.append(dupImportantRow);
+  accList.append(dupStarredRow);
+  accList.append(customRow);
+  accList.append(userImportantRow);
+
+  const allList = node();
+  allList.append(Object.assign(node(), { uri: 'imap://g', _folder: gmailRoot, childList: accList }));
+
+  const menu = node(), tree = node(), head = node(), separator = node();
+  tree.querySelectorAll = () => [...accList.children];
+  const doc = {
+    head, createElement: node, createXULElement: node,
+    getElementById: id => ({ folderTree: tree, folderModesContextMenuPopup: menu, separatorAfterFolderModes: separator }[id]),
+  };
+  let active = ['all'];
+  const pane = {
+    _modes: { all: { active: true, containerList: allList } },
+    get activeModes() { return [...active]; },
+    set activeModes(values) {
+      active = values;
+      for (const name of ['gmAllMail', 'gmStarred']) {
+        const mode = this._modes[name];
+        if (!mode) continue;
+        if (values.includes(name)) {
+          if (!mode.active) {
+            mode.container = node(); mode.containerHeader = { querySelector: () => node() };
+            mode.containerList = node(); mode.init();
+          }
+          mode.active = true;
+        } else mode.active = false;
+      }
+    },
+    _createFolderRow(modeName, folder, style) {
+      return Object.assign(node(), { uri: folder.URI, modeName, style, childList: node() });
+    },
+    updateContextCheckedFolderMode() {},
+  };
+
+  const scope = vm.createContext({ gmText: t => t, Ci: { nsMsgFolderFlags: FLAGS }, console });
+  vm.runInContext(fs.readFileSync('thunder-g/all-mail.js', 'utf8'), scope);
+  const mail = { accounts: { allServers: [gmailServer] } };
+  const allMailCtrl = scope.installAllMailFolderMode({ document: doc, folderPane: pane }, {
+    unifiedFolder: () => ({ URI: 'mailbox://smart/All%20Mail', name: 'All Mail' }),
+    folderForServer: () => ({ URI: 'mailbox://smart/Thunder-G/g1/All%20Mail', name: 'All Mail' }),
+    subscribe: () => () => {},
+  }, mail, { getBoolPref: () => true, setBoolPref() {} });
+  const starredCtrl = scope.installStarredFolderMode({ document: doc, folderPane: pane }, {
+    unifiedFolder: () => ({ URI: 'mailbox://smart/Starred', name: 'Starred' }),
+    folderForServer: () => ({ URI: 'mailbox://smart/Thunder-G/g1/Starred', name: 'Starred' }),
+    subscribe: () => () => {},
+  }, mail, { getBoolPref: () => true, setBoolPref() {} });
+
+  assert.equal('data-gm-all-mail-duplicate' in dupAllMailRow.attrs, true);
+  assert.equal('data-gm-all-mail-duplicate' in dupImportantRow.attrs, true);
+  assert.equal('data-gm-starred-duplicate' in dupStarredRow.attrs, true);
+  assert.equal('data-gm-all-mail-duplicate' in customRow.attrs, false);
+  assert.equal('data-gm-all-mail-duplicate' in userImportantRow.attrs, false);
+  assert.equal('data-gm-starred-duplicate' in customRow.attrs, false);
+
+  starredCtrl.close();
+  allMailCtrl.close();
+  assert.equal('data-gm-all-mail-duplicate' in dupAllMailRow.attrs, false);
+  assert.equal('data-gm-all-mail-duplicate' in dupImportantRow.attrs, false);
+  assert.equal('data-gm-starred-duplicate' in dupStarredRow.attrs, false);
+});
+
+test('installGmailFolderIcons groups custom folders into collapsible Labels only for Gmail accounts (including nested labels) in smart and all modes', () => {
+  function domNode(tag = 'div') {
+    const el = {
+      localName: tag,
+      children: [],
+      attrs: {},
+      events: {},
+      dataset: {},
+      style: {
+        _props: new Map(),
+        getPropertyValue(k) { return this._props.get(k) || ''; },
+        setProperty(k, v) { this._props.set(k, String(v)); },
+        removeProperty(k) { this._props.delete(k); },
+      },
+      _className: '',
+      get className() { return this._className; },
+      set className(val) {
+        this._className = val;
+        this.classList._items = new Set(String(val).split(/\s+/).filter(Boolean));
+      },
+      classList: {
+        _items: new Set(),
+        add(...cs) { for (const c of cs) this._items.add(c); },
+        remove(...cs) { for (const c of cs) this._items.delete(c); },
+        contains(c) { return this._items.has(c); },
+        toggle(c, force) {
+          const on = force === undefined ? !this._items.has(c) : Boolean(force);
+          if (on) this._items.add(c); else this._items.delete(c);
+          return on;
+        },
+      },
+      append(...nodes) {
+        for (const n of nodes) {
+          n.remove?.();
+          n.parentNode = this;
+          this.children.push(n);
+        }
+      },
+      insertBefore(n, ref) {
+        n.remove?.();
+        n.parentNode = this;
+        const i = this.children.indexOf(ref);
+        if (i >= 0) this.children.splice(i, 0, n);
+        else this.children.push(n);
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+        this.parentNode = null;
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      hasAttribute(k) { return k in this.attrs; },
+      addEventListener(k, fn) { this.events[k] = fn; },
+      querySelector(sel) {
+        if (sel === 'ul') return this.children.find(c => c.localName === 'ul') || null;
+        if (sel === '.container') return this.children.find(c => c.classList?.contains('container')) || null;
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const match = c => sel.split(',').map(s => s.trim()).some(part => {
+          if (part === 'li') return c.localName === 'li';
+          if (part.startsWith('.')) return c.classList?.contains(part.slice(1));
+          return false;
+        });
+        const walk = node => {
+          for (const c of node.children || []) {
+            if (match(c)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    return el;
+  }
+  const icloudServer = { hostName: 'imap.mail.me.com', isGMailServer: false };
+  const gmailServer = { hostName: 'imap.gmail.com', isGMailServer: true };
+  function folderRow(uri, flags = 0, depth = 1, server = null, name = '') {
+    const r = domNode('li');
+    r.uri = uri;
+    r.style.setProperty('--depth', depth);
+    r._folder = { URI: uri, server, name, isSpecialFolder: mask => Boolean(flags & mask) };
+    return r;
+  }
+
+  const smartGmailList = domNode('ul');
+  smartGmailList.append(folderRow('imap://b/ABQ', 0, 1, gmailServer, 'ABQ'));
+  const smartServerRow = domNode('li');
+  smartServerRow.dataset.serverType = 'imap';
+  smartServerRow._folder = { server: gmailServer, isServer: true };
+  smartServerRow.childList = smartGmailList;
+  smartServerRow.append(smartGmailList);
+
+  const smartList = domNode('ul');
+  smartList.append(folderRow('mailbox://smart/Inbox', FLAGS.Inbox, 0));
+  smartList.append(smartServerRow);
+
+  // Non-Gmail account (iCloud+): Later must remain a normal folder without a Labels wrapper.
+  const accListA = domNode('ul');
+  accListA.append(folderRow('imap://a/INBOX', FLAGS.Inbox, 1, icloudServer, 'Inbox'));
+  const laterRowA = folderRow('imap://a/Later', 0, 1, icloudServer, 'Later');
+  accListA.append(laterRowA);
+
+  // Gmail account: custom labels + nested label children are grouped under collapsible Labels.
+  const accListB = domNode('ul');
+  accListB.append(folderRow('imap://b/INBOX', FLAGS.Inbox, 1, gmailServer, 'Inbox'));
+  const abqRow = folderRow('imap://b/ABQ', 0, 1, gmailServer, 'ABQ');
+  const securityRow = folderRow('imap://b/security', 0, 1, gmailServer, 'security');
+  const nestedList = domNode('ul');
+  const frontDoorRow = folderRow('imap://b/security/front%20door', 0, 2, gmailServer, 'front door');
+  nestedList.append(frontDoorRow);
+  securityRow.childList = nestedList;
+  securityRow.append(nestedList);
+  accListB.append(abqRow, securityRow);
+
+  const allList = domNode('ul');
+  const accRowA = domNode('li'); accRowA._folder = { server: icloudServer, isServer: true }; accRowA.childList = accListA; accRowA.append(accListA);
+  const accRowB = domNode('li'); accRowB._folder = { server: gmailServer, isServer: true }; accRowB.childList = accListB; accRowB.append(accListB);
+  allList.append(accRowA, accRowB);
+
+  const tree = domNode('div');
+  tree.append(smartList, allList);
+
+  const fullApi = fs.readFileSync('thunder-g/experiments/api.js', 'utf8');
+  const start = fullApi.indexOf('function installGmailFolderIcons');
+  const end = fullApi.indexOf('function mailPaneReady');
+  const scope = vm.createContext({ gmText: t => t, Ci: { nsMsgFolderFlags: FLAGS } });
+  vm.runInContext(fullApi.slice(start, end), scope);
+
+  const ctrl = scope.installGmailFolderIcons({
+    document: {
+      getElementById: id => id === 'folderTree' ? tree : null,
+      createElement: tag => domNode(tag),
+    },
+    folderPane: {
+      _modes: {
+        smart: { containerList: smartList },
+        all: { containerList: allList },
+      },
+    },
+  }, { tags: { getAllTags: () => [{ tag: 'ABQ', color: '#ff5500' }] } });
+
+  // Smart mode Gmail account sub-list has collapsed Labels + hidden ABQ row.
+  const smartGroup = smartGmailList.children.find(r => r.classList.contains('gm-labels-group-row'));
+  const smartAbq = smartGmailList.children.find(r => r.uri === 'imap://b/ABQ');
+  assert.ok(smartGroup);
+  assert.equal(smartGroup.classList.contains('collapsed'), true);
+  assert.equal(smartAbq.classList.contains('gm-labels-hidden'), true);
+  smartGroup.querySelector('.container').events.click({});
+  assert.equal(smartGroup.classList.contains('collapsed'), false);
+  assert.equal(smartAbq.classList.contains('gm-labels-hidden'), false);
+
+  // Non-Gmail account (iCloud+) does NOT wrap Later in Labels.
+  assert.deepEqual(accListA.children.map(r => r.uri), ['imap://a/INBOX', 'imap://a/Later']);
+  assert.equal(laterRowA.classList.contains('gm-label-item'), false);
+  assert.equal(laterRowA.classList.contains('gm-labels-hidden'), false);
+
+  // Gmail account groups ABQ + security under Labels, and styles nested front door with a color.
+  assert.deepEqual(accListB.children.map(r => r.uri || 'LABELS'), ['imap://b/INBOX', 'LABELS', 'imap://b/ABQ', 'imap://b/security']);
+  assert.equal(abqRow.classList.contains('gm-labels-hidden'), true);
+  assert.equal(abqRow.style.getPropertyValue('--gm-label-color'), '#ff5500');
+  assert.equal(frontDoorRow.classList.contains('gm-nested-label-item'), true);
+  assert.equal(frontDoorRow.classList.contains('gm-labels-hidden'), false);
+  assert.match(frontDoorRow.style.getPropertyValue('--gm-label-color'), /^#[0-9a-f]{6}$/i);
+
+  // Expanding Gmail Labels reveals ABQ and security.
+  accListB.children[1].querySelector('.container').events.click({});
+  assert.equal(abqRow.classList.contains('gm-labels-hidden'), false);
+  assert.equal(securityRow.classList.contains('gm-labels-hidden'), false);
+
+  // Closing removes Labels rows and restores custom folder rows.
+  ctrl.close();
+  assert.deepEqual(accListB.children.map(r => r.uri), ['imap://b/INBOX', 'imap://b/ABQ', 'imap://b/security']);
+  assert.equal(abqRow.classList.contains('gm-labels-hidden'), false);
+  assert.equal(abqRow.style.getPropertyValue('--gm-label-color'), '');
+  assert.equal(frontDoorRow.classList.contains('gm-nested-label-item'), false);
+  assert.equal(frontDoorRow.style.getPropertyValue('--gm-label-color'), '');
+});
+
+test('derivedRowFolderChips discovers all other Gmail label folders sharing the same Message-ID', () => {
+  const gmailServer = { hostName: 'imap.gmail.com', isGMailServer: true };
+  const root = makeFolder('Gmail', 'imap://g', 0, null, gmailServer);
+  root.isServer = true;
+  gmailServer.rootFolder = root;
+
+  const inbox = makeFolder('Inbox', 'imap://g/INBOX', FLAGS.Inbox, root, gmailServer);
+  const abq = makeFolder('ABQ', 'imap://g/ABQ', 0, root, gmailServer);
+  const badminton = makeFolder('badminton', 'imap://g/badminton', 0, root, gmailServer);
+  const important = makeFolder('Important', 'imap://g/Important', 0, root, gmailServer);
+  const archive = makeFolder('All Mail', 'imap://g/%5BGmail%5D/All%20Mail', FLAGS.Archive, root, gmailServer);
+  root.subFolders = [inbox, abq, badminton, important, archive];
+
+  const msgId = 'msg-123@example.com';
+  inbox.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? { messageId: msgId } : null) };
+  abq.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? { messageId: msgId } : null) };
+  badminton.msgDatabase = { getMsgHdrForMessageID: () => null };
+  important.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? { messageId: msgId } : null) };
+  archive.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? { messageId: msgId } : null) };
+
+  const scope = vm.createContext({ gmText: t => t });
+  vm.runInContext(fs.readFileSync('thunder-g/labels.js', 'utf8'), scope);
+
+  const chips = scope.derivedRowFolderChips({ index: 0 }, { messageId: msgId, folder: abq }, null, FLAGS, t => t);
+  assert.deepEqual([...chips.map(c => c.label)], ['Inbox', 'ABQ']);
 });

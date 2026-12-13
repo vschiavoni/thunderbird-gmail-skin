@@ -315,6 +315,46 @@
 :root[data-gm-folder-icons] #folderTree :is([data-gm-folder-type="starred"], [data-mode="gmStarred"] li, .gm-unified-starred-row) > .container > .icon {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m354-287 126-76 126 77-33-144 111-96-146-13-58-136-58 135-146 13 111 97-33 143ZM233-120l65-281L80-590l288-25 112-265 112 265 288 25-218 189 65 281-247-149-247 149Zm247-350Z'/%3E%3C/svg%3E") !important;
 }
+:root[data-gm-folder-icons] #folderTree .gm-labels-group-row > .container > .icon {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z'/%3E%3C/svg%3E") !important;
+}
+:root[data-gm-folder-icons] #folderTree :is(.gm-label-item, .gm-nested-label-item) > .container > .icon {
+  background-color: var(--gm-label-color, #5f6368) !important;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 4h12a2 2 0 0 1 1.6.8l4.8 6.4a1.3 1.3 0 0 1 0 1.6l-4.8 6.4A2 2 0 0 1 15 20H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E") !important;
+}
+#folderTree .gm-label-item > .container {
+  padding-inline-start: 34px !important;
+}
+#folderTree .gm-label-item > ul > .gm-nested-label-item > .container {
+  padding-inline-start: 50px !important;
+}
+#folderTree .gm-label-item > ul > .gm-nested-label-item > ul > .gm-nested-label-item > .container {
+  padding-inline-start: 66px !important;
+}
+#folderTree .gm-labels-hidden {
+  display: none !important;
+}
+#folderTree .gm-labels-group-row > .container > .twisty {
+  visibility: visible !important;
+  pointer-events: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+#folderTree .gm-labels-group-row > .container .twisty-icon {
+  display: block !important;
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  background-color: currentColor !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  transition: transform 0.12s ease;
+}
+#folderTree .gm-labels-group-row.collapsed > .container .twisty-icon {
+  transform: rotate(-90deg);
+}
+#folderTree .gm-labels-group-row > .container {
+  cursor: pointer;
+}
 
 /* Hide redundant mode/account header when All Folders shows a single mailbox. */
 #folderTree [data-mode="all"]:has(> ul > li:only-child) > .mode-container,

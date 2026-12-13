@@ -1328,16 +1328,24 @@ function installIndependentReader(win) {
     const common=commonLabelKeys(groups),tags=new Map();
     for(const group of groups)for(const tag of group)tags.set(tag.key,tag);
     for(const render of tagRenderers)render(byHeader,common);
-    const inbox=independentInboxFolder(currentHeaders,Ci.nsMsgFolderFlags,removedInboxMessages);
+    let inbox=independentInboxFolder(currentHeaders,Ci.nsMsgFolderFlags,removedInboxMessages);
+    const canShowInbox=currentHeaders.some(header=>!removedInboxMessages.has(independentMessageKey(header)));
     const folderChips=typeof allMailFolderLabel==='function'?(()=>{
       const found=new Map(),compare=new Intl.Collator(undefined,{numeric:true}).compare;
       for(const header of currentHeaders){
-        const chip=allMailFolderLabel(header.folder,Ci.nsMsgFolderFlags);
-        if(chip&&!chip.isInbox&&!found.has(chip.URI||chip.label))found.set(chip.URI||chip.label,chip);
+        const candidates=[
+          allMailFolderLabel(header.folder,Ci.nsMsgFolderFlags),
+          ...(typeof gmailAssociatedLabelChips==='function'?gmailAssociatedLabelChips(header,Ci.nsMsgFolderFlags):[]),
+        ];
+        for(const chip of candidates){
+          if(!chip)continue;
+          if(chip.isInbox){if(canShowInbox)inbox ||= chip.folder;continue;}
+          if(!found.has(chip.URI||chip.label))found.set(chip.URI||chip.label,chip);
+        }
       }
       return [...found.values()].sort((a,b)=>compare(a.label,b.label));
     })():[];
-    const signature=JSON.stringify([inbox?.URI || null,gmText("Inbox"),folderChips.map(chip=>[chip.URI,chip.label]),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
+    const signature=JSON.stringify([inbox?.URI || null,gmText("Inbox"),folderChips.map(chip=>[chip.URI,chip.label,chip.color||null]),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
     if(signature===titleTagSignature)return;
     titleTagSignature=signature;
     titleTags.replaceChildren();
@@ -1381,10 +1389,18 @@ function installIndependentReader(win) {
     }
     for(const folderChip of folderChips){
       const chip=text('span','tag gm-folder-chip','');chip.append(text('span','tag-label',folderChip.label));
-      chip.style.backgroundColor='light-dark(#e0e3e1,#444746)';
-      chip.style.color='inherit';
-      chip.style.setProperty('--gm-chip-bg','light-dark(#e0e3e1,#444746)');
-      chip.style.setProperty('--gm-chip-fg','light-dark(#444746,#e0e3e1)');
+      if(folderChip.color){
+        const colors=chipColors(folderChip.color);
+        chip.style.backgroundColor=colors.background;
+        chip.style.color=colors.foreground;
+        chip.style.setProperty('--gm-chip-bg',colors.background);
+        chip.style.setProperty('--gm-chip-fg',colors.foreground);
+      }else{
+        chip.style.backgroundColor='light-dark(#e0e3e1,#444746)';
+        chip.style.color='inherit';
+        chip.style.setProperty('--gm-chip-bg','light-dark(#e0e3e1,#444746)');
+        chip.style.setProperty('--gm-chip-fg','light-dark(#444746,#e0e3e1)');
+      }
       if(typeof bindFolderNavigation==='function')bindFolderNavigation(chip,folderChip,win);
       titleTags.append(chip);
     }
