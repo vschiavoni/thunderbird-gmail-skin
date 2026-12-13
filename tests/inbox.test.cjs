@@ -1350,6 +1350,11 @@ test('three consecutive HotCRP notifications paint one sender and a count of thr
     controller.schedule();draw();
     assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,false]);
     assert.equal(rows[0].badge.textContent,'3');
+    headers[0].mime2DecodedSubject='Re: Update #595';
+    win.gDBView.getThreadContainingIndex=i=>({numChildren:i===1?2:1,getChildHdrAt:n=>({messageKey:n})});
+    controller.schedule();draw();
+    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,false]);
+    assert.equal(rows[0].badge.textContent,'4','folded roots include their native thread children');
     headers[1].mime2DecodedSubject='Different notification';
     controller.schedule();draw();
     assert.deepEqual(rows.map(r=>r.folded),[false,false,false,false,false]);

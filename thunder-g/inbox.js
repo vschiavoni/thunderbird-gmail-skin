@@ -264,8 +264,9 @@ function installConsecutiveInboxRows(win,tree){
       for(const [offset,row] of run.entries()){
         row.toggleAttribute('data-gm-folded-member',offset>0);
         if(offset===0 && run.length>1){
-          row.dataset.gmRunCount=String(run.length);
-          renderThreadCount(win,row,run.length);
+          const count=run.reduce((total,member)=>total+Math.max(1,nativeThreadMessages(view,member.index).length),0);
+          row.dataset.gmRunCount=String(count);
+          renderThreadCount(win,row,count);
         }else if(row.dataset.gmRunCount){
           delete row.dataset.gmRunCount;
           renderThreadCount(win,row);
@@ -286,11 +287,26 @@ function installConsecutiveInboxRows(win,tree){
       run.push(row);lastKey=key;
     }
     finish();
+    // Resolved membership can join roots separated by other conversations.
+    const owners=new Map();
+    for(const row of rows){
+      const messages=row._gmResolvedConversation;
+      if(!messages?.length)continue;
+      let header;try{header=view.getMsgHdrAt(row.index)}catch(_){continue;}
+      if(!messages.some(h=>independentMessageKey(h)===independentMessageKey(header)))continue;
+      const ids=messages.map(h=>h.messageId || independentMessageKey(h));
+      const owner=ids.map(id=>owners.get(id)).find(Boolean);
+      if(owner){row.toggleAttribute('data-gm-folded-member',true);}
+      else{
+        for(const id of ids)owners.set(id,row);
+        row.dataset.gmRunCount=String(messages.length);renderThreadCount(win,row,messages.length);
+      }
+    }
   }
   function schedule(){
     if(!closed && frame===null)frame=win.requestAnimationFrame(refresh);
   }
-  const events=['viewchange','rowcountchange','gm-page-changed','scroll'];
+  const events=['viewchange','rowcountchange','gm-page-changed','gm-conversation-resolved','scroll'];
   for(const event of events)tree.addEventListener(event,schedule);
   const observer=new win.MutationObserver(records=>{
     if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.localName==='tr')))schedule();

@@ -1671,6 +1671,24 @@ test('consecutive same-sender subjects stop at an intervening row in either dire
 });
 
 
+test('a headerless Re reply joins adjacent same-sender native thread and retains all children',async()=>{
+ const f=readerFixture(),original=f.anchor,mine=f.prepare(message(2,'mine')),reply=f.prepare(message(3,'reply'));
+ original.author=reply.author='jolan@example.org';mine.author='me@example.org';
+ original.mime2DecodedSubject='Research internship — trusted execution';
+ mine.mime2DecodedSubject=reply.mime2DecodedSubject='Re: Research internship — trusted execution';
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ const rows=[reply,original];
+ original.folder.msgDatabase={getThreadContainingMsgHdr:h=>({numChildren:h===original?2:1,getChildHdrAt:i=>h===original?[original,mine][i]:h})};
+ f.win.gDBView={rowCount:2,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.indexOf(h)};
+ await f.reader.open(reply);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2,3]);
+ await f.reader.open(original);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2,3]);
+ reply.author='other@example.org';
+ assert.equal(f.scope.consecutiveConversationRows(f.win.gDBView,original,1,f.scope.MailServices.headerParser).length,0);
+ f.reader.close();
+});
+
 test('shared conversation lookups coalesce work, isolate results and expire or invalidate membership',async()=>{
  const scope=context(),anchor=message(1,'root');let now=0,calls=0,finish,cancelled=0;
  const cache=scope.createConversationLookupCache(()=>{calls++;return {promise:new Promise(resolve=>finish=resolve),cancel(){cancelled++}}},()=>now,2,30);
@@ -1751,4 +1769,41 @@ test('changed-subject replies retain their explicit parent chain without joining
  const unrelated=references(message(4,'unrelated'),'forward','missing-parent');unrelated.mime2DecodedSubject='Another discussion';
  assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],root),m=>m.messageId),['forward','mine','latest']);
  assert.deepEqual(Array.from(scope.independentMessages([root,mine,reply,unrelated],reply),m=>m.messageId),['forward','mine','latest']);
+});
+
+test('headerless replies resolve across intervening rows using shared folder summaries',async()=>{
+ const scope=context(),original=message(1,'original'),mine=message(2,'mine','sent'),latest=message(3,'latest'),other=message(4,'other');
+ const parser={parseDecodedHeader:value=>value?[{email:value}]:[]};
+ for(const h of [original,latest,other]){h.author='jolan@example.org';h.recipients='me@example.org';h.mime2DecodedSubject='Research internship';}
+ latest.mime2DecodedSubject='Re: Research internship';other.recipients='someone@example.org';
+ let scans=0;
+ const folder={URI:'inbox',get messages(){scans++;return [latest,other,original]},msgDatabase:{getThreadContainingMsgHdr:h=>({numChildren:h===original?2:1,getChildHdrAt:i=>h===original?[original,mine][i]:h})}};
+ original.folder=latest.folder=other.folder=folder;mine.mime2DecodedSubject=original.mime2DecodedSubject;
+ const index=scope.createHeaderlessReplyIndex({setTimeout},parser);
+ const win={setTimeout,clearTimeout};
+ const result=await scope.independentConversation(win,latest,null,[],null,index).promise;
+ assert.deepEqual(Array.from(result.messages,h=>h.messageId),['original','mine','latest']);
+ assert.deepEqual(Array.from(await index.get(original),h=>h.messageId),['latest','original','mine']);
+ assert.equal(scans,1,'one folder scan is shared by all lookups');
+ latest.dateInSeconds=original.dateInSeconds+31*86400;
+ assert.equal((await index.get(original)).some(h=>h===latest),false,'old same-subject exchanges remain separate');
+ index.invalidate();await index.get(original);assert.equal(scans,2);
+});
+
+test('headerless Inbox reply bridges through Sent references to an archived original',async()=>{
+ const scope=context(),original=message(1,'original','archive'),sent=message(2,'sent','sent'),latest=message(3,'latest');
+ const parser={parseDecodedHeader:value=>value.split(',').map(email=>({email}))};
+ for(const h of [original,latest]){h.author='jolan@example.org';h.recipients='me@example.org';}
+ sent.author='me@example.org';sent.recipients='jolan@example.org';sent.numReferences=1;sent.getStringReference=()=>original.messageId;
+ latest.mime2DecodedSubject=sent.mime2DecodedSubject='Re: Subject';
+ for(const h of [original,sent,latest])h.folder.rootFolder={URI:'account'};
+ original.folder.msgDatabase={getMsgHdrForMessageID:id=>id==='original'?original:null};
+ const candidates=[{header:sent,ids:['sent','original']}];
+ const bridges=scope.headerlessSentBridges(latest,candidates,[original.folder],parser);
+ assert.deepEqual(Array.from(bridges,h=>h.messageId),['sent','original']);
+ const index={get:async()=>[],bridges:()=>bridges};
+ const result=await scope.independentConversation({setTimeout,clearTimeout},latest,null,[sent.folder],{get:async()=>candidates},index).promise;
+ assert.deepEqual(Array.from(result.messages,h=>h.messageId),['original','sent','latest']);
+ sent.recipients='other@example.org';
+ assert.equal(scope.headerlessSentBridges(latest,candidates,[original.folder],parser).length,0);
 });
