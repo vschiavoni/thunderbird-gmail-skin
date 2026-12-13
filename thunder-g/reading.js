@@ -1258,7 +1258,6 @@ function installReadingMode(win) {
       bulk = true;
     }
     if (bulk && count > 0 && folderURI) bulkFolders.add(folderURI);
-    else if (!count && folderURI) bulkFolders.delete(folderURI);
     toolbar.hidden = !bulk || !count;
     if(selectionControl){
       if(!toolbar.hidden){toolbar.prepend(selectionControl);back.hidden=true;}
@@ -1292,6 +1291,7 @@ function installReadingMode(win) {
   for (const heading of headingTargets) heading.addEventListener('click', headingClick);
   function selectionChanged() {
     tagPopup.hidePopup();
+    if (!(tree.selectedIndices?.length || 0) && win.gFolder?.URI) bulkFolders.delete(win.gFolder.URI);
     // A collapsed thread can select several messages as one row. Only explicit
     // checkbox/modifier clicks enter bulk mode; let the native reader show threads.
     syncBulk();
@@ -1485,7 +1485,8 @@ function installReadingMode(win) {
   tree.addEventListener('pointerdown',resetKeyboardCursor,true);
   function onViewChange() { resetKeyboardCursor(); syncBulk(); }
   tree.addEventListener('viewchange', onViewChange);
-  tree.addEventListener('rowcountchange',resetKeyboardCursor);
+  function onRowCountChange() { resetKeyboardCursor(); syncBulk(); }
+  tree.addEventListener('rowcountchange', onRowCountChange);
   tree.addEventListener('select', selectionChanged);
   tree.addEventListener('click', click, true);
   tree.addEventListener('dblclick', doubleClick, true);
@@ -1504,7 +1505,7 @@ function installReadingMode(win) {
     tree.removeEventListener('click', selectionClick, true);
     tree.removeEventListener('pointerdown',resetKeyboardCursor,true);
     tree.removeEventListener('viewchange', onViewChange);
-    tree.removeEventListener('rowcountchange',resetKeyboardCursor);
+    tree.removeEventListener('rowcountchange', onRowCountChange);
     tree.removeEventListener('select', selectionChanged);
     tree.removeEventListener('click', click, true);
     tree.removeEventListener('dblclick', doubleClick, true);
