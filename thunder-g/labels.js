@@ -66,12 +66,11 @@ function gmFolderLabelColor(folder, mail = globalThis.MailServices, prefs = glob
   return GM_FOLDER_LABEL_COLORS[hash % GM_FOLDER_LABEL_COLORS.length];
 }
 
-function allMailFolderLabel(folder, flags = {}, translate = gmText) {
-  if (!folder || folder.isServer) return null;
-  if (flags.Inbox && folder.isSpecialFolder?.(flags.Inbox, false)) {
-    return { key: 'inbox', label: translate('Inbox'), folder, URI: folder.URI, isInbox: true };
-  }
-  if (flags.Archive && folder.isSpecialFolder?.(flags.Archive, true)) return null;
+function isGmailNonInboxSystemFolder(folder, flags = {}) {
+  if (!folder || folder.isServer) return true;
+  if (flags.Virtual && (folder.flags & flags.Virtual)) return true;
+  if (flags.ImapNoselect && (folder.flags & flags.ImapNoselect)) return true;
+  if (flags.Archive && folder.isSpecialFolder?.(flags.Archive, true)) return true;
   const excludedFlags =
     (flags.SentMail || 0) |
     (flags.Junk || 0) |
@@ -80,13 +79,21 @@ function allMailFolderLabel(folder, flags = {}, translate = gmText) {
     (flags.Templates || 0) |
     (flags.Queue || 0);
   if ((excludedFlags && folder.isSpecialFolder?.(excludedFlags, true)) || folder.name === 'Thunder-G Snoozed') {
-    return null;
+    return true;
   }
-  if (isGmailLabelServer(folder.server) &&
-      /^(?:important|importanti|wichtig|importantes|starred|speciali|markiert|destacados|messages suivis)$/i.test(folder.name || '') &&
-      (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)\//i.test(folder.URI || '') || folder.parent?.isServer)) {
-    return null;
+  return Boolean(
+    isGmailLabelServer(folder.server) &&
+    /^(?:important|importanti|wichtig|importantes|starred|speciali|markiert|destacados|messages suivis)$/i.test(folder.name || '') &&
+    (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)\//i.test(folder.URI || '') || folder.parent?.isServer)
+  );
+}
+
+function allMailFolderLabel(folder, flags = {}, translate = gmText) {
+  if (!folder || folder.isServer) return null;
+  if (flags.Inbox && folder.isSpecialFolder?.(flags.Inbox, false)) {
+    return { key: 'inbox', label: translate('Inbox'), folder, URI: folder.URI, isInbox: true };
   }
+  if (isGmailNonInboxSystemFolder(folder, flags)) return null;
   const root = folder.server?.rootFolder;
   const segments = [];
   let cur = folder, guard = 0;
@@ -127,10 +134,247 @@ function collectGmailServerFolders(root) {
   return out;
 }
 
+function isGmailSystemSubfolder(folder, flags = {}) {
+  return Boolean(
+    isGmailNonInboxSystemFolder(folder, flags) ||
+    (flags.Inbox && folder.isSpecialFolder?.(flags.Inbox, false))
+  );
+}
+
+function singleGmailLabelServer(headers = []) {
+  const servers = new Set();
+  for (const h of headers || []) {
+    const server = h?.folder?.server;
+    if (!server) return null;
+    servers.add(server);
+  }
+  if (servers.size !== 1) return null;
+  const [server] = servers;
+  return isGmailLabelServer(server) ? server : null;
+}
+
+function gmailAccountLabelFolders(server, flags = {}, mail = globalThis.MailServices, prefs = globalThis.Services?.prefs) {
+  if (!isGmailLabelServer(server) || !server?.rootFolder) return [];
+  const compare = new Intl.Collator(undefined, { numeric: true }).compare;
+  const items = [];
+  for (const folder of collectGmailServerFolders(server.rootFolder)) {
+    if (isGmailSystemSubfolder(folder, flags)) continue;
+    const chip = allMailFolderLabel(folder, flags);
+    if (!chip || chip.isInbox) continue;
+    items.push({
+      key: folder.URI,
+      tag: chip.label,
+      label: chip.label,
+      folder,
+      URI: folder.URI,
+      color: chip.color || gmFolderLabelColor(folder, mail, prefs),
+    });
+  }
+  return items.sort((a, b) => compare(a.label, b.label));
+}
+
+const optimisticGmailAdditions = new Map(); // folderURI -> Map<messageId, expiresAt>
+const optimisticGmailRemovals = new Map(); // folderURI -> Map<messageId, expiresAt>
+
+function markOptimisticGmailLabel(folderURI, messageId, add) {
+  if (!folderURI || !messageId) return;
+  invalidateGmailChipCache();
+  const expiresAt = Date.now() + 15000;
+  const addMap = optimisticGmailAdditions.get(folderURI) || new Map();
+  const remMap = optimisticGmailRemovals.get(folderURI) || new Map();
+  if (add) {
+    addMap.set(messageId, expiresAt);
+    optimisticGmailAdditions.set(folderURI, addMap);
+    remMap.delete(messageId);
+  } else {
+    remMap.set(messageId, expiresAt);
+    optimisticGmailRemovals.set(folderURI, remMap);
+    addMap.delete(messageId);
+  }
+}
+
+function hasOptimisticGmailLabel(map, folderURI, messageId) {
+  const folderMap = map.get(folderURI);
+  if (!folderMap || !messageId) return false;
+  const expiresAt = folderMap.get(messageId);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    folderMap.delete(messageId);
+    return false;
+  }
+  return true;
+}
+
+function gmailFolderHasMessage(folder, header) {
+  if (!folder || !header) return false;
+  const uri = folder.URI;
+  const messageId = header.messageId;
+  if (messageId && hasOptimisticGmailLabel(optimisticGmailRemovals, uri, messageId)) return false;
+  if (header.folder === folder) return true;
+  if (messageId && hasOptimisticGmailLabel(optimisticGmailAdditions, uri, messageId)) return true;
+  if (!messageId) return false;
+  try {
+    return Boolean(folder.msgDatabase?.getMsgHdrForMessageID?.(messageId));
+  } catch (_) {
+    return false;
+  }
+}
+
+function gmailFolderLabelState(folder, headers = []) {
+  if (!folder || !headers?.length) return { checked: false, mixed: false };
+  let count = 0;
+  for (const header of headers) {
+    if (gmailFolderHasMessage(folder, header)) count++;
+  }
+  return { checked: count === headers.length, mixed: count > 0 && count < headers.length };
+}
+
+function hasOtherGmailCopy(header, excludedFolder, flags = {}) {
+  const server = header?.folder?.server;
+  const messageId = header?.messageId;
+  if (!server?.rootFolder || !messageId) return header?.folder && header.folder !== excludedFolder;
+  for (const folder of collectGmailServerFolders(server.rootFolder)) {
+    if (!folder || folder === excludedFolder || folder.isServer) continue;
+    if (flags.Virtual && (folder.flags & flags.Virtual)) continue;
+    if (flags.Trash && folder.isSpecialFolder?.(flags.Trash, true)) continue;
+    if (flags.Junk && folder.isSpecialFolder?.(flags.Junk, true)) continue;
+    if (gmailFolderHasMessage(folder, header)) return true;
+  }
+  return false;
+}
+
+let gmailCopyChain = Promise.resolve();
+
+function copyMessagesAsync(copyService, srcFolder, list, targetFolder, msgWindow) {
+  return new Promise(resolve => {
+    if (!copyService?.copyMessages) {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    const listener = {
+      OnStartCopy() {},
+      OnProgress() {},
+      SetMessageKey() {},
+      GetMessageId() {},
+      OnStopCopy(status) {
+        finish(status === 0 || status == null);
+      },
+    };
+    try {
+      copyService.copyMessages(srcFolder, list, targetFolder, false, listener, msgWindow, true);
+      // Fallback in case a mock or synchronous implementation does not invoke OnStopCopy.
+      if (typeof setTimeout === 'function') setTimeout(() => finish(true), 1500);
+    } catch (error) {
+      console.error('Thunder-G Gmail label copy failed:', error);
+      finish(false);
+    }
+  });
+}
+
+function notifyGmailLabelChange(win, targetFolder, msgWindow, onDone) {
+  try { targetFolder.updateFolder?.(msgWindow); } catch (_) { /* Ignore update errors. */ }
+  const notify = () => {
+    if (win?.dispatchEvent && win.CustomEvent) {
+      win.dispatchEvent(new win.CustomEvent('gm-labels-written'));
+    }
+    onDone?.();
+  };
+  notify();
+  if (typeof setTimeout === 'function') setTimeout(notify, 1000);
+}
+
+function applyGmailFolderLabel(
+  headers = [],
+  targetFolder,
+  add,
+  mail = globalThis.MailServices,
+  flags = typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags || {} : {},
+  win = globalThis.window,
+  onDone = null
+) {
+  if (!targetFolder || !headers?.length) return false;
+  const msgWindow = win?.msgWindow || null;
+  if (add) {
+    const bySource = new Map();
+    const seenIds = new Set();
+    for (const header of headers) {
+      if (!header?.folder || header.folder === targetFolder) continue;
+      if (header.messageId) {
+        if (seenIds.has(header.messageId)) continue;
+        seenIds.add(header.messageId);
+        if (!hasOptimisticGmailLabel(optimisticGmailRemovals, targetFolder.URI, header.messageId)) {
+          try {
+            if (targetFolder.msgDatabase?.getMsgHdrForMessageID?.(header.messageId)) continue;
+          } catch (_) { /* Copy if database check is unavailable. */ }
+        }
+      }
+      if (!bySource.has(header.folder)) bySource.set(header.folder, []);
+      bySource.get(header.folder).push(header);
+    }
+    if (!bySource.size) return false;
+    const batches = [...bySource.entries()];
+    gmailCopyChain = gmailCopyChain.then(async () => {
+      let copiedAny = false;
+      for (const [srcFolder, list] of batches) {
+        if (!list.length) continue;
+        const ok = await copyMessagesAsync(mail?.copy, srcFolder, list, targetFolder, msgWindow);
+        if (ok) copiedAny = true;
+      }
+      if (copiedAny) {
+        for (const [, list] of batches) {
+          for (const h of list) markOptimisticGmailLabel(targetFolder.URI, h.messageId, true);
+        }
+        notifyGmailLabelChange(win, targetFolder, msgWindow, onDone);
+      }
+    });
+    return true;
+  }
+  const toDelete = [];
+  const seenKeys = new Set();
+  for (const header of headers) {
+    if (!header) continue;
+    let targetHdr = header.folder === targetFolder ? header : null;
+    if (!targetHdr && header.messageId) {
+      try {
+        targetHdr = targetFolder.msgDatabase?.getMsgHdrForMessageID?.(header.messageId) || null;
+      } catch (_) {
+        targetHdr = null;
+      }
+    }
+    if (!targetHdr) continue;
+    if (!hasOtherGmailCopy(targetHdr, targetFolder, flags)) continue;
+    const dedupKey = `${targetHdr.messageKey}:${targetHdr.messageId || ''}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    toDelete.push(targetHdr);
+  }
+  if (!toDelete.length) return false;
+  for (const h of toDelete) markOptimisticGmailLabel(targetFolder.URI, h.messageId, false);
+  targetFolder.deleteMessages?.(toDelete, msgWindow, true, false, null, false);
+  notifyGmailLabelChange(win, targetFolder, msgWindow, onDone);
+  return true;
+}
+
+const gmailChipCache = new Map(); // serverKey|messageId -> { at, chips }
+const GMAIL_CHIP_CACHE_TTL_MS = 3000;
+
+function invalidateGmailChipCache() {
+  gmailChipCache.clear();
+}
+
 function gmailAssociatedLabelChips(header, flags = {}, translate = gmText) {
   const messageId = header?.messageId;
   const server = header?.folder?.server;
   if (!messageId || !isGmailLabelServer(server) || !server?.rootFolder) return [];
+  const cacheKey = `${server.key || server.rootFolder.URI}|${header.folder.URI}|${messageId}`;
+  const cached = gmailChipCache.get(cacheKey);
+  if (cached && (Date.now() - cached.at) < GMAIL_CHIP_CACHE_TTL_MS) return cached.chips;
   const chips = [];
   const seen = new Set();
   for (const folder of collectGmailServerFolders(server.rootFolder)) {
@@ -143,21 +387,15 @@ function gmailAssociatedLabelChips(header, flags = {}, translate = gmText) {
         (/\/(?:\[Gmail\]|\[Google Mail\]|%5BGmail%5D|%5BGoogle%20Mail%5D)\//i.test(folder.URI || '') || folder.parent?.isServer)) {
       continue;
     }
-    if (folder !== header.folder) {
-      let match = null;
-      try {
-        match = folder.msgDatabase?.getMsgHdrForMessageID?.(messageId) || null;
-      } catch (_) {
-        match = null;
-      }
-      if (!match) continue;
-    }
+    if (folder !== header.folder && !gmailFolderHasMessage(folder, header)) continue;
     const key = chip.URI || chip.label;
     if (!seen.has(key)) {
       seen.add(key);
       chips.push(chip);
     }
   }
+  if (gmailChipCache.size > 500) gmailChipCache.clear();
+  gmailChipCache.set(cacheKey, { at: Date.now(), chips });
   return chips;
 }
 
@@ -345,6 +583,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     line.append(container);
   }
   const refresh = () => {
+    revision++;
     readDefinitions();
     for (const row of doc.querySelectorAll("#threadTree tr.table-layout")) render(row);
   };

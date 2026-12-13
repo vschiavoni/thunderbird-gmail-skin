@@ -1286,3 +1286,70 @@ test('derivedRowFolderChips discovers all other Gmail label folders sharing the 
   const chips = scope.derivedRowFolderChips({ index: 0 }, { messageId: msgId, folder: abq }, null, FLAGS, t => t);
   assert.deepEqual([...chips.map(c => c.label)], ['Inbox', 'ABQ']);
 });
+
+test('singleGmailLabelServer, gmailAccountLabelFolders, and applyGmailFolderLabel manage Gmail labels safely', async () => {
+  const gmailServer = { hostName: 'imap.gmail.com', isGMailServer: true };
+  const icloudServer = { hostName: 'imap.mail.me.com', isGMailServer: false };
+  const gRoot = makeFolder('Gmail', 'imap://g', 0, null, gmailServer);
+  gRoot.isServer = true;
+  gmailServer.rootFolder = gRoot;
+  const gInbox = makeFolder('Inbox', 'imap://g/INBOX', FLAGS.Inbox, gRoot, gmailServer);
+  const gAbq = makeFolder('ABQ', 'imap://g/ABQ', 0, gRoot, gmailServer);
+  const gBadminton = makeFolder('badminton', 'imap://g/badminton', 0, gRoot, gmailServer);
+  const gSent = makeFolder('Sent', 'imap://g/Sent', FLAGS.SentMail, gRoot, gmailServer);
+  gRoot.subFolders = [gInbox, gAbq, gBadminton, gSent];
+
+  const iRoot = makeFolder('iCloud', 'imap://i', 0, null, icloudServer);
+  iRoot.isServer = true;
+  icloudServer.rootFolder = iRoot;
+  const iInbox = makeFolder('Inbox', 'imap://i/INBOX', FLAGS.Inbox, iRoot, icloudServer);
+  iRoot.subFolders = [iInbox];
+
+  const msgId = 'msg-abc@example.com';
+  const inboxHdr = { messageId: msgId, messageKey: 1, folder: gInbox };
+  const abqHdr = { messageId: msgId, messageKey: 2, folder: gAbq };
+  gInbox.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? inboxHdr : null) };
+  gAbq.msgDatabase = { getMsgHdrForMessageID: id => (id === msgId ? abqHdr : null) };
+  gBadminton.msgDatabase = { getMsgHdrForMessageID: () => null };
+
+  const copied = [];
+  const deleted = [];
+  gAbq.deleteMessages = msgs => deleted.push(...msgs);
+  gBadminton.deleteMessages = msgs => deleted.push(...msgs);
+  const mail = {
+    copy: {
+      copyMessages(src, list, dst, _isMove, listener) {
+        copied.push({ src: src.URI, dst: dst.URI, count: list.length });
+        listener?.OnStopCopy?.(0);
+      },
+    },
+    tags: { getAllTags: () => [] },
+  };
+
+  const scope = vm.createContext({ gmText: t => t, setTimeout, console });
+  vm.runInContext(fs.readFileSync('thunder-g/labels.js', 'utf8'), scope);
+
+  assert.equal(scope.singleGmailLabelServer([inboxHdr]), gmailServer);
+  assert.equal(scope.singleGmailLabelServer([{ folder: iInbox }]), null);
+  assert.equal(scope.singleGmailLabelServer([inboxHdr, { folder: iInbox }]), null);
+
+  const labels = scope.gmailAccountLabelFolders(gmailServer, FLAGS, mail);
+  assert.deepEqual([...labels.map(l => l.label)], ['ABQ', 'badminton']);
+  assert.deepEqual({ ...scope.gmailFolderLabelState(gAbq, [inboxHdr]) }, { checked: true, mixed: false });
+  assert.deepEqual({ ...scope.gmailFolderLabelState(gBadminton, [inboxHdr]) }, { checked: false, mixed: false });
+
+  // Adding badminton copies the message into badminton.
+  assert.equal(scope.applyGmailFolderLabel([inboxHdr], gBadminton, true, mail, FLAGS), true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(copied, [{ src: 'imap://g/INBOX', dst: 'imap://g/badminton', count: 1 }]);
+
+  // Removing ABQ deletes the ABQ copy because Inbox copy still exists.
+  assert.equal(scope.applyGmailFolderLabel([inboxHdr], gAbq, false, mail, FLAGS), true);
+  assert.deepEqual(deleted, [abqHdr]);
+
+  // Removing ABQ when it is the ONLY remaining copy is blocked for safety.
+  const lonelyHdr = { messageId: 'lonely@example.com', messageKey: 99, folder: gAbq };
+  deleted.length = 0;
+  assert.equal(scope.applyGmailFolderLabel([lonelyHdr], gAbq, false, mail, FLAGS), false);
+  assert.equal(deleted.length, 0);
+});
