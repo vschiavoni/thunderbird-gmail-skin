@@ -150,3 +150,9 @@ test('cached label joins yield in short batches and cancelled counts never publi
  pauses=0;const result=await local.countUnreadLabelConversations([folder],new Set(['work']),async()=>{if(++pauses===3)current=false},()=>current,cache);
  assert.equal(result,null,'a superseded count cannot replace current label counts');
 });
+
+test('Gmail tag masks suppress native artwork and uncolored descendants reset inherited colors', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../chrome/gmail-columns.css'), 'utf8');
+  assert.match(css, /:root\[data-gm-label-icons\] #folderTree \[data-tag-key\] > \.container > \.icon\s*\{[^}]*content: url\("data:image\/svg\+xml,[^"]*\/%3E"\) !important;/);
+  assert.match(css, /\[data-gm-uncolored-label="true"\] > \.container > \.icon\s*\{[^}]*--gm-label-color: #5f6368;/);
+});
