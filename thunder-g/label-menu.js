@@ -204,8 +204,7 @@ function installSidebarLabelMenu(win,service,prefs) {
   const style=doc.createElement('style');style.textContent=`
     [data-tag-key] > .container > .name { min-width:0; }
     [data-tag-key] > .container > .folder-count-badge { flex:0 0 auto; }
-    [data-tag-key] > .container .gm-label-more { opacity:0; box-sizing:border-box; flex:0 0 28px !important; min-width:28px !important; max-width:28px !important; min-inline-size:28px !important; max-inline-size:28px !important; margin-block:0; margin-inline:6px 0; padding:0; width:28px; height:28px; border:0; border-radius:50%; color:inherit; background:transparent; font-size:22px; cursor:pointer; }
-    [data-tag-key] > .container:hover .gm-label-more,[data-tag-key] > .container:focus-within .gm-label-more,.gm-label-more[aria-expanded=true] { opacity:1; }
+    [data-tag-key] > .container .gm-label-more { box-sizing:border-box; flex:0 0 24px !important; min-width:24px !important; max-width:24px !important; min-inline-size:24px !important; max-inline-size:24px !important; margin-block:0; margin-inline:6px 0; padding:0; width:24px; height:24px; border:0; border-radius:50%; color:inherit; background:transparent; font-size:22px; cursor:pointer; }
     [data-tag-key] > .container .gm-label-more:hover { background:var(--layout-background-2,#e8eaed); }
     .gm-sidebar-label-popup {
       --panel-padding:0;
@@ -588,7 +587,7 @@ function installSidebarLabelMenu(win,service,prefs) {
   panel.addEventListener('popupshown',event=>{if(event.target===panel)content.querySelector('button')?.focus();});
   return {prune(){for(const node of buttons)if(node.isConnected===false){node.remove();buttons.delete(node);}},decorate(row,item){
     const existing=row.querySelector(':scope > .container > .gm-label-more');if(existing){gmBindAttribute(existing, 'aria-label', () => gmText("Options for $1", item.tag));return;}
-    const more=doc.createElement('button');more.type='button';more.className='gm-label-more';more.textContent='⋮';gmBindAttribute(more, 'aria-label', () => gmText("Options for $1", item.tag));more.setAttribute('aria-haspopup','true');more.setAttribute('aria-expanded','false');
+    const more=doc.createElement('button');more.type='button';more.className='gm-label-more';gmBindAttribute(more, 'aria-label', () => gmText("Options for $1", item.tag));more.setAttribute('aria-haspopup','true');more.setAttribute('aria-expanded','false');
     more.addEventListener('mousedown',event=>event.stopPropagation());
     more.addEventListener('keydown',event=>{if(['Enter',' ','ArrowDown'].includes(event.key)){event.preventDefault();event.stopPropagation();more.click();}});
     more.addEventListener('click', (event) => {

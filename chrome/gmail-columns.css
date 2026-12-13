@@ -231,14 +231,18 @@
   clip-path: polygon(12.5% 31.25%, 87.5% 31.25%, 50% 68.75%) !important;
 }
 
-/* Trim two pixels per label row in each native density mode. */
+/* Gmail label rows are 24px tall at normal text sizes. */
 #folderTree [data-tag-key] > .container {
-  min-block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
-  block-size: auto !important;
+  --gm-label-height: max(24px, 1.6em);
+  box-sizing: border-box !important;
+  min-block-size: var(--gm-label-height) !important;
+  block-size: var(--gm-label-height) !important;
+  padding-block: 0 !important;
+  margin-block: 0 !important;
   line-height: 1.35 !important;
 }
 #folderTree [data-tag-key] > .container > .twisty {
-  block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
+  block-size: var(--gm-label-height) !important;
 }
 
 /* Native sidebar icons have fixed pixel dimensions. Follow the text size
@@ -324,15 +328,33 @@
 #folderTree [data-tag-key] > .container {
   position: relative !important;
 }
+#folderTree [data-tag-key] > .container > :is(.gm-label-more, .folder-count-badge) {
+  transition: none !important;
+}
 #folderTree [data-tag-key] > .container .gm-label-more {
+  opacity: 0 !important;
   position: absolute !important;
-  inset-inline-end: 4px !important;
-  inset-block-start: 50% !important;
-  transform: translateY(-50%) !important;
+  appearance: none !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: none !important;
+  inset-inline-end: 0 !important;
+  inset-block: 0 !important;
+  margin-block: auto !important;
   margin-inline: 0 !important;
   pointer-events: none;
 }
+#folderTree [data-tag-key] > .container .gm-label-more::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
 #folderTree [data-tag-key] > .container:is(:hover, :focus-within, :has(.gm-label-more[aria-expanded="true"])) .gm-label-more {
+  opacity: 1 !important;
   pointer-events: auto;
 }
 #folderTree [data-tag-key] > .container:is(:hover, :focus-within, :has(.gm-label-more[aria-expanded="true"])) > .folder-count-badge {

@@ -155,6 +155,57 @@
     font-weight: 600 !important;
   }
 
+  #folderTree [data-mode="smart"] li > .container {
+    --list-item-min-height: max(24px, 1.6em);
+    box-sizing: border-box !important;
+    min-block-size: var(--list-item-min-height) !important;
+    block-size: var(--list-item-min-height) !important;
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+    cursor: pointer !important;
+  }
+
+  #folderTree [data-mode="smart"] li > .container > .twisty {
+    block-size: var(--list-item-min-height) !important;
+  }
+
+  /* Paint the row highlight and its actions in the same frame. */
+  #folderTree [data-mode="smart"] li:not(.drop-target) > .container,
+  #folderTree li[data-tag-key]:not(.drop-target) > .container {
+    border-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    transition: none !important;
+  }
+
+  #folderTree [data-mode="smart"] li:not(.selected, .drop-target) > .container:hover,
+  #folderTree li[data-tag-key]:not(.selected) > .container:is(:hover, :has(.gm-label-more[aria-expanded="true"])) {
+    background: light-dark(#ebecee, var(--gm-hover)) !important;
+  }
+
+  #folderTree [data-mode="smart"] li.selected > .container {
+    background: light-dark(#d3e3fd, var(--gm-selected)) !important;
+    font-weight: 700 !important;
+  }
+
+  #folderTree li[data-tag-key].selected > .container {
+    background: light-dark(#e1e3e1, #444746) !important;
+    color: light-dark(#001d35, #f1f3f4) !important;
+  }
+
+  #folderTree li[data-tag-key].selected > .container > .name {
+    font-weight: 700 !important;
+  }
+
+  #folderTree:focus-visible [data-mode="smart"] li.selected > .container > .name,
+  #folderTree:focus-visible li[data-tag-key].selected > .container > .name {
+    text-decoration: underline !important;
+  }
+
+  #folderTree li[data-tag-key] > .container .gm-label-more:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--gm-ink) 6%, transparent) !important;
+  }
+
   /* Native rows mark positive totals with .total; account roots can expose
    * their initialized zero after expanding. Keep empty totals out of the UI. */
   #folderTree li:not(.total) > .container > .total-count {
