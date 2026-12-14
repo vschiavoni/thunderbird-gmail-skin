@@ -2,9 +2,20 @@
 
 ## Unreleased
 
-- Speed up label application by reusing bounded Sent metadata, resolving targets once per Apply action, and coalescing synchronous conversation refreshes during bulk keyword writes.
+## 0.38.0
 
-- Animate sidebar toggles with pane transforms instead of resizing the mail grid on every frame, respecting reduced motion and interrupted transitions.
+- Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.
+- Smooth sidebar collapse and expansion without resizing the mail grid on every animation frame; respect reduced motion.
+- Add Gmail-style context menus and polished header actions, preserving bulk selection when returning to folders.
+- Apply conversation context-menu actions to the complete conversation across Inbox, Sent and Archives, with accurate message counts.
+- Keep headerless replies grouped with their conversation across folders.
+- Redesign label menus and color selection with custom background/text combinations and shared overrides.
+- Hide the active label from rows in its label view; fix overlapping nested-label icons and inherited colors.
+- Add Gmail-style Material folder icons, compact sidebar interactions, native tooltip styling and improved pagination controls.
+- Improve dark-mode unread rows, selection colors and column-header readability.
+- Fix Back and Inbox navigation after same-tab searches and remove empty status rows from single-message conversations.
+- Build separate GitHub and Thunderbird marketplace packages, with marketplace lint validation.
+- Improve documentation discovery and homepage performance.
 
 ## 0.37.0
 
