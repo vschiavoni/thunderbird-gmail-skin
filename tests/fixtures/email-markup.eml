@@ -1,0 +1,83 @@
+From: Thunder-G markup test <markup@example.com>
+To: Local test <test@example.com>
+Date: Sun, 13 Dec 2026 10:00:00 +0100
+Message-ID: <thunder-g-markup-test@example.com>
+Subject: Thunder-G markup test - order, delivery and hotel
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Thunder-G markup test</title>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Order",
+      "orderNumber": "TG-123",
+      "merchant": {"@type": "Organization", "name": "Example Shop"},
+      "orderStatus": "https://schema.org/OrderProcessing",
+      "price": "12.50",
+      "priceCurrency": "EUR",
+      "orderDate": "2026-12-13T10:00:00+01:00",
+      "priceSpecification": {
+        "@type": "PriceSpecification",
+        "price": "12.50",
+        "priceCurrency": "EUR",
+        "validFrom": "2026-12-13T10:00:00+01:00"
+      },
+      "acceptedOffer": {
+        "@type": "Offer",
+        "itemOffered": {
+          "@type": "Product",
+          "name": "Example product",
+          "url": "https://example.com/product",
+          "image": "https://example.com/product.png"
+        },
+        "price": "12.50",
+        "priceCurrency": "EUR",
+        "eligibleQuantity": {"@type": "QuantitativeValue", "value": 1}
+      },
+      "url": "https://example.com/?order=TG-123",
+      "potentialAction": {
+        "@type": "ViewAction",
+        "url": "https://example.com/?order=TG-123"
+      }
+    },
+    {
+      "@type": "ParcelDelivery",
+      "trackingNumber": "TG-P456",
+      "carrier": {"@type": "Organization", "name": "Example Carrier"},
+      "expectedArrivalUntil": "2027-01-07T16:00:00+01:00",
+      "trackingUrl": "https://example.com/?track=TG-P456"
+    },
+    {
+      "@type": "EmailMessage",
+      "potentialAction": {
+        "@type": "ConfirmAction",
+        "name": "Confirm order",
+        "handler": {
+          "@type": "HttpActionHandler",
+          "url": "https://example.com/?confirm=TG-123"
+        }
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div hidden itemscope itemtype="https://schema.org/HotelReservation">
+  <meta itemprop="reservationId" content="H-78">
+  <meta itemprop="checkinTime" content="2027-02-04T14:00:00+01:00">
+  <meta itemprop="checkoutTime" content="2027-02-06T10:00:00+01:00">
+  <div itemprop="reservationFor" itemscope itemtype="https://schema.org/Hotel">
+    <meta itemprop="name" content="Example Hotel">
+  </div>
+</div>
+<p>This is a local Thunder-G test message. No delivery, booking or payment exists.</p>
+</body>
+</html>

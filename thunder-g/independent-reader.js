@@ -1787,6 +1787,7 @@ function installIndependentReader(win) {
     function upgradePlain(callback){
       afterNative=callback;release();expandCard(null,true);
     }
+    let directMarkup = null, nativeMarkup = null;
     function renderPlain(value){
       if(value?.kind==='html'){
         // Native sanitization first; only rebuilt semantic HTML reaches this shadow.
@@ -1832,7 +1833,12 @@ function installIndependentReader(win) {
       const descriptor={contentDocument:{getElementById:()=>null},contentWindow:{ClearPendingReadTimer:clearPlainRead,
         commandController:{isCommandEnabled:()=>true,doCommand:command=>upgradePlain(()=>runCommand(command,header))}}};
       frames.set(independentMessageKey(header),descriptor);ready=true;
-      body.replaceChildren(directBody,quoteButton);body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
+      body.replaceChildren(directBody,quoteButton);
+      if (value?.kind === 'html' && typeof gmWatchEmailMarkup === 'function') {
+        directMarkup = gmWatchEmailMarkup(directBody, () => gmParseEmailMarkup(doc, value.body),
+          isCurrent, preserveVisibleMessage);
+      }
+      body.removeAttribute('data-gm-loading');body.removeAttribute('aria-busy');
       for(const button of [headerStar,headerReply,headerMore])button.disabled=false;
       renderRecipientDetails();updateActions();revealSavedBody();finishBodyLoad?.();finishBodyLoad=null;
       armPlainRead();
@@ -1846,6 +1852,8 @@ function installIndependentReader(win) {
     }
     let finishBodyLoad=null;
     function release(){
+      directMarkup?.close();directMarkup=null;
+      nativeMarkup?.close();nativeMarkup=null;
       plainProbe++;if(plainFallbackTimer!==null)win.clearTimeout(plainFallbackTimer);plainFallbackTimer=null;clearPlainRead();if(directBody){permanentBodies.delete(directBody);directBody=null;}
       for(const button of [headerStar,headerReply,headerMore])button.disabled=true;
       finishBodyLoad?.();finishBodyLoad=null;
@@ -1895,6 +1903,7 @@ function installIndependentReader(win) {
       }
       browser=doc.createXULElement('browser');
       const frame=browser;
+      frame.setAttribute('data-gm-markup-owned', '');
       if(!permanent){body.setAttribute('data-gm-loading','');body.setAttribute('aria-busy','true');frame.style.blockSize='12em';}
       const revealBody=()=>{
         if(closed || token!==ticket || browser!==frame)return;
@@ -1930,6 +1939,10 @@ function installIndependentReader(win) {
       },true);
       browser.addEventListener('MsgLoaded',()=>{
         if(closed || token!==ticket || browser!==frame)return;
+        if (!nativeMarkup && typeof gmWatchEmailMarkup === 'function') {
+          nativeMarkup = gmWatchEmailMarkup(frame, () => gmLoadEmailMarkup(doc, header),
+            () => isCurrent() && browser === frame, preserveVisibleMessage);
+        }
         if(timeout!==null)win.clearTimeout(timeout);timeout=null;ready=true;error.hidden=true;if(permanent && hydration.savedButton)hydration.savedButton.disabled=false;
         frames.set(independentMessageKey(header), frame);
         if (afterNative) {
