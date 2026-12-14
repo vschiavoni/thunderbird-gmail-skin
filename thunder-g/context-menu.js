@@ -35,20 +35,24 @@ function gmContextMenuCss() {
   --gm-menu-muted: light-dark(#5f6368, #9aa0a6);
   --gm-menu-hover: light-dark(#f1f3f4, rgba(255, 255, 255, 0.08));
   --gm-menu-border: light-dark(#dadce0, rgba(255, 255, 255, 0.12));
-  --gm-menu-shadow: light-dark(
-    0 8px 10px 1px rgba(0, 0, 0, 0.14), 0 3px 14px 2px rgba(0, 0, 0, 0.12), 0 5px 5px -3px rgba(0, 0, 0, 0.2),
-    0 8px 12px 1px rgba(0, 0, 0, 0.45), 0 3px 16px 2px rgba(0, 0, 0, 0.35), 0 5px 6px -3px rgba(0, 0, 0, 0.5)
-  );
+  /* Thunderbird draws the scrollable surface inside the popup. Leave the
+     outer window transparent and keep its platform-specific shadow margins. */
   appearance: none !important;
-  background: var(--gm-menu-bg) !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
   color: var(--gm-menu-ink) !important;
-  border: 1px solid var(--gm-menu-border) !important;
-  border-radius: 6px !important;
-  padding: 6px 0 !important;
-  box-shadow: var(--gm-menu-shadow) !important;
   font-family: var(--gm-ui-font, Roboto, Arial, sans-serif) !important;
   font-size: 13px !important;
   min-width: 240px !important;
+}
+#mailContext[data-gm-context-menu]::part(content) {
+  background: var(--gm-menu-bg) !important;
+  color: var(--gm-menu-ink) !important;
+  border: 1px solid var(--gm-menu-border) !important;
+  border-radius: var(--panel-border-radius, 8px) !important;
+  padding: 6px 0 !important;
 }
 #mailContext[data-gm-context-menu] > [data-gm-context-hidden="true"] {
   display: none !important;
@@ -101,10 +105,11 @@ function gmContextMenuCss() {
 #mailContext[data-gm-context-menu] > menuseparator.gm-context-separator {
   appearance: none !important;
   border: 0 !important;
-  border-top: 1px solid var(--gm-menu-border) !important;
+  background: var(--gm-menu-border) !important;
+  min-height: 0 !important;
   margin: 6px 0 !important;
   padding: 0 !important;
-  height: 0 !important;
+  height: 1px !important;
 }
 ${gmContextIconCss()}
 `;

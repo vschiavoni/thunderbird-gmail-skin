@@ -387,3 +387,21 @@ test('conversation actions batch Inbox, Sent and Archives explicitly without usi
  assert.deepEqual(calls,[['inbox',4,'target',true,true],['sent',3,'target',true,true],['archive',3,'target',true,true]]);
  f.controller.close();
 });
+
+test('only the popup content paints the Gmail menu surface', () => {
+  const f = createFixture();
+  f.show();
+  const css = f.head.children.find(n => n.id === 'gm-context-menu-style').textContent;
+  const root = '#mailContext[data-gm-context-menu]';
+  const rule = selector => css.split(selector + ' {')[1].split('}')[0];
+  assert.match(rule(root), /background: transparent !important/);
+  assert.match(rule(root), /border: 0 !important/);
+  assert.match(rule(root), /padding: 0 !important/);
+  assert.match(rule(root), /box-shadow: none !important/);
+  const content = rule(root + '::part(content)');
+  assert.ok(content.includes('background: var(--gm-menu-bg)'));
+  assert.match(content, /border: 1px solid/);
+  assert.match(content, /padding: 6px 0/);
+  f.hide();
+  assert.equal(f.popup.hasAttribute('data-gm-context-menu'), false);
+});
