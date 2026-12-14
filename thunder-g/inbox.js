@@ -373,7 +373,28 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
   function clear(row) {
     const content=row.querySelector('.gm-draft-sender-content');
     const name=content?.querySelector('.gm-draft-sender-name');
-    if(name)content.replaceWith(...name.childNodes);
+    if(name){name.hidden=false;content.replaceWith(...name.childNodes);}
+  }
+  // Gmail labels a saved reply draft with the conversation's other party
+  // (for a reply, the draft's recipient) and a new draft with no name at all.
+  // null keeps the native name; '' shows only the Draft label.
+  function draftCounterpart(header) {
+    try {
+      if(!isDraft(header.folder))return null;
+      if(!(header.numReferences>0))return '';
+      const parsed=mail.headerParser?.parseDecodedHeader?.(header.mime2DecodedRecipients || header.recipients || '') || [];
+      return parsed.map(address=>address.name || address.email).filter(Boolean).join(', ');
+    }catch(_){return null;}
+  }
+  function showCounterpart(content,text) {
+    if(!content)return;
+    const name=content.querySelector('.gm-draft-sender-name');
+    let other=content.querySelector('.gm-draft-recipient');
+    if(text===null){other?.remove();if(name)name.hidden=false;return;}
+    if(name)name.hidden=true;
+    if(!text){other?.remove();return;}
+    if(!other){other=doc.createElement('span');other.className='gm-draft-recipient';content.prepend(other);}
+    if(other.textContent!==text)other.textContent=text;
   }
   function render(row) {
     if(closed || (row.dataset.properties || '').split(' ').includes('dummy')){clear(row);return;}
@@ -381,8 +402,9 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     if(!header || !draftRowTarget(header,win.gDBView,row.index,drafts,isDraft)){clear(row);return;}
     const locale=win.Services?.locale?.appLocaleAsBCP47 || win.navigator?.language || 'en';
     const labelText=String(locale).toLowerCase().startsWith('it')?'Bozza':'Draft';
+    const counterpart=draftCounterpart(header);
     const existing=row.querySelector('.gm-sender-draft');
-    if(existing){if(existing.textContent!==labelText)existing.textContent=labelText;return;}
+    if(existing){if(existing.textContent!==labelText)existing.textContent=labelText;showCounterpart(row.querySelector('.gm-draft-sender-content'),counterpart);return;}
     clear(row);
     const cell=row.querySelector('.sendercol-column') || row.querySelector('.correspondentcol-column');
     if(!cell)return;
@@ -391,7 +413,7 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     name.append(...cell.childNodes);content.append(name);cell.append(content);
     const label=doc.createElement('span');label.className='gm-sender-draft';
     label.textContent=labelText;
-    content.append(label);
+    content.append(label);showCounterpart(content,counterpart);
   }
   function getRowDraft(row) {
     if(closed)return null;
@@ -404,8 +426,11 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
       if(!header)return false;
       const draft=draftRowTarget(header,view,row.index,drafts,isDraft);
       if(!draft)return false;
-      // Resume the saved MIME draft with Thunderbird's classic composer, even
-      // when inline replies are enabled. This is editing, not a new reply.
+      // Like Gmail, a saved draft opens in the floating mini composer.
+      if(typeof resumeInlineDraft==='function' && typeof inlineDraftParams==='function'){
+        resumeInlineDraft(win,draft,{presentation:'floating'}).catch(error=>console.warn('Thunder-G: could not open saved draft.',error));
+        return true;
+      }
       mail.compose.OpenComposeWindow(null,draft,draft.folder.getUriForMsg(draft),
         interfaces.nsIMsgCompType.Draft,interfaces.nsIMsgCompFormat.Default,null,null,win.msgWindow);
       return true;
@@ -473,7 +498,9 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
   mail.mfn?.addListener(listener,flags);
   const style=doc.createElement('style');style.textContent=`
     #threadTree .gm-draft-sender-content { display:inline-flex; max-width:100%; align-items:center; gap:4px; vertical-align:bottom; }
-    #threadTree .gm-draft-sender-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #threadTree .gm-draft-sender-name[hidden] { display:none !important; }
+    #threadTree .gm-draft-recipient::after { content:','; }
+    #threadTree :is(.gm-draft-sender-name,.gm-draft-recipient) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #threadTree .gm-sender-draft { flex:none; color:light-dark(#b3261e,#f28b82); font-weight:400; }
     @media (forced-colors:active) { #threadTree .gm-sender-draft { color:CanvasText; } }
   `;doc.head.append(style);
@@ -810,7 +837,9 @@ function runRowAction(win, row, name, expected, reader=null) {
   tree.setAttribute?.('data-gm-smart-action-done','');
   tree.selectedIndex = row.index;
   try {
-    if (win.commandController.isCommandEnabled(name)) win.commandController.doCommand(name);
+    const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
+    const discarded=!!drafts && gmDiscardDrafts(win,drafts);
+    if (!discarded && win.commandController.isCommandEnabled(name)) win.commandController.doCommand(name);
   } finally {
     tree._gmSmartActionPending=true;
     if(reader)reader.selectIndices([]);
@@ -2171,6 +2200,9 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     /* Keep centering on the same height when 28px hover actions appear.
        Fractional label/text heights otherwise round to different baselines. */
     #threadTree .subject-line { min-block-size:28px; }
+    #threadTree .subject-line[data-gm-no-subject]::before { content:attr(data-gm-no-subject); flex:none; white-space:nowrap; }
+    /* The native subject span is empty here: never reserve its 32px minimum. */
+    #threadTree .subject-line[data-gm-no-subject] > span:not(.gm-inline-labels,.gm-message-snippet) { min-width:0 !important; }
     #threadTree .gm-row-actions {
       display:none; flex:0 0 auto; gap:2px; margin-inline-start:auto;
       pointer-events:auto;
@@ -2266,6 +2298,9 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     let header;
     try { header = win.gDBView?.getMsgHdrAt(row.index); } catch (_) { return; }
     if (!header) return;
+    // Gmail names messages without a subject "(no subject)" in the list.
+    if (String(header.mime2DecodedSubject || header.subject || '').trim()) line.removeAttribute?.('data-gm-no-subject');
+    else line.setAttribute?.('data-gm-no-subject', gmText("(no subject)"));
     const identity={key:header.messageKey,folderURI:header.folder?.URI};
     const oldIdentity=row._gmPreviewIdentity;
     if(!oldIdentity || oldIdentity.key!==identity.key || oldIdentity.folderURI!==identity.folderURI){

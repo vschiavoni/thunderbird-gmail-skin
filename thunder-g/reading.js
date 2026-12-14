@@ -482,6 +482,10 @@ function installReadingMode(win) {
       .gm-reading-back { transition:background-color 150ms cubic-bezier(.2,0,0,1); }
     }
     .gm-reading-back:hover { background:var(--treeitem-background-hover, #e9eef6); }
+    .gm-reading-back[data-gm-discard] {
+      inline-size:auto !important; max-inline-size:none !important; flex:0 0 auto;
+      border-radius:18px; padding:0 12px; white-space:nowrap; font-size:14px; font-weight:500;
+    }
 
     :is(.gm-reading-back) { position:relative; isolation:isolate; background:transparent !important; }
     :is(.gm-reading-back):is(:hover,:focus-visible) { background:transparent !important; }
@@ -586,7 +590,10 @@ function installReadingMode(win) {
     // Native asynchronous removal selects a successor after we clear bulk
     // selection. Keep that implicit selection suppressed until real user input.
     if(removesRows)tree._gmSmartActionPending=true;
-    try{win.commandController.doCommand(name);}
+    try{
+      const discarded=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' && gmDiscardDrafts(win,Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []));
+      if(!discarded)win.commandController.doCommand(name);
+    }
     catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
     if (returnToList) { if (active) leave(true); else clearBulk(); }
   }
@@ -607,7 +614,8 @@ function installReadingMode(win) {
       ? (messages[0]?.folder || folder)?.server?.rootFolder?.getFolderWithFlags?.(inboxFlag) || null
       : null;
     const anyJunk = inJunk || messages.some(m => m.getStringProperty?.('junkscore') === '100');
-    return { inboxFolder, anyJunk, inTrash };
+    const inDrafts = typeof gmAllDrafts === 'function' && gmAllDrafts(Array.from(messages));
+    return { inboxFolder, anyJunk, inTrash, inDrafts };
   }
   function materialIcon(path) {
     const svg = icon(path);
@@ -617,7 +625,7 @@ function installReadingMode(win) {
     return svg;
   }
   function syncFolderActions() {
-    const { inboxFolder, anyJunk, inTrash } = folderActionState();
+    const { inboxFolder, anyJunk, inTrash, inDrafts } = folderActionState();
     const archiveLabel = inboxFolder ? gmText("Move to inbox") : gmText("Archive");
     archiveButton.title = archiveLabel;
     archiveButton.setAttribute('aria-label', archiveLabel);
@@ -632,6 +640,23 @@ function installReadingMode(win) {
     spamButton.replaceChildren(materialIcon(anyJunk
       ? 'M820-28 692-156l-62 36H330L120-330v-300l36-62L28-820l56-56L876-84l-56 56ZM364-200h230l41-41-435-435-41 41v229l205 206Zm396-130-43-43v-221L551-760H366l-52-52 16-28h300l210 210v300ZM480-320q17 0 28.5-11.5T520-360q0-17-11.5-28.5T480-400q-17 0-28.5 11.5T440-360q0 17 11.5 28.5T480-320Z'
       : 'M330-120 120-330v-300l210-210h300l210 210v300L630-120H330Zm36-80h228l166-166v-228L594-760H366L200-594v228l166 166Zm114-120q17 0 28.5-11.5T520-360q0-17-11.5-28.5T480-400q-17 0-28.5 11.5T440-360q0 17 11.5 28.5T480-320Zm-40-120h80v-200h-80v200Zm40-40Z'));
+    // Drafts: Gmail shows a text "Discard drafts" button and no spam action.
+    spamButton.hidden = inDrafts;
+    if (inDrafts) {
+      discardMode = true;
+      deleteButton.setAttribute('data-gm-discard', 'true');
+      const discardLabel = gmText("Discard drafts");
+      deleteButton.title = discardLabel;
+      deleteButton.setAttribute('aria-label', discardLabel);
+      deleteButton.replaceChildren(discardLabel);
+      if (back.nextElementSibling !== deleteButton) back.after(deleteButton);
+      return;
+    }
+    if (discardMode) {
+      discardMode = false;
+      deleteButton.removeAttribute('data-gm-discard');
+      deleteHome.before(deleteButton);
+    }
     const deleteLabel = inTrash ? gmText("Delete forever") : gmText("Delete");
     deleteButton.title = deleteLabel;
     deleteButton.setAttribute('aria-label', deleteLabel);
@@ -654,6 +679,9 @@ function installReadingMode(win) {
   });
   const deleteButton = action(gmText("Delete"), 'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15 M10 9v9 M14 9v9',
     () => command('cmd_deleteMessage', true));
+  // Placeholder marking where Delete returns after leaving Drafts.
+  let discardMode = false;
+  const deleteHome = doc.createElement('span'); deleteHome.hidden = true; toolbar.append(deleteHome);
   syncFolderActions();
   separator();
   function readAction() {
@@ -1342,7 +1370,7 @@ function installReadingMode(win) {
     // Native selection and message-property notifications update affected rows.
     // Invalidating the whole list here repeats row decoration and expensive
     // accessibility position calculations just to return to the same view.
-    if (restorePosition) clearBulk();
+    if (restorePosition) { clearBulk(); restoreSelection(); }
     if (restorePosition && win.gFolder?.URI === previous.folderURI) {
       tree.scrollTop = previous.scrollTop;
       tree.scrollLeft = previous.scrollLeft;
@@ -1359,9 +1387,15 @@ function installReadingMode(win) {
     let header;
     try { header = win.gDBView.getMsgHdrAt(row.index); } catch (_) { return; }
     if (!header) return;
-    const inlineDraft=useIndependent && typeof inlineReplyEnabled!=='undefined' && inlineReplyEnabled ? draftResolver?.(row) : null;
+    // A Drafts-folder row opens its draft in the mini composer; a draft inside
+    // another folder's conversation is resumed inline in that conversation.
+    const ownDraft=typeof gmAllDrafts==='function' && gmAllDrafts([header]);
+    const inlineDraft=!ownDraft && useIndependent && typeof inlineReplyEnabled!=='undefined' && inlineReplyEnabled ? draftResolver?.(row) : null;
     if (!inlineDraft && draftOpener?.(row)) {
       leave(false);
+      // Opening a draft in the composer drops the clicked row's implicit
+      // selection; an earlier checkbox selection comes back unchanged.
+      clearBulk();restoreSelection();
       return;
     }
     if(typeof acknowledgeSnoozeReturn==='function'){
@@ -1416,6 +1450,28 @@ function installReadingMode(win) {
     }
     back.focus({preventScroll:true});
     notifyState();
+  }
+  // A checkbox selection survives opening a message to inspect it: snapshot it
+  // before the native click replaces it, and restore it on return to the list.
+  let savedSelection = null;
+  function rememberSelection(event) {
+    if (active || event.button !== 0) return;
+    const keepsSelection = event.target.closest?.('.select-column, .selectcol-column, #selectCol, .tree-view-row-select, .gm-row-actions, .twisty') ||
+      event.ctrlKey || event.metaKey || event.shiftKey;
+    if (keepsSelection) return;
+    savedSelection = toolbar.hidden ? null : Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
+  }
+  function restoreSelection() {
+    const saved = savedSelection; savedSelection = null;
+    const view = win.gDBView;
+    if (!saved?.length || !view?.findIndexOfMsgHdr) return;
+    const indices = saved.map(header => { try { return view.findIndexOfMsgHdr(header, false); } catch (_) { return -1; } }).filter(index => index >= 0);
+    if (!indices.length) return;
+    bulk = true;
+    if (win.gFolder?.URI) bulkFolders.add(win.gFolder.URI);
+    tree.selectedIndices = indices;
+    win.threadPaneHeader?.updateSelectedCount();
+    syncBulk();
   }
   function click(event) {
     if(event.target.closest('.twisty')) {
@@ -1472,7 +1528,7 @@ function installReadingMode(win) {
   };
   MailServices.mfn.addListener(moveListener, Ci.nsIMsgFolderNotificationService.msgsMoveCopyCompleted);
   function folderChange() {
-    resetKeyboardCursor();tagPopup.hidePopup(); leave(false); bulk = false; toolbar.hidden = true; threadPane?.classList.remove('gm-bulk-selecting');
+    resetKeyboardCursor();tagPopup.hidePopup(); savedSelection = null; leave(false); bulk = false; toolbar.hidden = true; threadPane?.classList.remove('gm-bulk-selecting');
     win.requestAnimationFrame?.(() => { if (!closed) syncBulk(); });
   }
   function labelViewOpened(){leave(true);}
@@ -1483,6 +1539,7 @@ function installReadingMode(win) {
   }
   tree.addEventListener('click', selectionClick, true);
   tree.addEventListener('pointerdown',resetKeyboardCursor,true);
+  tree.addEventListener('pointerdown',rememberSelection,true);
   function onViewChange() { resetKeyboardCursor(); syncBulk(); }
   tree.addEventListener('viewchange', onViewChange);
   function onRowCountChange() { resetKeyboardCursor(); syncBulk(); }
@@ -1504,6 +1561,7 @@ function installReadingMode(win) {
     MailServices.mfn.removeListener(moveListener);
     tree.removeEventListener('click', selectionClick, true);
     tree.removeEventListener('pointerdown',resetKeyboardCursor,true);
+    tree.removeEventListener('pointerdown',rememberSelection,true);
     tree.removeEventListener('viewchange', onViewChange);
     tree.removeEventListener('rowcountchange', onRowCountChange);
     tree.removeEventListener('select', selectionChanged);
@@ -1526,7 +1584,7 @@ function installReadingMode(win) {
     win.removeEventListener('unload', close);
   }
   win.addEventListener('unload', close, {once:true});
-  return {close,getActiveMessage:()=>active && useIndependent ? independent?.getActiveMessage() : null,zoom:zoomReading,showList(){leave(false);},
+  return {close,getActiveMessage:()=>active && useIndependent ? independent?.getActiveMessage() : null,zoom:zoomReading,showList(){const wasActive=active;leave(false);if(wasActive){clearBulk();restoreSelection();}},
     openSnooze(anchor,resolvedHeaders=null){
       const headers=resolvedHeaders || snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
       if(headers.length)snoozeUI?.choose(headers,null,anchor||snoozeButton);

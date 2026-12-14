@@ -306,6 +306,13 @@ function createInlineComposeDeck(win, create = createInlineCompose) {
     park(){if(current?.active && !current.minimized)current.minimize();renderDock();},
     restoreDraft(header){const session=findDraft(header);if(!session)return false;activate(session);return true;},
     float(){if(current?.active && !current.minimized)current.float();},
+    // Leaving a conversation: Gmail saves and closes its inline reply or
+    // draft; a standalone composer keeps floating.
+    leaveConversation(){
+      if(!current?.active || current.minimized)return;
+      if(current.presentation==='inline' && current.saveAndClose)current.saveAndClose();
+      else current.float();
+    },
     returnInline(){if(current){activate(current);current.returnInline();}},
     minimize(){current?.minimize();renderDock();},
     close(){for(const session of [...sessions])if(!session.close())return false;unload();win.removeEventListener?.('unload',unload);return true;},
@@ -826,10 +833,9 @@ function trashInlineDraft(native,services=MailServices,msgWindow=null) {
     try {
       const header=services.messageServiceFromURI(uri).messageURIToMsgHdr(uri);
       if(!header?.folder)throw new Error(gmText("The saved draft could not be found."));
-      header.folder.deleteMessages([header],msgWindow,false,false,{
-        onStartCopy(){},onProgress(){},setMessageKey(){},getMessageId(){return null;},
-        onStopCopy(status){if(status===0)resolve();else reject(new Error(gmText("Could not move the draft to Trash.")));}
-      },true);
+      // Gmail discards a saved draft permanently instead of moving it to Trash.
+      header.folder.deleteMessages([header],msgWindow,true,false,null,false);
+      resolve();
     }catch(error){reject(error)}
   });
 }

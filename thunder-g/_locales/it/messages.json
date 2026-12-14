@@ -2483,6 +2483,12 @@
   "report_spam": {
     "message": "Sposta in Spam"
   },
+  "no_subject_gmail": {
+    "message": "(nessun oggetto)"
+  },
+  "discard_drafts": {
+    "message": "Elimina bozze"
+  },
   "delete_forever": {
     "message": "Elimina definitivamente"
   },
