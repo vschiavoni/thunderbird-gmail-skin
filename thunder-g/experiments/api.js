@@ -444,9 +444,50 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       catch (_) { /* Closed windows already discarded the sheet. */ }
     }
     const skinURI = 'data:text/css;charset=utf-8,' + encodeURIComponent(GMAIL_SKIN_CSS);
+    const tooltipWindows = new WeakMap();
+    function installTooltipStyle(win) {
+      // Gecko creates the default tooltip as an anonymous child of the root.
+      // Keep its native trigger, delay, positioning and localized content.
+      const contrast = win.matchMedia('(prefers-contrast)');
+      const original = new Map();
+      const baseStyles = {appearance:'none', 'background-color':'rgba(60, 64, 67, 0.88)', color:'#fff',
+        'border-radius':'4px', padding:'4px 8px'};
+      function restore() {
+        for (const [tip, values] of original) {
+          for (const [name, value, priority] of values) tip.style.setProperty(name, value, priority);
+        }
+        original.clear();
+      }
+      function refresh() {
+        if (contrast.matches) return restore();
+        const doc = win.document;
+        const children = win.InspectorUtils?.getChildrenForNode(doc.documentElement, true, false);
+        const tips = Array.from(children || []).filter(node => node.localName === 'tooltip' && !node.id);
+        tips.push(...doc.querySelectorAll('#aHTMLTooltip, #remoteBrowserTooltip'));
+        for (const tip of tips) {
+          if (original.has(tip)) continue;
+          const styles = {...baseStyles, 'font-size': `calc(${win.getComputedStyle(tip).fontSize} + 1px)`};
+          original.set(tip, Object.keys(styles).map(name =>
+            [name, tip.style.getPropertyValue(name), tip.style.getPropertyPriority(name)]));
+          for (const [name, value] of Object.entries(styles)) tip.style.setProperty(name, value, 'important');
+        }
+      }
+      const frame = win.requestAnimationFrame(refresh);
+      contrast.addEventListener('change', refresh);
+      tooltipWindows.set(win, () => {
+        win.cancelAnimationFrame(frame);
+        contrast.removeEventListener('change', refresh);
+        restore();
+      });
+    }
     function loadSkin(win, cssURI = skinURI) {
       if (skinWindows.has(win)) return;
       loadWindowSheet(win,cssURI);
+      if (['chrome://messenger/content/messenger.xhtml', 'about:3pane'].includes(win.document?.documentURI)) {
+        try {
+          installTooltipStyle(win);
+        } catch (error) { console.error(error); }
+      }
       win.document?.documentElement?.toggleAttribute("data-gm-unread-contrast", unreadRowContrast);
       if (inboxDensity !== 'native') win.document?.documentElement?.setAttribute('data-gm-density', inboxDensity);
       skinWindows.set(win, cssURI);
@@ -457,6 +498,11 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       win.document?.documentElement?.removeAttribute("data-gm-density");
       const cssURI = skinWindows.get(win);
       if (!skinWindows.delete(win)) return;
+      const removeTooltipStyle = tooltipWindows.get(win);
+      if (tooltipWindows.delete(win)) {
+        try { removeTooltipStyle(); }
+        catch (_) { /* Window destroyed. */ }
+      }
       try { win.windowUtils.removeSheetUsingURIString(cssURI, Ci.nsIDOMWindowUtils.USER_SHEET); }
       catch (_) { /* A destroyed window already discarded its sheets. */ }
     }
@@ -658,7 +704,11 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         else controller.refresh();
       }
     };
-    const observer = { observe: refresh };
+    const observer = { observe() {
+      refresh();
+      for (const reader of readers.values()) reader.refreshLabels?.();
+      for (const controller of conversationDocuments.values()) controller.refresh();
+    } };
     const tagChanges = {
       msgPropertyChanged(header, property) {
         if (closed || !["keywords", "label"].includes(property)) return;
@@ -688,6 +738,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       ExtensionSupport.unregisterWindowListener(id);
       Services.prefs.removeObserver("mailnews.tags.", observer);
       Services.prefs.removeObserver(HIDDEN_MESSAGE_LABELS_PREF, observer);
+      Services.prefs.removeObserver(LABEL_TEXT_PREF, observer);
       MailServices.mfn.removeListener(tagChanges);
       for (const [win, handlers] of windows) {
         win.removeEventListener("load", handlers.listener, true);
@@ -851,6 +902,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       started = true;
       Services.prefs.addObserver("mailnews.tags.", observer);
       Services.prefs.addObserver(HIDDEN_MESSAGE_LABELS_PREF, observer);
+        Services.prefs.addObserver(LABEL_TEXT_PREF, observer);
       MailServices.mfn.addListener(tagChanges, Ci.nsIMsgFolderNotificationService.msgPropertyChanged);
       ExtensionSupport.registerWindowListener(id, {
         chromeURLs: ["chrome://messenger/content/messenger.xhtml","chrome://messenger/content/messageWindow.xhtml","chrome://messenger/content/messengercompose/messengercompose.xhtml"],

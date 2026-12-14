@@ -231,14 +231,18 @@
   clip-path: polygon(12.5% 31.25%, 87.5% 31.25%, 50% 68.75%) !important;
 }
 
-/* Trim two pixels per label row in each native density mode. */
+/* Gmail label rows are 24px tall at normal text sizes. */
 #folderTree [data-tag-key] > .container {
-  min-block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
-  block-size: auto !important;
+  --gm-label-height: max(24px, 1.6em);
+  box-sizing: border-box !important;
+  min-block-size: var(--gm-label-height) !important;
+  block-size: var(--gm-label-height) !important;
+  padding-block: 0 !important;
+  margin-block: 0 !important;
   line-height: 1.35 !important;
 }
 #folderTree [data-tag-key] > .container > .twisty {
-  block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
+  block-size: var(--gm-label-height) !important;
 }
 
 /* Native sidebar icons have fixed pixel dimensions. Follow the text size
@@ -257,13 +261,16 @@
   min-inline-size: 1em !important;
 }
 #folderTree [data-gm-uncolored-label="true"] > .container > .icon {
+  --gm-label-color: #5f6368;
   --icon-color: #5f6368 !important;
   color: #5f6368 !important;
 }
 
 :root[data-gm-label-icons] #folderTree [data-tag-key] > .container > .icon {
+  /* The native tag is an image in content, independent of the background. */
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'/%3E") !important;
   background-image: none !important;
-  background-color: var(--icon-color, #5f6368) !important;
+  background-color: var(--gm-label-color, var(--icon-color, #5f6368)) !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 4h12a2 2 0 0 1 1.6.8l4.8 6.4a1.3 1.3 0 0 1 0 1.6l-4.8 6.4A2 2 0 0 1 15 20H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E") center / contain no-repeat !important;
 }
 
@@ -324,15 +331,33 @@
 #folderTree [data-tag-key] > .container {
   position: relative !important;
 }
+#folderTree [data-tag-key] > .container > :is(.gm-label-more, .folder-count-badge) {
+  transition: none !important;
+}
 #folderTree [data-tag-key] > .container .gm-label-more {
+  opacity: 0 !important;
   position: absolute !important;
-  inset-inline-end: 4px !important;
-  inset-block-start: 50% !important;
-  transform: translateY(-50%) !important;
+  appearance: none !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: none !important;
+  inset-inline-end: 0 !important;
+  inset-block: 0 !important;
+  margin-block: auto !important;
   margin-inline: 0 !important;
   pointer-events: none;
 }
+#folderTree [data-tag-key] > .container .gm-label-more::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
 #folderTree [data-tag-key] > .container:is(:hover, :focus-within, :has(.gm-label-more[aria-expanded="true"])) .gm-label-more {
+  opacity: 1 !important;
   pointer-events: auto;
 }
 #folderTree [data-tag-key] > .container:is(:hover, :focus-within, :has(.gm-label-more[aria-expanded="true"])) > .folder-count-badge {

@@ -1312,7 +1312,7 @@ function installIndependentReader(win) {
   conversation.append(actions);
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
-  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '']);
+  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '',chipColors(tag.color, tag.key).foreground]);
   function refreshTags(){
     if(typeof deferLabelRefresh==='function' && deferLabelRefresh(refreshTags))return;
     return preserveVisibleMessage(drawTags);
@@ -1374,7 +1374,7 @@ function installIndependentReader(win) {
     if(typeof assignedTags!=='function')return;
     for(const tag of tags.values()) {
       if(!common.has(tag.key))continue;
-      const chip=text('span','tag',''),colors=chipColors(tag.color);chip.append(text('span','tag-label',tag.tag));
+      const chip=text('span','tag',''),colors=chipColors(tag.color, tag.key);chip.append(text('span','tag-label',tag.tag));
       chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
       chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);
       chip.title=tag.tag;bindLabelNavigation(chip,tag,win);
@@ -1640,7 +1640,7 @@ function installIndependentReader(win) {
     headerMore.setAttribute('aria-haspopup','menu');gmBindAttribute(headerMore,'aria-label',()=>gmText('More actions'));gmBindValue(headerMore,'title',()=>gmText('More actions'));
     function renderHeaderStar(){
       const flagged=!!header.isFlagged;headerStar.setAttribute('aria-pressed',String(flagged));
-      const label=flagged?gmText('Unstar message'):gmText('Star message');headerStar.title=label;headerStar.setAttribute('aria-label',label);
+      const label=flagged?gmText('Unstar message'):gmText('Star message');headerStar.title=label.replace(/\s+message$/i,'');headerStar.setAttribute('aria-label',label);
       const path='M12 2 14.81 8.63 22 9.24 16.54 13.97 18.18 21 12 17.27 5.82 21 7.46 13.97 2 9.24 9.19 8.63Z';
       const icon=typeof gmStarImage==='function'?gmStarImage(flagged?'yellow-star':null):`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${path}" fill="${flagged?'black':'none'}" stroke="black" stroke-width="2"/></svg>`)}")`;
       headerStar.style.setProperty('--gm-header-star',icon);
@@ -1677,7 +1677,7 @@ function installIndependentReader(win) {
       messageTagSignature=signature;
       messageTags.replaceChildren();
       for(const tag of tags){
-        const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color);
+        const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color, tag.key);
         chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
       chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);bindLabelNavigation(label,tag,win);
         const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);

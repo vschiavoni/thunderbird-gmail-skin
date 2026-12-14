@@ -1906,10 +1906,32 @@ function densityRowHeightOffset(preset) {
   return preset==='comfortable'?14:preset==='compact'?0:6;
 }
 
+// Fluent can replace titles asynchronously after a row is recycled.
+function shortenInboxTitle(event) {
+  // Fluent sets the title on the cell after fillRow. Leave the accessible
+  // label and the individual controls' own titles intact.
+  const subject = event.target.closest?.('.subjectcol-column');
+  if (subject) {
+    if (subject.hasAttribute('title')) subject.removeAttribute('title');
+    return;
+  }
+  const checkbox = event.target.closest?.('.tree-view-row-select-checkbox');
+  if (checkbox) {
+    checkbox.title = gmText("Select");
+    return;
+  }
+  const button = event.target.closest?.('.flaggedcol-column button');
+  if (!button) return;
+  const title = button.title || '';
+  const short = title.replace(/^Message (.)/i, (_, first) => first.toUpperCase());
+  if (short !== title) button.title = short;
+}
+
 function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,personalIndicators=false,inboxDensity='native',coloredStars=null,previewTrimming=null,reader=null,openSettings=null}={}) {
   const doc = win.document;
   const tree = doc.getElementById('threadTree');
   if (!tree) return {close(){}};
+  tree.addEventListener('mouseover', shortenInboxTitle);
   let indicatorIdentities = new Set();
   function renderPersonalIndicator(row) {
     row.querySelector('.gm-personal-indicator')?.remove();
@@ -2203,11 +2225,23 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     if(!closed && target)runRowAction(win,row,button.dataset.gmCommand,target,reader);
   }
   for(const name of ['mousedown','dblclick','click'])tree.addEventListener(name,rowActionEvent,true);
+  const originalTips = new WeakMap();
   function render(row) {
     row.setAttribute('data-gm-keyboard-cursor',String(tree._gmKeyboardCursor?.view===win.gDBView && tree._gmKeyboardCursor?.index===row.index));
     syncInboxRowCheckbox(row,inboxRowSelection(win.gDBView,tree));
-    row.querySelector('.gm-message-drag-handle')?.remove();
+    const line = row.querySelector('.subject-line');
     const selectionCell=row.querySelector('.selectcol-column, .tree-view-row-select');
+    const checkbox = row.querySelector('.tree-view-row-select-checkbox');
+    for (const node of [selectionCell, checkbox]) {
+      if (!node?.hasAttribute) continue;
+      if (!originalTips.has(node)) {
+        originalTips.set(node, node.getAttribute('title'));
+        node.setAttribute('data-gm-native-tip', '');
+      }
+      const title = gmText("Select");
+      if (node.getAttribute('title') !== title) node.setAttribute('title', title);
+    }
+    row.querySelector('.gm-message-drag-handle')?.remove();
     if(selectionCell && !(row.dataset.properties || '').split(' ').includes('dummy')){
       const handle=doc.createElement('span');
       handle.className='gm-message-drag-handle';
@@ -2228,7 +2262,6 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       row.querySelector('.subject-line')?.classList?.remove('gm-has-snippet');
       return;
     }
-    const line = row.querySelector('.subject-line');
     if (!line) return;
     let header;
     try { header = win.gDBView?.getMsgHdrAt(row.index); } catch (_) { return; }
@@ -2253,11 +2286,10 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       if (!isCurrent()) return;
       let snippet=line.querySelector('.gm-message-snippet');
       if(!text){snippet?.remove();line.classList.remove('gm-has-snippet');return;}
-      if(snippet?.title===text)return;
+      if(snippet?.textContent === '- ' + text)return;
       snippet ||= doc.createElement('div');
       snippet.className = 'gm-message-snippet';
       snippet.textContent = '- ' + text;
-      snippet.title = text;
       line.classList.add('gm-has-snippet');
       const actions = line.querySelector('.gm-snooze-returned, .gm-row-actions');
       if (actions) line.insertBefore(snippet, actions);
@@ -2365,6 +2397,15 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   function close() {
     if (closed) return;
     closed = true;
+    tree.removeEventListener('mouseover', shortenInboxTitle);
+    const subjects = doc.querySelectorAll('#threadTree .subjectcol-column[data-l10n-id]:not([title])');
+    if (subjects.length) doc.l10n?.translateElements([...subjects]).catch(console.error);
+    for (const node of doc.querySelectorAll('#threadTree [data-gm-native-tip]')) {
+      const title = originalTips.get(node);
+      if (title == null) node.removeAttribute('title');
+      else node.setAttribute('title', title);
+      node.removeAttribute('data-gm-native-tip');
+    }
     restoreRowPositions();
     restoreRangeUpdates();
     for(const name of ['mousedown','dblclick','click'])tree.removeEventListener(name,rowActionEvent,true);

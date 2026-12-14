@@ -1491,3 +1491,30 @@ test('extractMimeBody skips padding-only text/plain, localMessagePreview bypasse
   assert.equal(ready2,1,'subsequent preview continues after stalled fetch timeout');
   queue.close();
 });
+
+test('native checkbox and star titles are shortened independently of indicators', () => {
+  const checkbox = {title:'Select the current row'};
+  scope.shortenInboxTitle({target:{closest: selector => selector === '.tree-view-row-select-checkbox' ? checkbox : null}});
+  assert.equal(checkbox.title, 'Select');
+  for (const [title, expected] of [['Message starred', 'Starred'], ['Message not starred', 'Not starred'], ['Segnato', 'Segnato']]) {
+    const button = {title};
+    scope.shortenInboxTitle({target:{closest: selector => selector === '.flaggedcol-column button' ? button : null}});
+    assert.equal(button.title, expected);
+  }
+  const indicator = {title:'Sent only to me', closest: () => null};
+  scope.shortenInboxTitle({target:indicator});
+  assert.equal(indicator.title, 'Sent only to me');
+});
+
+test('subject hover removes the native cell title even after row recycling', () => {
+  const attrs = new Map([['aria-label','Subject']]);
+  const cell = {hasAttribute: key => attrs.has(key), removeAttribute: key => attrs.delete(key)};
+  const target = {title:'Archive conversation', closest: selector => selector === '.subjectcol-column' ? cell : null};
+  for (const title of ['First subject', 'Next subject']) {
+    attrs.set('title', title);
+    scope.shortenInboxTitle({target});
+    assert.equal(attrs.has('title'), false);
+    assert.equal(attrs.get('aria-label'), 'Subject');
+    assert.equal(target.title, 'Archive conversation');
+  }
+});

@@ -268,6 +268,8 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
         if(container.children[index]!==row)container.insertBefore(row,container.children[index] || null);
         const name=node.parent?node.path.slice(node.parent.path.length+1):node.path;
         if(row.name!==name)row.name=name;if(row.fullName!==node.path)row.fullName=node.path;
+        if (/^#[0-9a-f]{6}$/i.test(node.tag.color || '')) row.style?.setProperty('--gm-label-color', node.tag.color);
+        else row.style?.removeProperty('--gm-label-color');
         row.dataset.gmNestedLabel='true';row.dataset.gmUncoloredLabel=String(!/^#[0-9a-f]{6}$/i.test(node.tag.color || ''));menu.decorate(row,node.tag);place(node.children,row.childList);
       });}
       try{place(hierarchy,list);rowsDirty=false;}finally{observer.observe(tree,{childList:true,subtree:true});}
@@ -325,6 +327,7 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
         row.name = tag.tag;
         row.fullName = tag.tag;
         delete row.dataset.gmNestedLabel;
+        row.style?.removeProperty('--gm-label-color');
         delete row.dataset.gmUncoloredLabel;
         if (counts && row.folder)
           row.unreadCount = row.folder.getNumUnread(row.classList.contains('collapsed'));
