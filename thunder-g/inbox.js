@@ -1369,7 +1369,7 @@ function installResponsiveColumns(win) {
     if(records.some(record=>record.target===tree || record.target===tree.table ||
       record.target.closest?.('thead')))schedule();
   });
-  changes.observe(tree,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','data-resizable']});
+  changes.observe(tree,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','data-resizable','style']});
   tree.addEventListener('viewchange',schedule);
   schedule();
   return {close(){closed=true;resize.disconnect();changes.disconnect();if(frame!==null)win.cancelAnimationFrame(frame);

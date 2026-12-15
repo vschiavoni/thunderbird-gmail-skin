@@ -198,7 +198,7 @@ test('responsive columns fit the pane on resize, reserve date space and restore 
   const tree={table,clientWidth:640,addEventListener:(n,fn)=>events[n]=fn,removeEventListener:n=>delete events[n]};let resized,changed;const frames=[];
   const win={document:{getElementById:()=>tree},getComputedStyle:()=>({display:'table-cell',fontSize:'14px'}),
     ResizeObserver:class{constructor(fn){resized=fn}observe(){}disconnect(){}},
-    MutationObserver:class{constructor(fn){changed=(records=[{type:'childList',target:tree}])=>fn(records)}observe(){}disconnect(){}},
+    MutationObserver:class{constructor(fn){changed=(records=[{type:'childList',target:tree}])=>fn(records)}observe(target,options){assert.ok(options.attributeFilter.includes('style'),'watch native column width styles')}disconnect(){}},
     requestAnimationFrame:fn=>{frames.push(fn);return frames.length},cancelAnimationFrame(){}};
   const controller=scope.installResponsiveColumns(win);frames.shift()();
   const size=h=>h.width();
@@ -210,6 +210,10 @@ test('responsive columns fit the pane on resize, reserve date space and restore 
   assert.equal(frames.length,0,'preview/text/cell changes must not schedule column layout work');
   changed([{type:'childList',target:{closest:selector=>selector==='thead'?{}:null}}]);
   assert.equal(frames.length,1,'native header changes still refit the columns');frames.shift()();
+  changed([{type:'attributes',attributeName:'style',target:{closest:selector=>selector==='thead'?{}:null}}]);
+  assert.equal(frames.length,1,'native width style restoration must refit the columns');frames.shift()();
+  changed([{type:'attributes',attributeName:'style',target:cell}]);
+  assert.equal(frames.length,0,'row styles do not trigger column layout');
   tree.clientWidth=420;resized();frames.shift()();
   assert.ok(size(sender)+size(subject)+size(date)+32<=420,'shrinking reallocates text columns');
   tree.clientWidth=1200;resized();frames.shift()();
