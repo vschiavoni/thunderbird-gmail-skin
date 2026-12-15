@@ -835,6 +835,7 @@ function trashInlineDraft(native,services=MailServices,msgWindow=null) {
       if(!header?.folder)throw new Error(gmText("The saved draft could not be found."));
       // Gmail discards a saved draft permanently instead of moving it to Trash.
       header.folder.deleteMessages([header],msgWindow,true,false,null,false);
+      if(typeof gmExpungeDraftFolder==='function')gmExpungeDraftFolder(header.folder,msgWindow);
       resolve();
     }catch(error){reject(error)}
   });

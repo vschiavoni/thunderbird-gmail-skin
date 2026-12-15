@@ -396,6 +396,8 @@ test('discard removes a saved draft permanently, like Gmail, and reports failure
  const service={messageServiceFromURI:uri=>({messageURIToMsgHdr:value=>{assert.equal(uri,value);return header}})};
  await scope.trashInlineDraft(native,service,{window:true});
  assert.equal(args[2],true,'discard skips Trash');assert.equal(args[3],false);assert.equal(args[5],false,'no undo copy');
+ const expunged=[];scope.gmExpungeDraftFolder=(folder,win)=>expunged.push([folder,win]);
+ await scope.trashInlineDraft(native,service,{window:true});assert.equal(expunged.length,1,'IMAP drafts are expunged so Gmail drops them');assert.equal(expunged[0][0],header.folder);
  fail=true;await assert.rejects(scope.trashInlineDraft(native,service),/locked/);
  await scope.trashInlineDraft({gMsgCompose:{compFields:{draftId:''}}},{});
  await assert.rejects(scope.trashInlineDraft({...native,gSendOperationInProgress:true},service),/finish/);

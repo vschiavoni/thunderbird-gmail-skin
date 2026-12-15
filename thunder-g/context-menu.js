@@ -158,6 +158,12 @@ function gmAllDrafts(headers) {
   const flag = (typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags?.Drafts : null) ?? 0x0400;
   return !!headers?.length && headers.every(h => h?.folder?.isSpecialFolder?.(flag, true));
 }
+// IMAP only flags deleted messages; Gmail keeps showing a draft until the
+// folder is expunged. Compacting an IMAP folder expunges it.
+function gmExpungeDraftFolder(folder, msgWindow) {
+  try { if (folder?.server?.type === 'imap') folder.compact?.(null, msgWindow); }
+  catch (error) { console.warn('Thunder-G: could not expunge the Drafts folder.', error); }
+}
 function gmDiscardDrafts(win, headers) {
   if (!gmAllDrafts(headers)) return false;
   const batches = new Map();
@@ -166,7 +172,10 @@ function gmDiscardDrafts(win, headers) {
     batches.get(h.folder).push(h);
   }
   // deleteStorage=true skips Trash; no undo, matching Gmail's Discard drafts.
-  for (const [folder, messages] of batches) folder.deleteMessages(messages, win.msgWindow, true, false, null, false);
+  for (const [folder, messages] of batches) {
+    folder.deleteMessages(messages, win.msgWindow, true, false, null, false);
+    gmExpungeDraftFolder(folder, win.msgWindow);
+  }
   return true;
 }
 
