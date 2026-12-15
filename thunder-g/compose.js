@@ -1004,7 +1004,7 @@ function revealInlineDraft(win,panel,isCurrent) {
 function createInlineCompose(win,hooks={}) {
   let api;
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
-  let restoreChrome=null,loadingTimer=null,inlineContainer=null,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
+  let restoreChrome=null,loadingTimer=null,inlineContainer=null,hasConversation=false,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
   let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,bodySheet=null,composeContentBridge=null;
   let changeAutosave=null,attachmentDrop=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
   const main=win.browsingContext.topChromeWindow;
@@ -1122,7 +1122,7 @@ function createInlineCompose(win,hooks={}) {
     }else{
       const label=next==='inline'?gmText("Detach reply into a floating panel"):gmText("Return reply below the message");
       labelControl(floatButton,next==='inline'?'detach':'inline',next==='inline'?gmText("Detach reply"):gmText("Return to conversation"),label);
-      floatButton.hidden=next!=='inline' && (!inlineContainer?.isConnected || scrollHost?.hidden);
+      floatButton.hidden=next!=='inline' && (!hasConversation || !inlineContainer?.isConnected || scrollHost?.hidden);
     }
     windowButton.hidden=next==='inline' || originalCommand==='cmd_newMessage';
     windowButton.style.display=windowButton.hidden?'none':'inline-flex';
@@ -1142,7 +1142,7 @@ function createInlineCompose(win,hooks={}) {
   }
   function returnInline(){
     if(originalCommand==='cmd_newMessage'){setPresentation('full');return;}
-    if(!inlineContainer?.isConnected || scrollHost?.hidden)return;
+    if(!hasConversation || !inlineContainer?.isConnected || scrollHost?.hidden)return;
     inlineContainer.moveBefore(panel,null);setPresentation('inline');panel.scrollIntoView({block:originalCommand==='cmd_editDraft'?'start':'nearest',behavior:'instant'});
   }
   async function separateWindow(){
@@ -1413,7 +1413,8 @@ function createInlineCompose(win,hooks={}) {
       }
       syncInlineReplyChrome=syncInlineReplyChromeImpl;
       const params=placement.params || (isNew?inlineNewMessageParams(placement.folder):inlineReplyParams(header,command));originalHeader=header;originalCommand=command;
-      inlineContainer=placement.container || doc.documentElement;scrollHost=placement.scrollHost || null;
+      // A draft opened from the Drafts list has no conversation to return to.
+      inlineContainer=placement.container || doc.documentElement;hasConversation=!!placement.container;scrollHost=placement.scrollHost || null;
       scrim=doc.createElement('div');scrim.className='gm-compose-scrim';scrim.hidden=true;scrim.style.cssText='position:fixed;inset:0;background:#0005;z-index:999;';doc.documentElement.append(scrim);
       panel=doc.createElement('section');panel.className='gm-inline-compose';gmBindAttribute(panel, 'aria-label', () => isNew?gmText("New message in this window"):gmText("Reply in this window"));
       bar=doc.createElement('div');bar.style.cssText='display:flex;align-items:center;gap:4px;padding:6px 12px;min-height:40px;box-sizing:border-box;flex:none;border-radius:11px 11px 0 0;background:light-dark(#f2f6fc,#292a2d);color:light-dark(#16345c,#e8eaed);position:relative;z-index:20;';
@@ -1458,7 +1459,7 @@ function createInlineCompose(win,hooks={}) {
         replyMenu.append(divider);
         addItem(gmText("Edit subject"),()=>{if(presentation==='inline')float();setHeadersExpanded(true,'msgSubject',true);});
         if(presentation==='inline')addItem(gmText("Pop out reply"),()=>float());
-        else if(inlineContainer?.isConnected && !scrollHost?.hidden)addItem(gmText("Return to conversation"),()=>returnInline());
+        else if(hasConversation && inlineContainer?.isConnected && !scrollHost?.hidden)addItem(gmText("Return to conversation"),()=>returnInline());
         bar.append(replyMenu);
         const dismiss=e=>{const path=e.composedPath?.();if(!(path?path.includes(replyMenu)||path.includes(replyModeBtn):replyMenu?.contains(e.target)||e.target===replyModeBtn)){closeReplyMenu();doc.removeEventListener('mousedown',dismiss,true);}};
         doc.addEventListener('mousedown',dismiss,true);
