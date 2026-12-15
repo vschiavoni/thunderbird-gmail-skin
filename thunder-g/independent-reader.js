@@ -2608,7 +2608,9 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
     }
     return myAddresses.has(String(email || '').toLowerCase());
   }
-  const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");}};
+  const draftsFlag=interfaces?.nsMsgFolderFlags?.Drafts ?? 0x0400;
+  const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");},
+    isDraft:message=>!!message?.folder?.isSpecialFolder?.(draftsFlag,true),get draftLabel(){return gmText("Draft");}};
   // Collapsed conversation rows only: an open thread lists each message itself.
   function conversationRow(view,row){
     return !(row.dataset.properties || '').split(' ').includes('dummy') &&

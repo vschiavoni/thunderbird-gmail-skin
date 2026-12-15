@@ -2486,6 +2486,9 @@
   "no_subject_gmail": {
     "message": "(no subject)"
   },
+  "draft_marker": {
+    "message": "Draft"
+  },
   "discard_drafts": {
     "message": "Discard drafts"
   },

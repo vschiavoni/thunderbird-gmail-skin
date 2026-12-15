@@ -2486,6 +2486,9 @@
   "no_subject_gmail": {
     "message": "(nessun oggetto)"
   },
+  "draft_marker": {
+    "message": "Bozza"
+  },
   "discard_drafts": {
     "message": "Elimina bozze"
   },
