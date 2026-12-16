@@ -405,3 +405,23 @@ test('only the popup content paints the Gmail menu surface', () => {
   f.hide();
   assert.equal(f.popup.hasAttribute('data-gm-context-menu'), false);
 });
+
+ test('sender search preserves decoded Unicode and decodes raw MIME headers only once', () => {
+  const {scope}=createFixture();
+  for(const name of ['João R. Campos','José Orlando Pereira','Secrétariat Rectorat']) {
+    const raw=`${name} <sender@example.com>`;
+    const mail={headerParser:{parseDecodedHeader(value){assert.equal(value,raw);return [{name,email:'sender@example.com'}]},parseEncodedHeader(){throw new Error('Unicode must not be decoded as bytes')}}};
+    assert.equal(scope.parseContextSender({mime2DecodedAuthor:raw},mail).displayName,name);
+  }
+  const raw='=?UTF-8?Q?Jo=C3=A3o?= <sender@example.com>';
+  const mail={headerParser:{parseEncodedHeader(value){assert.equal(value,raw);return [{name:'João',email:'sender@example.com'}]}}};
+  assert.equal(scope.parseContextSender({author:raw},mail).displayName,'João');
+ });
+
+test('sender search stays visible for one row after resolving a multi-message conversation', async()=>{
+ const f=createFixture({scopedOptions:{resolveConversationHeaders:headers=>Promise.resolve([headers[0],{...headers[0],messageKey:99}])}});
+ f.show();await new Promise(resolve=>setImmediate(resolve));
+ const item=f.popup.children.find(n=>n.id==='gm-context-find-sender');
+ assert.ok(item,'whole-conversation scope must not hide the row sender search');
+ assert.equal(item.getAttribute('label'),'Find emails from Example Sender');
+});

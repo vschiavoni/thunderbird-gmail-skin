@@ -119,7 +119,12 @@ function parseContextSender(header, mail = globalThis.MailServices) {
   const raw = header?.mime2DecodedAuthor || header?.author || '';
   if (!raw) return null;
   try {
-    const parsed = mail?.headerParser?.parseEncodedHeader?.(raw, null, false);
+    // mime2DecodedAuthor is already Unicode; decoding it as header bytes again
+    // corrupts accented names such as João and Sécurité.
+    const parser = mail?.headerParser;
+    const parsed = header?.mime2DecodedAuthor
+      ? parser?.parseDecodedHeader?.(raw)
+      : parser?.parseEncodedHeader?.(raw, header?.Charset || null, false);
     if (parsed?.length) {
       const first = parsed[0];
       const email = (first.email || '').trim();
@@ -458,7 +463,11 @@ function installGmailContextMenu(win, options = {}) {
     });
 
     const singleMessage = headers.length === 1;
-    const sender = singleMessage ? parseContextSender(headers[0], mail) : null;
+    // Sender search belongs to the clicked row, not the expanded action scope.
+    // A single collapsed conversation may resolve to many physical messages.
+    const rawHeaders = rawSelectedHeaders();
+    const selectedRows = win.gDBView?.selection?.count ?? rawHeaders.length;
+    const sender = selectedRows === 1 ? parseContextSender(rawHeaders[0], mail) : null;
     const findItem = sender
       ? createMenuItem({
           id: 'gm-context-find-sender',
