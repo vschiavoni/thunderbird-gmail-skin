@@ -11,16 +11,18 @@ async function startThunderG() {
   await ThunderGI18n.ready;
   await browser.inlineLabels.setLanguage?.(ThunderGI18n.language);
   // Optional settings must never prevent the companion from starting.
+  let emailMarkupEnabled=false;
   let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200,conversationPreparation=false;
   let coloredStars=null,dockIconEnabled=false,dockIconPreferences={};
   let googleFontsEnabled = false;
   let defaultReplyBehavior='reply',gmailShortcuts=false, mouseNavigationHistory=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, inboxDensity = 'native', threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, relativeHeaderDates = true, inlineReplyEnabled = false, gmailInlineReplyHeader = true, inlineNewMessageEnabled = false;
   try {
-    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,inboxDensity:'native',threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,gmailFolderIcons:true,gmailContextMenu:true,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,relativeHeaderDates:true,inlineReplyEnabled:false,gmailInlineReplyHeader:true,inlineNewMessageEnabled:false});
+    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,emailMarkupEnabled:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,inboxDensity:'native',threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,gmailFolderIcons:true,gmailContextMenu:true,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,relativeHeaderDates:true,inlineReplyEnabled:false,gmailInlineReplyHeader:true,inlineNewMessageEnabled:false});
     searchResultsAsList=settings.searchResultsAsList!==false;
     inPlaceSearch=settings.inPlaceSearch===true;
     searchNewestFirst=settings.searchNewestFirst!==false;
     conversationCacheSize=normalizeConversationCacheSize(settings.conversationCacheSize);
+    emailMarkupEnabled=settings.emailMarkupEnabled===true;
     conversationPreparation=settings.conversationPreparation===true;
     coloredStars=settings.coloredStars;
     previewTrimming=settings.previewTrimming;
@@ -56,6 +58,7 @@ async function startThunderG() {
   await browser.inlineLabels.setInPlaceSearch?.(inPlaceSearch);
   await browser.inlineLabels.setSearchNewestFirst?.(searchNewestFirst);
   await browser.inlineLabels.setConversationCacheSize?.(conversationCacheSize);
+  await browser.inlineLabels.setEmailMarkupEnabled?.(emailMarkupEnabled);
   await browser.inlineLabels.setConversationPreparation?.(conversationPreparation);
   await browser.inlineLabels.setSearchResultsAsList?.(searchResultsAsList);
   await browser.inlineLabels.setShowColumnHeaders?.(showColumnHeaders);
@@ -88,6 +91,7 @@ async function startThunderG() {
   await browser.inlineLabels.start();
   browser.storage.onChanged.addListener((changes, area) => {
     if(area==='local' && changes.defaultReplyBehavior)browser.inlineLabels.setDefaultReplyBehavior?.(changes.defaultReplyBehavior.newValue==='reply-all'?'reply-all':'reply')?.catch(console.error);
+    if(area==='local' && changes.emailMarkupEnabled)browser.inlineLabels.setEmailMarkupEnabled?.(changes.emailMarkupEnabled.newValue===true)?.catch(console.error);
     if(area==='local' && changes.conversationPreparation)browser.inlineLabels.setConversationPreparation?.(changes.conversationPreparation.newValue===true)?.catch(console.error);
     if(area==='local' && changes.conversationCacheSize)browser.inlineLabels.setConversationCacheSize?.(normalizeConversationCacheSize(changes.conversationCacheSize.newValue))?.catch(console.error);
     if(area==='local' && changes.searchNewestFirst)browser.inlineLabels.setSearchNewestFirst?.(changes.searchNewestFirst.newValue!==false)?.catch(console.error);

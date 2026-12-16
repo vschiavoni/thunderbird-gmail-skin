@@ -1,4 +1,96 @@
 {
+  "email_markup": {"message": "Enable email markup support"},
+  "email_markup_help": {"message": "Show summaries and action buttons from JSON-LD and Microdata in messages. Thunder-G processes the markup locally. Off by default."},
+  "markup_order": {"message": "Order"},
+  "markup_order_number": {"message": "Order number"},
+  "markup_merchant": {"message": "Merchant"},
+  "markup_status": {"message": "Status"},
+  "markup_delivery": {"message": "Delivery"},
+  "markup_tracking_number": {"message": "Tracking number"},
+  "markup_carrier": {"message": "Carrier"},
+  "markup_expected_delivery": {"message": "Expected delivery"},
+  "markup_invoice": {"message": "Invoice"},
+  "markup_provider": {"message": "Provider"},
+  "markup_amount_due": {"message": "Amount due"},
+  "markup_due_date": {"message": "Due date"},
+  "markup_bus_reservation": {"message": "Bus reservation"},
+  "markup_route": {"message": "Route"},
+  "markup_departure": {"message": "Departure"},
+  "markup_event_reservation": {"message": "Event reservation"},
+  "markup_event": {"message": "Event"},
+  "markup_starts": {"message": "Starts"},
+  "markup_venue": {"message": "Venue"},
+  "markup_flight_reservation": {"message": "Flight reservation"},
+  "markup_flight": {"message": "Flight"},
+  "markup_airline": {"message": "Airline"},
+  "markup_hotel_reservation": {"message": "Hotel reservation"},
+  "markup_hotel": {"message": "Hotel"},
+  "markup_check_in_time": {"message": "Check-in"},
+  "markup_check_out": {"message": "Check-out"},
+  "markup_car_rental": {"message": "Car rental"},
+  "markup_car": {"message": "Car"},
+  "markup_pickup": {"message": "Pickup"},
+  "markup_pickup_time": {"message": "Pickup time"},
+  "markup_return_time": {"message": "Return time"},
+  "markup_restaurant_reservation": {"message": "Restaurant reservation"},
+  "markup_restaurant": {"message": "Restaurant"},
+  "markup_party_size": {"message": "Party size"},
+  "markup_train_reservation": {"message": "Train reservation"},
+  "markup_train": {"message": "Train"},
+  "markup_reservation_number": {"message": "Reservation number"},
+  "markup_view_details": {"message": "View details"},
+  "markup_view_order": {"message": "View order"},
+  "markup_track_package": {"message": "Track package"},
+  "markup_check_in": {"message": "Check in"},
+  "markup_structured_details_from_this_email": {"message": "Structured details from this email"},
+  "markup_total": {"message": "Total"},
+  "markup_processing": {"message": "Processing"},
+  "markup_delivered": {"message": "Delivered"},
+  "markup_in_transit": {"message": "In Transit"},
+  "markup_cancelled": {"message": "Cancelled"},
+  "markup_returned": {"message": "Returned"},
+  "markup_pickup_available": {"message": "Pickup Available"},
+  "markup_problem": {"message": "Problem"},
+  "markup_due": {"message": "Due"},
+  "markup_complete": {"message": "Complete"},
+  "markup_past_due": {"message": "Past Due"},
+  "markup_declined": {"message": "Declined"},
+  "inbox_select_row": {
+    "message": "Select",
+    "description": "Select"
+  },
+  "label_color_preview_caption": {
+    "message": "Preview label color",
+    "description": "Preview label color"
+  },
+  "label_replace_custom": {
+    "message": "Replace current custom color ($1 labels)",
+    "description": "Replace current custom color ($1 labels)"
+  },
+  "label_replace_custom_one": {
+    "message": "Replace current custom color (1 label)",
+    "description": "Replace current custom color (1 label)"
+  },
+  "label_changed_retry": {
+    "message": "Labels changed. Reopen the color picker.",
+    "description": "Labels changed. Reopen the color picker."
+  },
+  "label_invalid_hex": {
+    "message": "Enter a HEX color such as #1a73e8.",
+    "description": "Enter a HEX color such as #1a73e8."
+  },
+  "label_background_color": {
+    "message": "Background color",
+    "description": "Background color"
+  },
+  "label_text_color": {
+    "message": "Text color",
+    "description": "Text color"
+  },
+  "label_apply_color": {
+    "message": "Apply",
+    "description": "Apply"
+  },
   "conversation_preparation": {
     "message": "Prepare likely next conversations (experimental)"
   },

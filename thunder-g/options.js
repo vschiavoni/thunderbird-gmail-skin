@@ -575,6 +575,27 @@ clearConversationCacheButton.addEventListener('click',async()=>{
 });
 refreshConversationCacheStats();
 
+const emailMarkupInput = document.getElementById('email-markup');
+if (emailMarkupInput) {
+  browser.storage.local.get({emailMarkupEnabled:false}).then(settings => {
+    emailMarkupInput.checked = settings.emailMarkupEnabled === true;
+    emailMarkupInput.disabled = false;
+  }).catch(() => reportStatus(gmText('Unable to load settings.')));
+  emailMarkupInput.addEventListener('change', async () => {
+    emailMarkupInput.disabled = true;
+    const enabled = emailMarkupInput.checked;
+    try {
+      await browser.storage.local.set({emailMarkupEnabled:enabled});
+      reportStatus(gmText('Saved.'));
+    } catch (_) {
+      emailMarkupInput.checked = !enabled;
+      reportStatus(gmText('Unable to save. Please try again.'));
+    } finally {
+      emailMarkupInput.disabled = false;
+    }
+  });
+}
+
 const conversationPreparationInput=document.getElementById('conversation-preparation');
 let savedConversationPreparation=false;
 conversationPreparationInput.disabled=true;
