@@ -368,6 +368,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     let snoozeRuntime=null,snoozeOrdering=null;
     const folderSizes=createFolderSizeDefault(typeof Services==='undefined'?null:Services.xulStore);
     const documents = new Map();
+    const messageMarkupDocuments = new Map();
     const pendingDocuments = new Map();
     const windows = new Map(),tabWatchers=new Map(),startupWindows=new Map();
     const conversationDocuments = new Map();
@@ -509,7 +510,24 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
     let composeAutosave = true, composeAutosaveMinutes = 1, autosaveController = null;
     let started = false;
     let closed = false;
+    const attachMarkup = doc => {
+      if (!closed && doc?.documentURI === 'about:message' && typeof installNativeEmailMarkup === 'function') {
+        if (messageMarkupDocuments.has(doc)) return;
+        const win = doc.defaultView;
+        if (!win || win.browsingContext?.embedderElement?.hasAttribute('data-gm-markup-owned')) return;
+        const controller = installNativeEmailMarkup(win);
+        if (!controller) return;
+        function detach() {
+          win.removeEventListener('unload', detach);
+          controller.close();
+          messageMarkupDocuments.delete(doc);
+        }
+        messageMarkupDocuments.set(doc, detach);
+        win.addEventListener('unload', detach, { once: true });
+      }
+    };
     const attach = doc => {
+      attachMarkup(doc);
       if (!closed) loadTypography(doc);
       if(!closed && ['about:3pane','about:message','chrome://messenger/content/messenger.xhtml'].includes(doc?.documentURI) && !tagMenus.has(doc)){
         const checks=installReaderTagChecks(doc,()=>{
@@ -651,12 +669,16 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       loadTypography(win.document);
       if (win.document.documentURI === "chrome://messenger/content/messageWindow.xhtml") {
         const onLoad = event => {
-          if (!closed && event.target?.nodeType === 9) loadTypography(event.target);
+          if (!closed && event.target?.nodeType === 9) {
+            loadTypography(event.target);
+            attach(event.target);
+          }
         };
         win.addEventListener("load", onLoad, true);
         windows.set(win, {listener:onLoad});
         for (const browser of win.document.querySelectorAll("browser")) {
           loadTypography(browser.contentDocument);
+          attach(browser.contentDocument);
         }
         return;
       }
@@ -734,6 +756,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       for(const controller of nativeComposeAutosaves.values())controller.close();nativeComposeAutosaves.clear();
       for(const controller of [...sentReplyLabelTrackers])controller.close();
       try { autosaveController?.close(); } catch (_) { console.warn('Thunder-G: could not restore draft autosave settings.'); }
+      for (const detach of messageMarkupDocuments.values()) detach();
       if (!started) return;
       ExtensionSupport.unregisterWindowListener(id);
       Services.prefs.removeObserver("mailnews.tags.", observer);
@@ -817,6 +840,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setSearchResultsAsList(enabled){searchResultsAsList=enabled!==false;},
       async getConversationCacheStats(){return conversationCacheStats();},
       async clearConversationCache(){clearConversationLookupCaches();return conversationCacheStats();},
+      async setEmailMarkupEnabled(enabled){ gmSetEmailMarkupEnabled(enabled); },
       async setConversationPreparation(enabled){conversationPreparationEnabled=enabled===true;},
       async setConversationCacheSize(value){setConversationCacheSize(value);},
       async setSearchNewestFirst(enabled){searchNewestFirst=enabled!==false;},

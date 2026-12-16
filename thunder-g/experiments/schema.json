@@ -559,6 +559,12 @@
         }
       },
       {
+        "name": "setEmailMarkupEnabled",
+        "type": "function",
+        "async": true,
+        "parameters": [{"name": "enabled", "type": "boolean"}]
+      },
+      {
         "name": "setConversationPreparation",
         "type": "function",
         "async": true,
