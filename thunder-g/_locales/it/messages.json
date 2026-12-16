@@ -55,6 +55,42 @@
   "markup_complete": {"message": "Completato"},
   "markup_past_due": {"message": "Scaduto"},
   "markup_declined": {"message": "Rifiutato"},
+  "inbox_select_row": {
+    "message": "Seleziona",
+    "description": "Select"
+  },
+  "label_color_preview_caption": {
+    "message": "Anteprima colore etichetta",
+    "description": "Preview label color"
+  },
+  "label_replace_custom": {
+    "message": "Sostituisci il colore attuale ($1 etichette)",
+    "description": "Replace current custom color ($1 labels)"
+  },
+  "label_replace_custom_one": {
+    "message": "Sostituisci il colore attuale (1 etichetta)",
+    "description": "Replace current custom color (1 label)"
+  },
+  "label_changed_retry": {
+    "message": "Le etichette sono cambiate. Riapri il selettore dei colori.",
+    "description": "Labels changed. Reopen the color picker."
+  },
+  "label_invalid_hex": {
+    "message": "Inserisci un colore HEX come #1a73e8.",
+    "description": "Enter a HEX color such as #1a73e8."
+  },
+  "label_background_color": {
+    "message": "Colore di sfondo",
+    "description": "Background color"
+  },
+  "label_text_color": {
+    "message": "Colore del testo",
+    "description": "Text color"
+  },
+  "label_apply_color": {
+    "message": "Applica",
+    "description": "Apply"
+  },
   "conversation_preparation": {
     "message": "Prepara le prossime conversazioni probabili (sperimentale)"
   },

@@ -198,7 +198,7 @@ test('responsive columns fit the pane on resize, reserve date space and restore 
   const tree={table,clientWidth:640,addEventListener:(n,fn)=>events[n]=fn,removeEventListener:n=>delete events[n]};let resized,changed;const frames=[];
   const win={document:{getElementById:()=>tree},getComputedStyle:()=>({display:'table-cell',fontSize:'14px'}),
     ResizeObserver:class{constructor(fn){resized=fn}observe(){}disconnect(){}},
-    MutationObserver:class{constructor(fn){changed=(records=[{type:'childList',target:tree}])=>fn(records)}observe(){}disconnect(){}},
+    MutationObserver:class{constructor(fn){changed=(records=[{type:'childList',target:tree}])=>fn(records)}observe(target,options){assert.ok(options.attributeFilter.includes('style'),'watch native column width styles')}disconnect(){}},
     requestAnimationFrame:fn=>{frames.push(fn);return frames.length},cancelAnimationFrame(){}};
   const controller=scope.installResponsiveColumns(win);frames.shift()();
   const size=h=>h.width();
@@ -210,6 +210,10 @@ test('responsive columns fit the pane on resize, reserve date space and restore 
   assert.equal(frames.length,0,'preview/text/cell changes must not schedule column layout work');
   changed([{type:'childList',target:{closest:selector=>selector==='thead'?{}:null}}]);
   assert.equal(frames.length,1,'native header changes still refit the columns');frames.shift()();
+  changed([{type:'attributes',attributeName:'style',target:{closest:selector=>selector==='thead'?{}:null}}]);
+  assert.equal(frames.length,1,'native width style restoration must refit the columns');frames.shift()();
+  changed([{type:'attributes',attributeName:'style',target:cell}]);
+  assert.equal(frames.length,0,'row styles do not trigger column layout');
   tree.clientWidth=420;resized();frames.shift()();
   assert.ok(size(sender)+size(subject)+size(date)+32<=420,'shrinking reallocates text columns');
   tree.clientWidth=1200;resized();frames.shift()();
@@ -1490,4 +1494,31 @@ test('extractMimeBody skips padding-only text/plain, localMessagePreview bypasse
   const nextDrain=[...timers.entries()][0];timers.delete(nextDrain[0]);nextDrain[1].fn();
   assert.equal(ready2,1,'subsequent preview continues after stalled fetch timeout');
   queue.close();
+});
+
+test('native checkbox and star titles are shortened independently of indicators', () => {
+  const checkbox = {title:'Select the current row'};
+  scope.shortenInboxTitle({target:{closest: selector => selector === '.tree-view-row-select-checkbox' ? checkbox : null}});
+  assert.equal(checkbox.title, 'Select');
+  for (const [title, expected] of [['Message starred', 'Starred'], ['Message not starred', 'Not starred'], ['Segnato', 'Segnato']]) {
+    const button = {title};
+    scope.shortenInboxTitle({target:{closest: selector => selector === '.flaggedcol-column button' ? button : null}});
+    assert.equal(button.title, expected);
+  }
+  const indicator = {title:'Sent only to me', closest: () => null};
+  scope.shortenInboxTitle({target:indicator});
+  assert.equal(indicator.title, 'Sent only to me');
+});
+
+test('subject hover removes the native cell title even after row recycling', () => {
+  const attrs = new Map([['aria-label','Subject']]);
+  const cell = {hasAttribute: key => attrs.has(key), removeAttribute: key => attrs.delete(key)};
+  const target = {title:'Archive conversation', closest: selector => selector === '.subjectcol-column' ? cell : null};
+  for (const title of ['First subject', 'Next subject']) {
+    attrs.set('title', title);
+    scope.shortenInboxTitle({target});
+    assert.equal(attrs.has('title'), false);
+    assert.equal(attrs.get('aria-label'), 'Subject');
+    assert.equal(target.title, 'Archive conversation');
+  }
 });
