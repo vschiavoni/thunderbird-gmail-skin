@@ -1,6 +1,10 @@
-function conversationDateHeader(view,index,header){
+function conversationDateHeader(view,index,header,prefetched=null){
   if(!view?.isContainer?.(index) || view.isContainerOpen?.(index))return header;
   let latest=header;
+  if(prefetched){
+    for(const child of prefetched)if(child && (child.dateInSeconds || child.date/1000000 || 0)>(latest.dateInSeconds || latest.date/1000000 || 0))latest=child;
+    return latest;
+  }
   try{const thread=view.getThreadContainingMsgHdr(header);for(let i=0;i<thread.numChildren;i++){
     const child=thread.getChildHdrAt(i);if((child.dateInSeconds || child.date/1000000 || 0)>(latest.dateInSeconds || latest.date/1000000 || 0))latest=child;
   }}catch(_){}
@@ -64,15 +68,18 @@ function installCompactDates(win) {
       const hdr = view.getMsgHdrAt(row.index);
       if (!hdr){clearDate();return;}
       const headers=[hdr];
-      if(snooze&&win.gDBView?.viewFlags&&(win.gDBView.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay)){
-        const thread=win.gDBView.getThreadContainingMsgHdr(hdr);
+      let threadChildren=null;
+      if(snooze&&view.viewFlags&&(view.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay)&&
+          !(view.getLevel?.(row.index)>0)&&!(view.isContainer?.(row.index)&&view.isContainerOpen?.(row.index))){
+        const thread=view.getThreadContainingMsgHdr(hdr);
         for(let i=0;i<thread.numChildren;i++)headers.push(thread.getChildHdrAt(i));
+        threadChildren=headers;
       }
       const reminder=typeof snoozeDisplayReminder==='function'?snoozeDisplayReminder(snooze,headers):null;
       if(reminder)cell.setAttribute('data-gm-snoozed',reminder.state);else cell.removeAttribute('data-gm-snoozed');
       const returned=!reminder&&win.gFolder&&typeof Ci!=='undefined'&&(win.gFolder.flags&Ci.nsMsgFolderFlags.Inbox)&&typeof snoozeReturnedNotice==='function'?snoozeReturnedNotice(headers):null;
       returnedNotice(row,returned);
-      const dateHeader=conversationDateHeader(view,row.index,hdr);
+      const dateHeader=conversationDateHeader(view,row.index,hdr,threadChildren);
       const timestamp = reminder?.due || (dateHeader.dateInSeconds ? dateHeader.dateInSeconds * 1000 : dateHeader.date / 1000);
       const formatted = compactMessageDate(timestamp, new Date(), locale, formatters);
       if (!formatted){clearDate();return;}

@@ -16,7 +16,7 @@ function nativePageRows(view) {
       if(!threadSpan || view.getLevel(index)===0) {
         threadSpan={start:total,end:total+1};total++;
       }
-      spans.push({...threadSpan});
+      spans.push(threadSpan);
       continue;
     }
     let count=dummy?0:1;
@@ -125,7 +125,8 @@ function installMailZoom(win, fontSize, zoomContent = null) {
 function installNativePagination(win, reader) {
   const doc=win.document, tree=doc.getElementById('threadTree');
   if (!tree?.parentNode) return {setSize(){},close(){}};
-  let size=0,page=0,frame=null,closed=false,lastView=null,rowMap=null,shownRange='';
+  let size=0,page=0,frame=null,closed=false,lastView=null,rowMap=null,shownRange='',scanTask=null;
+  function cancelScan(){if(scanTask){win.clearTimeout?.(scanTask.timer);scanTask=null;}}
   const pageListeners=new Set();
   function notifyPage(){for(const listener of pageListeners)try{listener(page);}catch(_){}}
   const bar=doc.createElement('div');bar.className='gm-native-pagination';bar.hidden=true;
@@ -188,10 +189,62 @@ function installNativePagination(win, reader) {
       visibility:hidden !important; pointer-events:none !important;
     }
   `;doc.head.append(style);
-  function rows(){
+  function rows(complete=false){
     const view=win.gDBView;
-    if(!rowMap || rowMap.view!==view || rowMap.count!==(view?.rowCount || 0) || rowMap.messages!==view?.numMsgsInView || rowMap.flags!==view?.viewFlags)
-      rowMap={...nativePageRows(view),view,count:view?.rowCount || 0,messages:view?.numMsgsInView,flags:view?.viewFlags};
+    const count=view?.rowCount || 0,messages=view?.numMsgsInView,flags=view?.viewFlags;
+    if(rowMap && rowMap.view===view && rowMap.count===count && rowMap.messages===messages && rowMap.flags===flags){
+      if(rowMap.partial && (complete || page>0)){
+        cancelScan();
+        rowMap={...nativePageRows(view),view,count,messages,flags};
+      }
+      return rowMap;
+    }
+    if(true){
+      cancelScan();
+      if(!complete && page===0 && size>0 && count>1000 && typeof win.setTimeout==='function'){
+        const spans=[];let total=0;
+        const threaded=!!(view?.viewFlags&1) && !(view.viewFlags&0x40);
+        let threadSpan=null,index=0;
+        function stepRow(i){
+          const dummy=!!(view.getFlagsAt(i)&0x20000000);
+          if(threaded && !dummy){
+            if(!threadSpan || view.getLevel(i)===0){
+              threadSpan={start:total,end:total+1};total++;
+            }
+            spans.push(threadSpan);
+            return;
+          }
+          let spanCount=dummy?0:1;
+          if(view.isContainer?.(i) && !view.isContainerOpen(i)){
+            try{
+              const header=view.getMsgHdrAt?.(i);
+              const thread=view.getThreadContainingIndex?.(i) || header?.folder.msgDatabase.getThreadContainingMsgHdr(header);
+              spanCount=Math.max(spanCount,(thread?.numChildren || 1)-(dummy?1:0));
+            }catch(_){}
+          }
+          spans.push({start:total,end:total+spanCount});total+=spanCount;
+        }
+        while(index<count && total<=size){stepRow(index);index++;}
+        rowMap={spans,total,view,count,messages,flags,partial:index<count};
+        if(index<count){
+          const chunk=()=>{
+            scanTask=null;
+            if(closed || win.gDBView!==view || view.rowCount!==count || view.numMsgsInView!==messages || view.viewFlags!==flags)return;
+            const limit=Math.min(index+500,count);
+            for(;index<limit;index++)stepRow(index);
+            if(index<count){
+              scanTask={timer:win.setTimeout(chunk,0)};
+              return;
+            }
+            rowMap={spans,total,view,count,messages,flags,partial:false};
+            schedule();
+          };
+          scanTask={timer:win.setTimeout(chunk,0)};
+        }
+        return rowMap;
+      }
+      rowMap={...nativePageRows(view),view,count,messages,flags};
+    }
     return rowMap;
   }
   function bounds(){return nativeMessagePage(rows(),size,page)}
@@ -270,6 +323,7 @@ function installNativePagination(win, reader) {
   }
   function turn(direction) {
     if(!size) return;
+    rows(true);
     const range=bounds(),target=page+direction;
     if(target<0 || target>=range.pages) return;
     reader.selectIndices([]);page=target;
@@ -285,7 +339,7 @@ function installNativePagination(win, reader) {
       const index=tree.currentIndex;
       // Native keyboard/reader navigation may move to a message on another page.
       if(Number.isInteger(index) && index>=0 && (tree.selectedIndices || []).includes(index)) {
-        const range=bounds(),span=rows().spans[index];
+        const range=bounds(),span=rows().spans[index] || (rows().partial?rows(true).spans[index]:null);
         if(span && (index<range.rowStart || index>=range.rowEnd)){page=Math.floor(span.start/size);notifyPage();}
       }
     }
@@ -321,6 +375,7 @@ function installNativePagination(win, reader) {
   for(const name of ['rowcountchange','expanded','collapsed'])tree.addEventListener(name,structureChanged);
   tree.addEventListener('gm-select-page',selectPage);tree.addEventListener('click',selectPage,true);tree.addEventListener('keydown',selectPage,true);
   function clear(){
+    cancelScan();
     observer.disconnect();resize.disconnect();
     if(frame!==null) win.cancelAnimationFrame(frame);frame=null;
     for(const row of tree.querySelectorAll('[data-gm-outside-page]')) row.removeAttribute('data-gm-outside-page');
@@ -331,6 +386,7 @@ function installNativePagination(win, reader) {
     getPage:()=>page,
     setPage(targetPage){
       if(!size || closed || !Number.isInteger(targetPage))return false;
+      rows(true);
       const range=bounds(),clamped=Math.max(0,Math.min(targetPage,Math.max(0,range.pages-1)));
       if(clamped===page)return false;
       reader.selectIndices([]);page=clamped;

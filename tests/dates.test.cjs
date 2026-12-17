@@ -111,3 +111,27 @@ test('collapsed conversation dates use the newest reply while expanded messages 
  open=true;assert.equal(scope.conversationDateHeader(view,0,root),root);
  view.isContainer=()=>false;assert.equal(scope.conversationDateHeader(view,1,middle),middle);
 });
+
+test('installCompactDates fetches each collapsed thread once and skips thread expansion on child rows',async()=>{
+ let threadReads=0;
+ const root={dateInSeconds:1700000000,getStringProperty:()=>''};
+ const reply={dateInSeconds:1700001000,getStringProperty:()=>''};
+ const child={dateInSeconds:1700000500,getStringProperty:()=>''};
+ const thread={numChildren:2,getChildHdrAt:i=>[root,reply][i]};
+ const makeCell=()=>({textContent:'',get title(){return ''},set title(_){},getAttribute:()=>null,setAttribute(){},removeAttribute(){}});
+ const row0={index:0,dataset:{},querySelector:s=>s==='.datecol-column'?makeCell():null};
+ const row1={index:1,dataset:{},querySelector:s=>s==='.datecol-column'?makeCell():null};
+ const view={
+  viewFlags:1,rowCount:2,
+  isContainer:i=>i===0,isContainerOpen:()=>false,getLevel:i=>i===0?0:1,
+  getMsgHdrAt:i=>i===0?root:child,
+  getThreadContainingMsgHdr(){threadReads++;return thread;}
+ };
+ const local=require('./localization-context.cjs').createContext({console,Ci:{nsMsgFolderFlags:{Inbox:1},nsMsgViewFlagsType:{kThreadedDisplay:1}},thunderGSnooze:{subscribe:()=>()=>{}}});
+ for(const file of ['snooze-ui.js','dates.js'])vm.runInContext(fs.readFileSync('thunder-g/'+file,'utf8'),local);
+ const prototype={fillRow(){}};
+ const win={gFolder:{flags:1},gDBView:view,document:{querySelectorAll:()=>[row0,row1]},navigator:{languages:['en-US']},customElements:{whenDefined:()=>Promise.resolve(),get:()=>({prototype})},setTimeout:()=>1,clearTimeout(){},addEventListener(){},removeEventListener(){}};
+ const controller=local.installCompactDates(win);await Promise.resolve();
+ assert.equal(threadReads,1,'collapsed thread row reads its thread once and child row skips thread lookup');
+ controller.close();
+});

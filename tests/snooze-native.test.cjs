@@ -261,3 +261,21 @@ test('the reply index forgets deleted replies and rebuilds when the Inbox count 
   now=5000;index.references('acct',inbox);assert.equal(reads,3,'entries expire');
   index.forget();assert.equal(index.size,0);
 });
+
+test('async reply index rebuilds yield in bounded chunks and coalesce concurrent checks',async()=>{
+  const scope=vm.createContext({Ci:{nsMsgFolderFlags:{Inbox:1}}});
+  vm.runInContext(fs.readFileSync('thunder-g/snooze-native.js','utf8'),scope);
+  let now=0,yields=0,reads=0;
+  const index=scope.createSnoozeReplyIndex({now:()=>now,ttl:1000,chunkSize:2});
+  const inbox={URI:'inbox',items:[],getTotalMessages(){return this.items.length},get messages(){reads++;return this.items}};
+  const message=(key,id,refs=[])=>({messageKey:key,messageId:id,dateInSeconds:5,folder:inbox,numReferences:refs.length,getStringReference:i=>refs[i]});
+  inbox.items.push(message(1,'root'),message(2,'r1',['root']),message(3,'r2',['root']),message(4,'r3',['root']),message(5,'r4',['root']));
+  const [a,b]=await Promise.all([
+    index.referencesAsync('acct',inbox,async()=>{yields++;await Promise.resolve();}),
+    index.referencesAsync('acct',inbox,async()=>{yields++;await Promise.resolve();})
+  ]);
+  assert.equal(a.get('root').length,4);
+  assert.equal(b,a,'concurrent async rebuilds share one in-flight scan');
+  assert.equal(reads,1);
+  assert.ok(yields>=2,'large scans yield periodically instead of blocking synchronously');
+});
