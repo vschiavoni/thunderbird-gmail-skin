@@ -466,7 +466,7 @@ function installReadingMode(win) {
       grid-area:readingbar; display:flex; align-items:center; gap:4px;
       box-sizing:border-box; block-size:44px!important; min-block-size:44px!important; max-block-size:44px!important; margin-block:0!important; padding:3px 5px!important; background:var(--layout-background-0, white);
       color:var(--layout-color-0, #202124); border-radius:16px 16px 0 0;
-      border-bottom:1px solid var(--layout-border-0, #e8eaed);
+      border-bottom:0;
       font:inherit; min-width:0; overflow-x:auto; flex-shrink:0;
     }
     .gm-reading-toolbar[hidden], .gm-reading-toolbar [hidden] { display:none !important; }
@@ -502,12 +502,18 @@ function installReadingMode(win) {
     .gm-reading-back:focus-visible { outline:2px solid #1a73e8; outline-offset:-2px; }
     .gm-reading-back:disabled { opacity:.38; cursor:default; background:transparent; }
     .gm-reading-back svg { display:block; inline-size:20px; block-size:20px; flex:none; }
-    .gm-action-separator { inline-size:1px; block-size:20px; margin-inline:8px;
-      background:var(--layout-border-0, #dadce0); flex:0 0 1px; }
+    .gm-reading-toolbar > .gm-reading-back:not(.gm-reading-action) { margin-inline-end:16px; }
+    .gm-reading-toolbar > .gm-action-separator {
+      display:block; inline-size:1px; block-size:20px; margin-inline:8px;
+      background-color:light-dark(#eef0f2, #3c4043); flex:0 0 1px;
+    }
+    @media (forced-colors:active) {
+      .gm-reading-toolbar > .gm-action-separator { background-color:CanvasText; forced-color-adjust:none; }
+    }
     /* Replace the folder heading with actions, rather than adding another row. */
     #threadPane.gm-bulk-selecting > #threadPaneHeaderBar { display:none !important; }
     #threadPaneHeaderBar { min-block-size:44px; box-sizing:border-box; }
-    #threadPane > .gm-reading-toolbar { min-block-size:44px; border-bottom:0;
+    #threadPane > .gm-reading-toolbar { min-block-size:44px;
       border-radius:16px 16px 0 0; background:var(--layout-background-0, white); }
     #threadTree :is(.tree-view-header-select, .tree-view-row-select) img {
       inline-size:18px !important; block-size:18px !important;
@@ -541,7 +547,6 @@ function installReadingMode(win) {
   back.type = 'button';
   setBackIcon(false);
   toolbar.append(back);
-  separator();
   const popups = [];
   function icon(path) {
     const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -716,7 +721,6 @@ function installReadingMode(win) {
     const headers=snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
     if(headers.length)snoozeUI?.choose(headers,null,snoozeButton);
   });
-  separator();
   const movePopup = doc.createXULElement('menupopup', {is:'folder-menupopup'});
   movePopup.setAttribute('is', 'folder-menupopup');
   movePopup.setAttribute('mode', 'filing');

@@ -134,8 +134,22 @@ test('opening a specific conversation message expands and reveals that message w
   const toggle=f.cards.children[1].children[0].children[0];toggle.emit('click');assert.equal(f.browsers.length,3);
   f.loaded();toggle.emit('click');assert.notEqual(f.browsers[2].removed,true);assert.equal(f.actions.children[1].disabled,false);
   toggle.emit('click');assert.equal(f.browsers.length,3,'reopening a folded message reuses its native frame');
+  const first=f.cards.children[0],firstToggle=first.children[0].children[0];
+  first.emit('click',{target:first,detail:1});
+  assert.equal(first.children[1].hidden,true,'clicking the header padding folds the first message');
+  let prevented=false;
+  first.emit('mousedown',{target:first,button:0,detail:2,preventDefault(){prevented=true}});
+  assert.equal(prevented,true);
+  firstToggle.emit('click',{detail:2});
+  assert.equal(first.children[1].hidden,true,'the second click does not reopen the message');
+  firstToggle.click();
+  assert.equal(first.children[1].hidden,false);
   const latestToggle=f.cards.children[2].children[0].children[0];latestToggle.emit('click');
-  assert.equal(f.cards.children[2].children[1].hidden,true,'the latest message can be folded while reply actions remain available');
+  assert.equal(latestToggle.getAttribute('aria-disabled'),'true');
+  assert.equal(f.cards.children[2].children[1].hidden,false,'the latest message stays open');
+  for(const card of f.cards.children)card.querySelector=()=>card.children[0].children[0];
+  f.reader.expandAll(false);
+  assert.deepEqual(f.cards.children.map(card=>card.children[1].hidden),[true,true,false]);
   f.actions.children[1].emit('click');assert.deepEqual(f.commands.at(-1),['cmd_replySender','mailbox://sent/3']);
   f.reader.close();
 });
@@ -399,13 +413,31 @@ function sentReplyFixture(f,key=2,id='reply',references=['a'],folder='sent') {
   header.folder.isSpecialFolder=()=>false;
   return header;
 }
-test('clicking header space folds and reopens the latest message',async()=>{
+test('a single message stays open on header, sender and collapse-all actions',async()=>{
   const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
   const card=f.cards.children[0],header=card.children[0];
   header.emit('click',{target:header});
-  assert.equal(header.children[0].getAttribute('aria-expanded'),'false');
-  header.emit('click',{target:header});
+  assert.equal(header.children[0].getAttribute('aria-disabled'),'true');
+  header.children[0].click();
+  f.reader.expandAll(false);
   assert.equal(header.children[0].getAttribute('aria-expanded'),'true');
+  assert.equal(card.children[1].hidden,false);
+  f.reader.close();
+});
+
+test('a folded message opens from its padding without folding on body clicks',async()=>{
+  const f=readerFixture(),older=f.prepare(message(2,'older','inbox',0));
+  f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:2,getChildHdrAt:i=>[older,f.anchor][i]})};
+  await f.reader.open(f.anchor);f.loaded();
+  const [card,latest]=f.cards.children;
+  assert.equal(card.children[1].hidden,true);
+  card.emit('click',{target:card});
+  assert.equal(card.children[1].hidden,false);
+  card.emit('click',{target:card.children[1]});
+  assert.equal(card.children[1].hidden,false);
+  assert.equal(latest.children[1].hidden,false);
+  card.children[0].emit('click',{target:card.children[0]});
+  assert.equal(card.children[1].hidden,true);
   f.reader.close();
 });
 
@@ -1806,4 +1838,20 @@ test('headerless Inbox reply bridges through Sent references to an archived orig
  assert.deepEqual(Array.from(result.messages,h=>h.messageId),['original','sent','latest']);
  sent.recipients='other@example.org';
  assert.equal(scope.headerlessSentBridges(latest,candidates,[original.folder],parser).length,0);
+});
+
+test('reply footer shadow appears only while its natural bottom is below the viewport',()=>{
+  const scope=context(), host={}, end={setAttribute(){}};
+  let notify,stuck;
+  const win={document:{createElement:()=>end},IntersectionObserver:class{
+    constructor(fn,options){notify=fn;assert.equal(options.root,host);assert.equal(options.threshold,1);}
+    observe(node){assert.equal(node,end);}
+  }};
+  scope.observeReaderFooter(win,host,{append(){}},{toggleAttribute(name,value){
+    assert.equal(name,'data-stuck');stuck=value;
+  }});
+  for(const bottom of [250,600,601,1200,600,590]){
+    notify([{rootBounds:{bottom:600},boundingClientRect:{bottom}}]);
+    assert.equal(stuck,bottom>600);
+  }
 });

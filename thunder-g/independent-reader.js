@@ -939,6 +939,23 @@ function createReaderBodyQueue(win,host,onPriorityReady=()=>{}){
     close(){closed=true;pending.clear();observer?.disconnect();if(scheduled!==null)win.cancelAnimationFrame(scheduled);scheduled=null;}
   };
 }
+// Observe the footer's natural bottom edge, which stays in the document
+// flow even when sticky positioning moves the buttons into the viewport.
+function observeReaderFooter(win, host, conversation, actions) {
+  if (!win.IntersectionObserver) return null;
+  const end = win.document.createElement('span');
+  end.className = 'actions-end';
+  end.setAttribute('aria-hidden', 'true');
+  conversation.append(end);
+  const observer = new win.IntersectionObserver(entries => {
+    const entry = entries.at(-1);
+    actions.toggleAttribute('data-stuck', !!entry.rootBounds &&
+      entry.boundingClientRect.bottom > entry.rootBounds.bottom);
+  }, {root:host, threshold:1});
+  observer.observe(end);
+  return observer;
+}
+
 function installIndependentReader(win) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
@@ -954,13 +971,18 @@ function installIndependentReader(win) {
       color:var(--layout-color-0,#202124); background:var(--layout-background-0,white);
       font:inherit; border-radius:0 0 1em 1em; }
     :host([hidden]) { display:none !important; }
-    .conversation { --message-inset:56px; padding:14px 16px 20px; color-scheme:light dark; }
+    .conversation { position:relative; --message-inset:56px; --reader-gutter:16px; --reader-bottom:20px; padding:14px var(--reader-gutter) var(--reader-bottom); color-scheme:light dark; }
     h1 { margin:0 0 8px var(--message-inset); font-size:1.6em; line-height:1.4; font-weight:400; overflow-wrap:anywhere; user-select:text; cursor:text; }
     .snooze-notice{margin:-14px -16px 20px;padding:18px 16px 18px 72px;background:var(--layout-background-1,#f5f5f5);color:var(--layout-color-1,#5f6368);font-size:.95em;}
     .snooze-notice[hidden]{display:none}
     .status { min-block-size:1.4em; }
     .conversation > .status[hidden] { display:none; }
     .scope,.status { font-size:.85em; opacity:.75; margin:0 0 8px var(--message-inset); }
+    .title-personal { align-self:center; margin-inline-end:6px; color:light-dark(#80868b,#bdc1c6); font-size:.85em;
+      block-size:.9em; aspect-ratio:1; flex:none; background:currentColor;
+      mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 0.6 11 8 5 15.4' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") center / contain no-repeat; }
+    .title-personal.double {
+      mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 0.6 8 8 2 15.4 M8 0.6 14 8 8 15.4' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E"); }
     .title-tags { display:inline-flex; flex-wrap:wrap; gap:4px; margin-inline-start:10px; vertical-align:middle; font-size:.6em; font-weight:400; }
     .cards { display:flex; flex-direction:column; }
     article { position:relative; border-block-end:1px solid var(--layout-border-0,#eceff1); padding:10px 0; }
@@ -1023,8 +1045,9 @@ function installIndependentReader(win) {
 
     .toggle { display:flex; align-items:center; gap:16px; flex:1; min-width:0;
       text-align:start; font:inherit; color:inherit; background:transparent; border:0; cursor:pointer; padding:0; line-height:1.4; }
-    .card-header:has(> button.toggle) { cursor:pointer; }
-    .toggle:hover { background:var(--treeitem-background-hover,#e9eef6); border-radius:.5em; }
+    article:not([data-expanded]):has(> .card-header > .toggle),
+    .card-header:has(> .toggle:not([aria-disabled])) { cursor:pointer; }
+    .toggle[aria-disabled] { cursor:default; }
     button:focus-visible { outline:2px solid var(--focus-outline-color,#1a73e8); outline-offset:2px; }
     .avatar { display:flex; align-items:center; justify-content:center; flex:0 0 40px;
       inline-size:40px; block-size:40px; border-radius:50%; background:#d3e3fd; color:#174ea6; font-weight:600; }
@@ -1039,6 +1062,7 @@ function installIndependentReader(win) {
     .dkim-status[data-tone="warning"] { background:light-dark(#feefc3,#493617); color:light-dark(#8a4b00,#fdd663); }
     .dkim-status[data-tone="failure"] { background:light-dark(#fce8e6,#4c2524); color:light-dark(#b3261e,#f6aea9); }
     .avatar img { inline-size:100%; block-size:100%; border-radius:inherit; object-fit:cover; }
+    .sender > :is(.name,.address) { place-self:center start; min-inline-size:0; }
     .name,.address,.via { user-select:text; cursor:text; }
     .via { font-weight:400; margin-inline-start:.35em; }
     .name { display:block; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -1061,6 +1085,12 @@ function installIndependentReader(win) {
     .tag-remove:hover { background:light-dark(#0002,#fff2); }
     .preview { display:block; margin:2px 0 0; font-size:.9em; font-weight:400; opacity:.75; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
     .actions { position:sticky; bottom:0; z-index:10; display:flex; flex-wrap:wrap; gap:.5em; margin:16px 0 0; padding:10px 0 8px var(--message-inset); background:var(--layout-background-0,#fff); }
+    .actions-end { position:absolute; bottom:var(--reader-bottom); inline-size:1px; block-size:1px; pointer-events:none; }
+    .actions[data-stuck]::before {
+      content:''; position:absolute; pointer-events:none;
+      inset-inline:calc(-1 * var(--reader-gutter)); inset-block-end:100%; block-size:3px;
+      background:linear-gradient(to top, light-dark(#3c40431a, #0005), transparent);
+    }
     :has(> .gm-inline-compose[data-presentation="inline"]:not([hidden])) > .actions { display:none; }
     .actions button,.fallback { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-block-size:36px; min-inline-size:104px; font:inherit;color:inherit; background:transparent; border:1px solid var(--layout-border-0,#dadce0); border-radius:1.5em; padding:6px 18px; cursor:pointer; }
     .gm-pending-recipients { background:var(--layout-background-1,#f8f9fa); border-bottom:1px solid var(--layout-border-0,#dadce0); padding:12px 10px; margin-bottom:12px; font-size:.9em; }
@@ -1100,18 +1130,6 @@ function installIndependentReader(win) {
     .gm-pending-signature { opacity:.65; }
     article { position:relative; }
 
-    :is(.actions button) { position:relative; isolation:isolate; background:transparent !important; }
-    :is(.actions button):is(:hover,:focus-visible) { background:transparent !important; }
-    :is(.actions button)::before {
-      content:''; position:absolute; inset:0; border-radius:inherit; z-index:-1;
-      pointer-events:none; background:light-dark(#20212414,#ffffff20); opacity:0; transform:scale(.65);
-    }
-    :is(.actions button):is(:hover,:focus-visible):not(:disabled):is(:hover,:focus-visible) { background:transparent !important; }
-    :is(.actions button):is(:hover,:focus-visible):not(:disabled)::before { opacity:1; transform:scale(1); }
-    @media (prefers-reduced-motion:no-preference) {
-      :is(.actions button):is(:hover,:focus-visible) { background:transparent !important; }
-    :is(.actions button)::before { transition:transform 180ms cubic-bezier(.2,0,0,1), opacity 120ms ease-out; }
-    }
     .body { display:flex; min-height:0; flex-direction:column; margin-inline-start:var(--message-inset); }
     /* Keep the native browser laid out while its first styled size is measured. */
     .body[data-gm-loading] { position:relative; min-block-size:12em; }
@@ -1136,7 +1154,7 @@ function installIndependentReader(win) {
 
     browser { display:block; flex:none; inline-size:100%; block-size:24em; min-block-size:0; border:0; }
     [hidden] { display:none !important; }
-    @media(max-width:650px) { .conversation { --message-inset:48px; padding:12px; } .toggle {gap:8px;} time {font-size:.75em;} h1 {font-size:1.4em;} .card-header {gap:8px;} }
+    @media(max-width:650px) { .conversation { --message-inset:48px; --reader-gutter:12px; --reader-bottom:12px; padding:12px; } .toggle {gap:8px;} time {font-size:.75em;} h1 {font-size:1.4em;} .card-header {gap:8px;} }
   `;
   const layoutStyle=doc.createElement('style');layoutStyle.textContent=`
     #paneLayout.gm-independent-open > #messagePane { display:none !important; }
@@ -1309,6 +1327,7 @@ function installIndependentReader(win) {
     button.replaceChildren(icon,gmBindAction(text('span','',''),'textContent',label));button.type='button';button.disabled=true;buttons.push(button);
     button.addEventListener('click',()=>runCommand(command));actions.append(button);
   }
+  const footerObserver = observeReaderFooter(win, host, conversation, actions);
   conversation.append(actions);
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
@@ -1329,10 +1348,24 @@ function installIndependentReader(win) {
     for(const group of groups)for(const tag of group)tags.set(tag.key,tag);
     for(const render of tagRenderers)render(byHeader,common);
     const inbox=independentInboxFolder(currentHeaders,Ci.nsMsgFolderFlags,removedInboxMessages);
-    const signature=JSON.stringify([inbox?.URI || null,gmText("Inbox"),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
+    let level=0;
+    if(actionHeader && doc.getElementById?.('threadTree')?.hasAttribute?.('data-gm-personal-indicators')){
+      try {
+        const identities=new Set(Array.from(MailServices.accounts.allIdentities, id=>id.email?.toLowerCase()).filter(Boolean));
+        level=personalRecipientLevel(actionHeader,identities,MailServices.headerParser);
+      } catch (_) { /* Missing or malformed recipients. */ }
+    }
+    const signature=JSON.stringify([level,inbox?.URI || null,gmText("Inbox"),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
     if(signature===titleTagSignature)return;
     titleTagSignature=signature;
     titleTags.replaceChildren();
+    if(level){
+      const indicator=text('span',level===2?'title-personal double':'title-personal','');
+      indicator.title=level===2?gmText("Sent only to me"):gmText("Sent to me and others");
+      indicator.setAttribute('role','img');
+      indicator.setAttribute('aria-label',indicator.title);
+      titleTags.append(indicator);
+    }
     if(inbox){
       const chip=text('span','tag gm-inbox-chip','');chip.append(text('span','tag-label',gmText("Inbox")));
       chip.style.backgroundColor='light-dark(#e0e3e1,#444746)';
@@ -1447,10 +1480,13 @@ function installIndependentReader(win) {
     if(next.length===currentHeaders.length){reconcilePendingReplies();return;}
     // Insert only the new card: existing viewers, scroll state and any other
     // unsent composer remain alive, even if the server reports an older date.
-    const previous=next.at(-1)!==actionHeader?messageCards.get(actionHeader):null;
-    previous?.removeAttribute('data-latest');
+    const previous=messageCards.get(actionHeader);
     const toggle=previous?.children[0]?.children[0];
-    toggle?.removeAttribute('aria-disabled');if(toggle)toggle.title='';
+    if(next.at(-1)!==actionHeader) {
+      toggle?.removeAttribute('aria-disabled');
+      previous?.removeAttribute('data-latest');
+      if(toggle)toggle.title='';
+    }
     currentHeaders=next;actionHeader=next.at(-1);
     const following=messageCards.get(next[next.indexOf(header)+1]);
     const hydration=pendingMatch?.[1];
@@ -1552,6 +1588,7 @@ function installIndependentReader(win) {
     const cardHeader=doc.createElement('div');cardHeader.className='card-header';
     const latest=header===actionHeader;
     const toggle=doc.createElement('button');toggle.type='button';toggle.className='toggle';toggle.setAttribute('aria-expanded','false');
+    if(latest)toggle.setAttribute('aria-disabled','true');
     gmBindAttribute(toggle, 'aria-description', () => gmText("Number keys label this message. L labels the entire conversation."));
     if(latest) {article.setAttribute('data-latest','');gmBindValue(toggle, "title", () => gmText("Most recent message"))}
     let name=header.mime2DecodedAuthor || header.author || gmText("Unknown sender"),address='';
@@ -2128,12 +2165,25 @@ function installIndependentReader(win) {
     }
     article.addEventListener('pointerdown',()=>activateMessage(header));
     article.addEventListener('focusin',()=>activateMessage(header));
+    // Keep drag-to-copy, but prevent a second press from selecting a word.
+    article.addEventListener('mousedown',event=>{
+      if(event.button!==0 || event.detail<2)return;
+      if(event.target===article || (cardHeader.contains(event.target) &&
+          !event.target.closest?.('details, a, .tag, button:not(.toggle)')))event.preventDefault();
+    });
+    // The vertical padding belongs to the article, outside the header.
+    article.addEventListener('click',event=>{
+      if(event.target===article && !(event.detail>1))toggle.click();
+    });
     cardHeader.addEventListener('click',event=>{
       // Let buttons, tags and the recipient disclosure handle their own clicks.
-      if(event.target===cardHeader || event.target===meta || event.target===time)toggle.click();
+      if(event.target.closest?.('button, a, details, .tag, [role="button"], [role="link"]'))return;
+      if(event.detail>1)return;
+      toggle.click();
     });
-    toggle.addEventListener('click',()=>{
-      if(independentSenderSelected(win.getSelection?.(),sender))return;
+    toggle.addEventListener('click',event=>{
+      if(header===actionHeader && !body.hidden)return;
+      if(event.detail>1 || (event.detail && independentSenderSelected(win.getSelection?.(),sender)))return;
       activateMessage(header);
       if(body.hidden) {
         if (browser || directBody) {
@@ -2151,8 +2201,7 @@ function installIndependentReader(win) {
           zoomResizers.get(browser)?.();
         } else expandCard();
       } else {
-        // Retain a loaded frame while folded so footer Reply/Print still target
-        // the latest message. A small, settled conversation may stay warm briefly.
+        // Retain the loaded frame so reopening an earlier message is immediate.
         bodyQueue.remove(article);
         finishBodyLoad?.();
         finishBodyLoad = null;
@@ -2259,6 +2308,7 @@ function installIndependentReader(win) {
       if(header===actionHeader){
         card.setAttribute('data-latest','');
         const toggle=card.children[0]?.children[0];
+        toggle?.setAttribute('aria-disabled','true');
         if(card!==previous && card.getAttribute('data-expanded')===null)toggle?.click();
       }
     }
@@ -2492,6 +2542,7 @@ function installIndependentReader(win) {
       win.removeEventListener?.('focus', refreshTags);
       MailServices.mfn?.removeListener(tagListener);
       stopLanguageRefresh();
+      footerObserver?.disconnect();
       host.remove();
       layoutStyle.remove();
     },
@@ -2510,11 +2561,12 @@ function installIndependentReader(win) {
       card?.scrollIntoView({ block: 'nearest' });
     },
     expandAll(expand) {
-      if (resolving) return;
+      if (resolving || currentHeaders.length < 2) return;
       historyExpanded = true;
       cards.querySelector?.('.history-gap')?.remove();
-      for (const card of messageCards.values()) {
+      for (const [header,card] of messageCards) {
         card.hidden = false;
+        if (header===actionHeader) continue;
         const toggle = card.querySelector('.toggle');
         if ((toggle?.getAttribute('aria-expanded') === 'true') !== expand) toggle?.click();
       }
