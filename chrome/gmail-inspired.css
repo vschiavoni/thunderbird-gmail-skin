@@ -337,6 +337,15 @@
     font-weight: 700;
   }
 
+  #threadTree .gm-participant[data-gm-draft="true"] {
+    color: light-dark(#b3261e, #f28b82);
+    font-weight: 400;
+  }
+
+  @media (forced-colors: active) {
+    #threadTree .gm-participant[data-gm-draft="true"] { color: CanvasText; }
+  }
+
   #threadTree .gm-native-thread-sender {
     display: none;
   }
