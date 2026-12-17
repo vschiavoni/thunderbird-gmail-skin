@@ -2429,7 +2429,13 @@ function installIndependentReader(win) {
       for (const frame of frames.values())
         frame.contentDocument?.getElementById('otherActionsPopup')?.hidePopup?.();
       if (!immediate && host.hidden && warm) return;
-      if (typeof inlineComposeControllers !== 'undefined') inlineComposeControllers.get(win)?.float();
+      if (typeof inlineComposeControllers !== 'undefined') {
+        // Gmail saves and closes an inline reply when leaving its conversation;
+        // only standalone (already floating) composers stay open.
+        const composer = inlineComposeControllers.get(win);
+        if (composer?.leaveConversation) composer.leaveConversation();
+        else composer?.float();
+      }
       finishOpening?.();
       finishOpening = null;
       const keep = !immediate && !host.hidden && canKeepWarm();
@@ -2615,7 +2621,9 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
     }
     return myAddresses.has(String(email || '').toLowerCase());
   }
-  const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");}};
+  const draftsFlag=interfaces?.nsMsgFolderFlags?.Drafts ?? 0x0400;
+  const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");},
+    isDraft:message=>!!message?.folder?.isSpecialFolder?.(draftsFlag,true),get draftLabel(){return gmText("Draft");}};
   // Collapsed conversation rows only: an open thread lists each message itself.
   function conversationRow(view,row){
     return !(row.dataset.properties || '').split(' ').includes('dummy') &&

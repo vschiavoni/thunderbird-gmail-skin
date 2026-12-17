@@ -513,6 +513,7 @@ test('sender draft labels follow local save/delete notifications, locale, row re
     addEventListener(name,fn){this.events[name]=fn}
     get childNodes(){return this.children.slice()}
     append(...nodes){for(const node of nodes){node.remove();node.parent=this;this.children.push(node)}}
+    prepend(...nodes){for(const node of nodes.reverse()){node.remove();node.parent=this;this.children.unshift(node)}}
     remove(){if(this.parent){this.parent.children=this.parent.children.filter(node=>node!==this);this.parent=null}}
     replaceWith(...nodes){const parent=this.parent,index=parent.children.indexOf(this);this.remove();for(const node of nodes)node.remove();parent.children.splice(index,0,...nodes);for(const node of nodes)node.parent=parent}
     querySelector(selector){for(const node of this.children){if(selector==='.'+node.className)return node;const found=node.querySelector(selector);if(found)return found}return null}
@@ -538,8 +539,9 @@ test('sender draft labels follow local save/delete notifications, locale, row re
   const originalDraft=row.querySelector('.gm-sender-draft');controller.render(row);assert.equal(row.querySelector('.gm-sender-draft'),originalDraft,'unchanged draft marker retains its element');assert.equal(cell.children.length,1,'refresh wraps the sender only once');
   assert.deepEqual(row.querySelector('.gm-sender-draft').events,{},'draft label is plain text');
   const click=()=>controller.openRow(row);
-  assert.equal(click(),true);assert.equal(opened.length,1);assert.equal(opened[0][1],draftFolder.messages[0]);assert.equal(opened[0][2],'drafts#draft');assert.equal(opened[0][3],9);
-  draftFolder.messages=[{messageId:'replacement',numReferences:1,getStringReference:()=>'<original>'}];listener.msgAdded();await flush();click();assert.equal(opened[1][2],'drafts#replacement','autosave opens the replacement draft');
+  const resumed=[];scope.resumeInlineDraft=async(_win,draft,placement)=>{resumed.push([draft,placement])};
+  assert.equal(click(),true);assert.equal(opened.length,0,'drafts no longer open the classic window');assert.equal(resumed[0][0],draftFolder.messages[0]);assert.equal(resumed[0][1].presentation,'floating','drafts open in the mini composer');
+  draftFolder.messages=[{messageId:'replacement',numReferences:1,getStringReference:()=>'<original>'}];listener.msgAdded();await flush();click();assert.equal(resumed[1][0].messageId,'replacement','autosave opens the replacement draft');
   win.navigator.language='en-US';controller.render(row);assert.equal(row.querySelector('.gm-sender-draft').textContent,'Draft');
   header={messageId:'unrelated',folder:{isSpecialFolder:()=>false}};controller.render(row);
   assert.equal(row.querySelector('.gm-sender-draft'),null);assert.equal(cell.children[0],sender);assert.equal(click(),false,'messages without drafts open normally');
@@ -547,6 +549,12 @@ test('sender draft labels follow local save/delete notifications, locale, row re
   draftFolder.messages=[];listener.msgsDeleted();await flush();assert.equal(row.querySelector('.gm-sender-draft'),null);
   draftFolder.messages=[{messageId:'draft',numReferences:1,getStringReference:()=>'<original>'}];listener.msgAdded();await flush();
   assert.ok(row.querySelector('.gm-sender-draft'));
+  mail.headerParser={parseDecodedHeader:value=>value.split(',').filter(Boolean).map(part=>({name:part.trim()==='no-reply@x'?'No Reply':'',email:part.trim()}))};
+  header={messageId:'reply',numReferences:1,getStringReference:()=>'<original>',recipients:'no-reply@x',folder:draftFolder};controller.render(row);
+  assert.equal(row.querySelector('.gm-draft-recipient').textContent,'No Reply','reply drafts show the other party');assert.equal(row.querySelector('.gm-draft-sender-name').hidden,true,'the draft author is hidden');
+  header={messageId:'new',numReferences:0,recipients:'a@x,b@x,c@x',folder:draftFolder};controller.render(row);
+  assert.equal(row.querySelector('.gm-draft-recipient'),null,'new drafts show only the Draft label');assert.equal(row.querySelector('.gm-draft-sender-name').hidden,true);
+  header={messageId:'original',folder:{isSpecialFolder:()=>false}};controller.render(row);assert.equal(row.querySelector('.gm-draft-sender-name').hidden,false,'conversation rows keep the native sender');
   row.dataset.properties='dummy';controller.render(row);assert.equal(row.querySelector('.gm-sender-draft'),null);
   row.dataset.properties='';controller.render(row);listener.msgAdded();controller.close();
   assert.equal(removed,true);assert.equal(timers.size,0);assert.equal(head.children.length,0);assert.equal(cell.children[0],sender);assert.equal(row.querySelector('.gm-sender-draft'),null);
@@ -836,6 +844,10 @@ test('conversation participants follow Gmail: full name alone, short names, ".."
   const result=summary(long);
   assert.equal(view(result),'Sonia .. me MATHIS');assert.equal(result.count,5);
   assert.equal(result.title,'Sonia Ben Mokhtar, Etienne Riviere, Matthieu Bettinger, me, Mathis Morais');
+  // A saved draft appears as a trailing "Draft" marker, never as "me", and still counts.
+  const draftFolder={isSpecialFolder:()=>true};
+  const withDraft=scope.gmailConversationParticipants([message('bare'),message('me',true,{folder:draftFolder})],{...options,isDraft:m=>!!m.folder?.isSpecialFolder(),draftLabel:'Draft'});
+  assert.equal(withDraft.items.map(item=>item.label).join(', '),'noreply@hotcrp.example, Draft');assert.equal(withDraft.items[1].draft,true);assert.equal(withDraft.count,2);
   // Copies of one message in several folders count once; any unread copy counts.
   const copy={...long[1],isRead:false};
   assert.equal(summary([...long,copy]).count,5);

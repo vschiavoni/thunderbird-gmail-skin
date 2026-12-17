@@ -390,14 +390,15 @@ test('an active native transport is not treated as failed when GenericSendMessag
  assert.equal(f.native.gSendOperationInProgress,true);f.status.close();
 });
 
-test('discard moves a saved draft to recoverable Trash and preserves it on failure',async()=>{
- const native={gMsgCompose:{compFields:{draftId:'draft://42'}}};let listener,args;
- const header={folder:{deleteMessages(...values){args=values;listener=values[4]}}};
+test('discard removes a saved draft permanently, like Gmail, and reports failures',async()=>{
+ const native={gMsgCompose:{compFields:{draftId:'draft://42'}}};let args,fail=false;
+ const header={folder:{deleteMessages(...values){args=values;if(fail)throw new Error('locked')}}};
  const service={messageServiceFromURI:uri=>({messageURIToMsgHdr:value=>{assert.equal(uri,value);return header}})};
- const pending=scope.trashInlineDraft(native,service,{window:true});
- assert.equal(args[2],false,'never permanently delete draft storage');assert.equal(args[3],false);assert.equal(args[5],true,'allow native undo');
- listener.onStopCopy(0);await pending;
- const failed=scope.trashInlineDraft(native,service);listener.onStopCopy(1);await assert.rejects(failed,/Trash/);
+ await scope.trashInlineDraft(native,service,{window:true});
+ assert.equal(args[2],true,'discard skips Trash');assert.equal(args[3],false);assert.equal(args[5],false,'no undo copy');
+ const expunged=[];scope.gmExpungeDraftFolder=(folder,win)=>expunged.push([folder,win]);
+ await scope.trashInlineDraft(native,service,{window:true});assert.equal(expunged.length,1,'IMAP drafts are expunged so Gmail drops them');assert.equal(expunged[0][0],header.folder);
+ fail=true;await assert.rejects(scope.trashInlineDraft(native,service),/locked/);
  await scope.trashInlineDraft({gMsgCompose:{compFields:{draftId:''}}},{});
  await assert.rejects(scope.trashInlineDraft({...native,gSendOperationInProgress:true},service),/finish/);
 });

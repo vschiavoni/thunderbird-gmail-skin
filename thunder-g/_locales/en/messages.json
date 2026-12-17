@@ -2539,6 +2539,15 @@
   "report_spam": {
     "message": "Move to spam"
   },
+  "no_subject_gmail": {
+    "message": "(no subject)"
+  },
+  "draft_marker": {
+    "message": "Draft"
+  },
+  "discard_drafts": {
+    "message": "Discard drafts"
+  },
   "delete_forever": {
     "message": "Delete forever"
   },
