@@ -95,9 +95,9 @@ function installSidebarLabelMenu(win,service,prefs) {
   const style=doc.createElement('style');style.textContent=`
     [data-tag-key] > .container > .name { min-width:0; }
     [data-tag-key] > .container > .folder-count-badge { flex:0 0 auto; }
-    [data-tag-key] > .container .gm-label-more { opacity:0; box-sizing:border-box; flex:0 0 28px !important; min-width:28px !important; max-width:28px !important; min-inline-size:28px !important; max-inline-size:28px !important; margin-block:0; margin-inline:6px 0; padding:0; width:28px; height:28px; border:0; border-radius:50%; color:inherit; background:transparent; font-size:22px; cursor:pointer; }
+    [data-tag-key] > .container .gm-label-more { opacity:0; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; flex:0 0 24px !important; min-width:24px !important; max-width:24px !important; min-inline-size:24px !important; max-inline-size:24px !important; margin-block:0; margin-inline:6px 0; padding:0; width:24px; height:24px; border:0; border-radius:50%; color:inherit; background:transparent; font-size:18px; line-height:1; cursor:pointer; }
     [data-tag-key] > .container:hover .gm-label-more,[data-tag-key] > .container:focus-within .gm-label-more,.gm-label-more[aria-expanded=true] { opacity:1; }
-    [data-tag-key] > .container .gm-label-more:hover { background:var(--layout-background-2,#e8eaed); }
+    [data-tag-key] > .container .gm-label-more:is(:hover, [aria-expanded=true]) { background:light-dark(rgba(60,64,67,.12), rgba(232,234,237,.16)); }
     .gm-sidebar-label-menu { min-width:240px; max-width:min(440px,80vw); max-height:80vh; overflow:auto; padding:8px 0; color:var(--layout-color-0,#202124); background:var(--layout-background-0,#fff); }
     .gm-sidebar-label-menu > button { display:block; box-sizing:border-box; width:100%; text-align:start; border:0; border-radius:0; padding:10px 22px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
     .gm-sidebar-label-menu > button:hover,.gm-sidebar-label-menu > button:focus-visible { background:var(--layout-background-2,#f1f3f4); }

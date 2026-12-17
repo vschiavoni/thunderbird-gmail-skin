@@ -231,14 +231,13 @@
   clip-path: polygon(12.5% 31.25%, 87.5% 31.25%, 50% 68.75%) !important;
 }
 
-/* Trim two pixels per label row in each native density mode. */
 #folderTree [data-tag-key] > .container {
-  min-block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
+  min-block-size: max(1.8em, var(--list-item-min-height)) !important;
   block-size: auto !important;
   line-height: 1.35 !important;
 }
 #folderTree [data-tag-key] > .container > .twisty {
-  block-size: max(1.8em, calc(var(--list-item-min-height) - 2px)) !important;
+  block-size: max(1.8em, var(--list-item-min-height)) !important;
 }
 
 /* Native sidebar icons have fixed pixel dimensions. Follow the text size
@@ -269,7 +268,11 @@
 
 /* Google Material Symbols (outlined), Apache-2.0. See icons/LICENSE-material-icons.txt. */
 :root[data-gm-folder-icons] #folderTree li:where(:not([data-tag-key]):not([data-server-type]):not([data-folder-type="server"])) > .container > .icon {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E") !important;
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'/%3E") !important;
+  inline-size: 18px !important;
+  block-size: 18px !important;
+  width: 18px !important;
+  height: 18px !important;
   background-image: none !important;
   background-color: currentColor !important;
   -moz-context-properties: none !important;
@@ -358,9 +361,16 @@
 
 #folderTree [data-mode="tags"] > .container > .mode-button,
 #folderTree [data-mode="tags"] > .mode-container > .mode-button {
+  inline-size: 24px !important;
+  block-size: 24px !important;
+  min-inline-size: 24px !important;
+  min-block-size: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
   background-image: linear-gradient(currentColor, currentColor),
     linear-gradient(currentColor, currentColor) !important;
-  background-size: 14px 2px, 2px 14px !important;
+  background-size: 12px 1.75px, 1.75px 12px !important;
   background-position: center !important;
   background-repeat: no-repeat !important;
 }
