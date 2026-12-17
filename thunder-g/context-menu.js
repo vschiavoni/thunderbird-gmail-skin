@@ -162,6 +162,33 @@ function triggerSenderSearch(win, email) {
   return false;
 }
 
+// Gmail discards drafts instead of trashing them: a selection made only of
+// Drafts-folder messages is removed permanently, without a Trash copy.
+function gmAllDrafts(headers) {
+  const flag = (typeof Ci !== 'undefined' ? Ci.nsMsgFolderFlags?.Drafts : null) ?? 0x0400;
+  return !!headers?.length && headers.every(h => h?.folder?.isSpecialFolder?.(flag, true));
+}
+// IMAP only flags deleted messages; Gmail keeps showing a draft until the
+// folder is expunged. Compacting an IMAP folder expunges it.
+function gmExpungeDraftFolder(folder, msgWindow) {
+  try { if (folder?.server?.type === 'imap') folder.compact?.(null, msgWindow); }
+  catch (error) { console.warn('Thunder-G: could not expunge the Drafts folder.', error); }
+}
+function gmDiscardDrafts(win, headers) {
+  if (!gmAllDrafts(headers)) return false;
+  const batches = new Map();
+  for (const h of headers) {
+    if (!batches.has(h.folder)) batches.set(h.folder, []);
+    batches.get(h.folder).push(h);
+  }
+  // deleteStorage=true skips Trash; no undo, matching Gmail's Discard drafts.
+  for (const [folder, messages] of batches) {
+    folder.deleteMessages(messages, win.msgWindow, true, false, null, false);
+    gmExpungeDraftFolder(folder, win.msgWindow);
+  }
+  return true;
+}
+
 // Dispatch against explicit headers, never the current folder's partial selection.
 function runConversationContextAction(win,name,headers,arg,mail=MailServices){
   const batches=new Map();
@@ -257,6 +284,8 @@ function installGmailContextMenu(win, options = {}) {
     const pendingSelection = tree?._gmSmartActionPending;
     if (removesRows && tree) tree._gmSmartActionPending = true;
     try {
+      // Discard only the selected drafts, before the selection widens to the conversation.
+      if(name==='cmd_deleteMessage' && gmDiscardDrafts(win,rawSelectedHeaders()))return true;
       const scoped=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk','cmd_markAsNotJunk','cmd_moveMessage','cmd_markAsRead','cmd_markAsUnread','cmd_killThread'];
       if(options.runConversationAction && scoped.includes(name)){
         const raw=rawSelectedHeaders();
@@ -481,7 +510,9 @@ function installGmailContextMenu(win, options = {}) {
       anyJunk
         ? { id: 'gm-context-not-spam', label: gmText('Not spam'), icon: 'report_off', disabled: isNativeDisabled('mailContext-markAsNotJunk', 'cmd_markAsNotJunk'), onCommand: () => triggerNativeAction('mailContext-markAsNotJunk', 'cmd_markAsNotJunk') }
         : { id: 'gm-context-spam', label: gmText('Move to spam'), icon: 'report', disabled: isNativeDisabled('mailContext-markAsJunk', 'cmd_markAsJunk'), onCommand: () => triggerNativeAction('mailContext-markAsJunk', 'cmd_markAsJunk') },
-      { id: 'gm-context-delete', label: inTrash ? gmText('Delete forever') : gmText('Delete'), icon: 'delete', disabled: !commandEnabled('cmd_deleteMessage'), onCommand: () => runNativeCommand('cmd_deleteMessage') },
+      gmAllDrafts(rawSelectedHeaders())
+        ? { id: 'gm-context-delete', label: gmText('Discard drafts'), icon: 'delete', disabled: !commandEnabled('cmd_deleteMessage'), onCommand: () => runNativeCommand('cmd_deleteMessage') }
+        : { id: 'gm-context-delete', label: inTrash ? gmText('Delete forever') : gmText('Delete'), icon: 'delete', disabled: !commandEnabled('cmd_deleteMessage'), onCommand: () => runNativeCommand('cmd_deleteMessage') },
       anyUnread
         ? { id: 'gm-context-mark-read', label: gmText('Mark as read'), icon: 'mark_email_read', disabled: !commandEnabled('cmd_markAsRead'), onCommand: () => runNativeCommand('cmd_markAsRead') }
         : { id: 'gm-context-mark-unread', label: gmText('Mark as unread'), icon: 'mark_email_unread', disabled: !commandEnabled('cmd_markAsUnread'), onCommand: () => runNativeCommand('cmd_markAsUnread') },
