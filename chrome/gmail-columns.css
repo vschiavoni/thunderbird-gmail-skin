@@ -366,6 +366,7 @@
   min-inline-size: 24px !important;
   min-block-size: 24px !important;
   margin: 0 !important;
+  margin-inline-end: 4px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   background-image: linear-gradient(currentColor, currentColor),
