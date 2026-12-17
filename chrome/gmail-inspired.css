@@ -138,7 +138,15 @@
     box-shadow: 0 2px 5px var(--gm-shadow) !important;
   }
 
+  /* Keep sidebar density static and uniform across all folder modes and labels,
+   * independent of Thunderbird's native View -> Density and Thunder-G's list density. */
+  #folderTree {
+    --list-item-min-height: 29px;
+  }
+
   #folderTree .container {
+    min-block-size: max(1.8em, var(--list-item-min-height)) !important;
+    block-size: auto !important;
     border-radius: 0 18px 18px 0 !important;
     margin-inline: 0 12px !important;
   }
@@ -214,6 +222,7 @@
 
   #folderTree .folder-count-badge {
     background: transparent !important;
+    border: 0 !important;
     color: inherit !important;
     font-weight: 400 !important;
   }
@@ -221,6 +230,12 @@
   #folderTree .mode-container {
     border: 0 !important;
     padding-block: 12px 6px !important;
+    margin-inline: 0 12px !important;
+    align-items: center !important;
+  }
+
+  #folderTree .mode-container > .mode-name {
+    font-weight: 400 !important;
   }
 
   #folderTree > li:first-child > .mode-container {

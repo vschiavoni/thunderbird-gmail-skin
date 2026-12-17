@@ -1495,7 +1495,6 @@ test('extractMimeBody skips padding-only text/plain, localMessagePreview bypasse
   assert.equal(ready2,1,'subsequent preview continues after stalled fetch timeout');
   queue.close();
 });
-
 test('native checkbox and star titles are shortened independently of indicators', () => {
   const checkbox = {title:'Select the current row'};
   scope.shortenInboxTitle({target:{closest: selector => selector === '.tree-view-row-select-checkbox' ? checkbox : null}});
@@ -1521,4 +1520,20 @@ test('subject hover removes the native cell title even after row recycling', () 
     assert.equal(attrs.get('aria-label'), 'Subject');
     assert.equal(target.title, 'Archive conversation');
   }
+});
+
+test('sidebar folderTree uses static uniform density independent of message-list density',()=>{
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const inspired=fs.readFileSync(path.join(__dirname,'..','chrome','gmail-inspired.css'),'utf8');
+  const columns=fs.readFileSync(path.join(__dirname,'..','chrome','gmail-columns.css'),'utf8');
+  assert.match(inspired,/#folderTree\s*\{[^}]*--list-item-min-height:\s*29px\s*;/);
+  assert.match(inspired,/#folderTree\s+\.container\s*\{[^}]*min-block-size:\s*max\(1\.8em,\s*var\(--list-item-min-height\)\)\s*!important/);
+  assert.match(inspired,/#folderTree\s+\.folder-count-badge\s*\{[^}]*border:\s*0\s*!important/);
+  assert.match(inspired,/#folderTree\s+\.mode-container\s*>\s*\.mode-name\s*\{[^}]*font-weight:\s*400\s*!important/);
+  assert.doesNotMatch(inspired,/data-gm-density[^\n]*#folderTree/);
+  assert.doesNotMatch(columns,/data-gm-density[^\n]*#folderTree/);
+  assert.match(columns,/\[data-gm-folder-icons\]\s+#folderTree[^}]*inline-size:\s*18px\s*!important/);
+  assert.match(columns,/\[data-mode="tags"\]\s*>\s*\.mode-container\s*>\s*\.mode-button\s*\{[^}]*inline-size:\s*24px\s*!important/);
+  assert.doesNotMatch(columns,/calc\(var\(--list-item-min-height\)\s*-\s*2px\)/);
 });
