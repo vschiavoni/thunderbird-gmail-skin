@@ -259,12 +259,25 @@ function installConsecutiveInboxRows(win,tree){
     frame=null;
     const view=win.gDBView;
     const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
+    const groupedIds=new Map();
+    const messageId=h=>h.messageId || (h.folder?.URI && h.messageKey!=null ? independentMessageKey(h) : h);
     let run=[],lastKey=null;
     function finish(){
       for(const [offset,row] of run.entries()){
         row.toggleAttribute('data-gm-folded-member',offset>0);
         if(offset===0 && run.length>1){
-          const count=run.reduce((total,member)=>total+Math.max(1,nativeThreadMessages(view,member.index).length),0);
+          // Each lookup covers one root. Keep the union for the visible row,
+          // including native children while other roots are still resolving.
+          const ids=new Set();
+          for(const member of run){
+            const header=view.getMsgHdrAt(member.index);
+            const resolved=member._gmResolvedConversation;
+            const messages=resolved?.some(h=>messageId(h)===messageId(header))
+              ? resolved : nativeThreadMessages(view,member.index);
+            for(const h of messages.length ? messages : [header])ids.add(messageId(h));
+          }
+          groupedIds.set(row,ids);
+          const count=ids.size;
           row.dataset.gmRunCount=String(count);
           renderThreadCount(win,row,count);
         }else if(row.dataset.gmRunCount){
@@ -290,16 +303,19 @@ function installConsecutiveInboxRows(win,tree){
     // Resolved membership can join roots separated by other conversations.
     const owners=new Map();
     for(const row of rows){
+      const group=groupedIds.get(row);
       const messages=row._gmResolvedConversation;
-      if(!messages?.length)continue;
-      let header;try{header=view.getMsgHdrAt(row.index)}catch(_){continue;}
-      if(!messages.some(h=>independentMessageKey(h)===independentMessageKey(header)))continue;
-      const ids=messages.map(h=>h.messageId || independentMessageKey(h));
+      if(!group){
+        if(!messages?.length)continue;
+        let header;try{header=view.getMsgHdrAt(row.index)}catch(_){continue;}
+        if(!messages.some(h=>independentMessageKey(h)===independentMessageKey(header)))continue;
+      }
+      const ids=group ? [...group] : messages.map(messageId);
       const owner=ids.map(id=>owners.get(id)).find(Boolean);
       if(owner){row.toggleAttribute('data-gm-folded-member',true);}
       else{
         for(const id of ids)owners.set(id,row);
-        row.dataset.gmRunCount=String(messages.length);renderThreadCount(win,row,messages.length);
+        if(!group){row.dataset.gmRunCount=String(ids.length);renderThreadCount(win,row,ids.length);}
       }
     }
   }
@@ -1961,6 +1977,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       ? Array.from(globalThis.MailServices?.accounts?.allIdentities || [], identity => identity.email?.toLowerCase()).filter(Boolean)
       : []);
     tree.toggleAttribute?.('data-gm-personal-indicators', personalIndicators);
+    reader?.refreshLabels?.();
     for (const row of tree.querySelectorAll('tr.table-layout')) renderPersonalIndicator(row);
   }
   setPersonalIndicators(personalIndicators);

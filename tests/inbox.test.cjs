@@ -1522,3 +1522,34 @@ test('subject hover removes the native cell title even after row recycling', () 
     assert.equal(target.title, 'Archive conversation');
   }
 });
+
+test('two folded notifications keep their count after individual lookups and selection redraws',()=>{
+  let draw;
+  const headers=[1,2].map(messageKey=>({messageKey,messageId:'id'+messageKey,author:'sbb@example.org',
+    mime2DecodedSubject:'Your online purchase',folder:{URI:'inbox'}}));
+  const rows=headers.map((_,index)=>{
+    let badge;
+    const sender={append(node){badge=node;node.parentNode=sender;node.remove=()=>{badge=null;};}};
+    return {index,dataset:{},hasAttribute:()=>false,toggleAttribute(_,value){this.folded=value;},
+      querySelector:selector=>selector==='.gm-thread-count'?badge:sender,get badge(){return badge;}};
+  });
+  const tree={querySelectorAll:()=>rows,addEventListener(){},removeEventListener(){}};
+  const win={document:{createElement:()=>({})},gDBView:{getMsgHdrAt:i=>headers[i]},
+    requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class {observe(){} disconnect(){}}};
+  const saved=scope.MailServices;
+  scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
+  try {
+    const controller=scope.installConsecutiveInboxRows(win,tree);
+    controller.schedule();draw();
+    assert.equal(rows[0].badge.textContent,'2');
+    rows.forEach((row,i)=>{row._gmResolvedConversation=[headers[i]];});
+    controller.schedule();draw();
+    assert.equal(rows[1].folded,true);
+    assert.equal(rows[0].badge?.textContent,'2');
+    scope.renderThreadCount(win,rows[0],1);
+    assert.equal(rows[0].badge?.textContent,'2');
+    rows[0]._gmResolvedConversation=headers;
+    controller.schedule();draw();
+    assert.equal(rows[0].badge?.textContent,'2');
+  } finally {scope.MailServices=saved;}
+});
