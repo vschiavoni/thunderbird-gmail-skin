@@ -14,6 +14,8 @@ test('two-key shortcuts expire, reset on typing and disabling, and preserve unha
  router.handle(event('g'));router.handle(event('i'));assert.equal(actions.at(-1),'folder-inbox');
  router.handle(event('*'));router.handle(event('u'));assert.equal(actions.at(-1),'select-unread');
  router.handle(event('g'));time=1001;router.handle(event('i'));assert.equal(actions.length,2);
+ router.handle(event('g'));router.handle(event('a'));assert.equal(actions.at(-1),'folder-all-mail');
+ router.handle(event('g'));router.handle(event('s'));assert.equal(actions.at(-1),'folder-starred');
  router.handle(event('*'));router.handle(event('a',{target:{isContentEditable:true}}));router.handle(event('r'));assert.equal(actions.at(-1),'reply');
  router.handle(event('g'));s.gmailShortcutsEnabled=false;router.handle(event('t'));s.gmailShortcutsEnabled=true;router.handle(event('d'));assert.notEqual(actions.at(-1),'folder-drafts');
  const e=event('z');assert.equal(router.handle(e),false);assert.equal(e.prevented,undefined);

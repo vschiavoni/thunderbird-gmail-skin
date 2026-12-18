@@ -4,7 +4,7 @@
 function isReadingClick(event) {
   return event.button === 0 && !event.ctrlKey && !event.metaKey &&
     !event.shiftKey && !event.altKey &&
-    !event.target.closest('button, input, a, .button-column, .select-column, .selectcol-column, .twisty, .gm-reading-toolbar, [data-gm-label-link]');
+    !event.target.closest('button, input, a, .button-column, .select-column, .selectcol-column, .twisty, .gm-reading-toolbar, [data-gm-label-link], [data-gm-folder-link]');
 }
 
 function readingMessageWasMoved(previous, move, messages) {
@@ -773,9 +773,16 @@ function installReadingMode(win) {
   }
   picker.append(heading, scopeNote, searchBox, tagList, empty, footer); tagPopup.append(picker);
   let pickerMessages = [], pickerSelection = [], pickerTags = [], pickerOpen = false, returnFocus = null;
-  let pickerConversation = null, pickerMessage = null;
+  let pickerConversation = null, pickerMessage = null, pickerGmailServer = null;
   const pendingLabels=new Map();
   const pickerOptions=new Map();
+  function resolvePickerTags() {
+    pickerGmailServer = typeof singleGmailLabelServer === 'function' ? singleGmailLabelServer(pickerMessages) : null;
+    if (pickerGmailServer && typeof gmailAccountLabelFolders === 'function') {
+      return gmailAccountLabelFolders(pickerGmailServer, Ci.nsMsgFolderFlags, MailServices, Services.prefs);
+    }
+    return MailServices.tags.getAllTags();
+  }
   function conversationDocument() {
     if (!active) return null;
     if (useIndependent) return independent;
@@ -794,6 +801,22 @@ function installReadingMode(win) {
     } catch (_) { return null; }
   }
   function applyPickerLabel(key, add, messages=pickerMessages) {
+    if (pickerGmailServer && typeof applyGmailFolderLabel === 'function') {
+      const target = pickerTags.find(tag => tag.key === key)?.folder || MailServices.folderLookup?.getFolderForURL?.(key);
+      if (target) {
+        applyGmailFolderLabel(
+          pickerMessage ? [pickerMessage] : messages,
+          target,
+          add,
+          MailServices,
+          Ci.nsMsgFolderFlags,
+          win,
+          () => { if (pickerMessage || pickerConversation) independent?.refresh?.(); }
+        );
+      }
+      if (pickerMessage || pickerConversation) independent?.refresh?.();
+      return;
+    }
     if(pickerMessage){
       applyMessageLabels([pickerMessage],key,add,win,()=>independent.refresh());
       independent.refresh();
@@ -821,7 +844,9 @@ function installReadingMode(win) {
       const checkbox = doc.createElement('input'); checkbox.type = 'checkbox';
       pickerOptions.set(checkbox,tag.key);
       if(pickerOptions.size===1)row.setAttribute('data-gm-first-label','true');
-      const state = labelAssignmentState(tag, pickerMessages);
+      const state = pickerGmailServer && tag.folder && typeof gmailFolderLabelState === 'function'
+        ? gmailFolderLabelState(tag.folder, pickerMessages)
+        : labelAssignmentState(tag, pickerMessages);
       checkbox.checked = pendingLabels.has(tag.key)?pendingLabels.get(tag.key):state.checked; checkbox.indeterminate = !pendingLabels.has(tag.key) && state.mixed;
       checkbox.setAttribute('aria-label', tag.tag);
       const name = doc.createElement('span'); name.textContent = tag.tag;
@@ -860,14 +885,14 @@ function installReadingMode(win) {
       tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false); return;
     }
     search.disabled = false; gmBindValue(empty, "textContent", () => gmText("No matching labels"));
-    pickerTags = MailServices.tags.getAllTags();
+    pickerTags = resolvePickerTags();
     returnFocus = doc.activeElement; search.value = ''; renderTags();
     tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false);
   }
   function sentLabelScopeReady(){
     if(closed || !pickerOpen || !active || !useIndependent || pickerConversation!==independent || pickerMessages.length)return;
     const messages=independent?.getMessages();if(!messages?.length)return;
-    pickerMessages=messages;pickerTags=MailServices.tags.getAllTags();search.disabled=false;
+    pickerMessages=messages;pickerTags=resolvePickerTags();search.disabled=false;
     gmBindValue(empty,'textContent',()=>gmText('No matching labels'));renderTags();search.focus();
   }
   win.addEventListener('gm-conversation-messages-changed',sentLabelScopeReady);
@@ -900,7 +925,9 @@ function installReadingMode(win) {
   }
   function renderParents(){
     const previous=parent.value,query=parentSearch.value.trim().normalize('NFC').toLocaleLowerCase();
-    const matches=nestedLabelRows(MailServices.tags.getAllTags()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
+    const matches=applyNewLabel && pickerGmailServer
+      ? pickerTags.filter(entry=>entry.tag.normalize('NFC').toLocaleLowerCase().includes(query)).map(entry=>({path:entry.tag}))
+      : nestedLabelRows(MailServices.tags.getAllTags()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
     parent.replaceChildren();
     const placeholder=doc.createElement('option');placeholder.value='';placeholder.disabled=true;
     gmBindValue(placeholder,'textContent',()=>gmText(matches.length?'Choose a parent label':'No matching labels'));parent.append(placeholder);
@@ -922,6 +949,24 @@ function installReadingMode(win) {
     event.preventDefault();
     if(applyNewLabel && !sameSelection()){error.hidden=false;gmBindValue(error, "textContent", () => gmText("Message selection changed. Close this panel and try again."));return;}
     try {
+      if (applyNewLabel && pickerGmailServer) {
+        const leaf = newName.value.trim();
+        if (!leaf || leaf.includes('/')) throw new Error(gmText("Invalid label name."));
+        const parentFolder = nest.checked && parent.value
+          ? pickerTags.find(entry => entry.tag === parent.value)?.folder
+          : pickerGmailServer.rootFolder;
+        if (!parentFolder) throw new Error(gmText("Choose a parent label"));
+        if (!parentFolder.containsChildNamed?.(leaf)) {
+          parentFolder.createSubfolder?.(leaf, win.msgWindow || null);
+        }
+        const createdFolder = parentFolder.getChildNamed?.(leaf) || null;
+        if (createdFolder) {
+          pickerTags = resolvePickerTags();
+          applyPickerLabel(createdFolder.URI, true);
+        }
+        createPopup.hidePopup();
+        return;
+      }
       const path=nestedLabelName(newName.value,nest.checked?parent.value:'',MailServices.tags.getAllTags());
       MailServices.tags.addTag(path,'','');
       if(applyNewLabel)applyPickerLabel(MailServices.tags.getKeyForTag(path),true);
@@ -979,14 +1024,24 @@ function installReadingMode(win) {
         // Resolve membership and exact physical copies once, not once per
         // checked label. Keep single-message Tag scoped to that message.
         const scope=pickerMessage ? [pickerMessage] : conversationLabelScope(messages);
-        const physical= pendingLabels.size ? conversationPhysicalMessages(scope) : [];
-        runLabelUpdates(()=>{
-          for(const [key,add] of pendingLabels){
-            applyMessageLabels(physical,key,add,win,()=>independent?.refresh?.(),true);
+        if (pickerGmailServer && typeof applyGmailFolderLabel === 'function') {
+          const refresh = () => { if (pickerConversation) independent?.refresh?.(); };
+          for (const [key, add] of pendingLabels) {
+            const target = pickerTags.find(tag => tag.key === key)?.folder || MailServices.folderLookup?.getFolderForURL?.(key);
+            if (target) applyGmailFolderLabel(scope, target, add, MailServices, Ci.nsMsgFolderFlags, win, refresh);
             pendingLabels.delete(key);
           }
-          if(pickerConversation)independent?.refresh?.();
-        });
+          refresh();
+        } else {
+          const physical= pendingLabels.size ? conversationPhysicalMessages(scope) : [];
+          runLabelUpdates(()=>{
+            for(const [key,add] of pendingLabels){
+              applyMessageLabels(physical,key,add,win,()=>independent?.refresh?.(),true);
+              pendingLabels.delete(key);
+            }
+            if(pickerConversation)independent?.refresh?.();
+          });
+        }
         tagPopup.hidePopup();
       }catch(error){
         renderTags();
@@ -1081,7 +1136,7 @@ function installReadingMode(win) {
             [accel+' + Enter','Send'],[accel+' + Shift + c / b','Show Cc / Bcc'],[accel+' + Shift + f','Focus From']]],
           ['Navigation',[
             ['/','Search'],['j / k','Next / Previous conversation'],['o / Enter','Open conversation'],['u','Return to list'],
-            ['n / p','Next / Previous message'],['; / :','Expand / Collapse all messages'],['g then i / t / d','Inbox / Sent / Drafts'],['g then n / p','Next / Previous page']]],
+            ['n / p','Next / Previous message'],['; / :','Expand / Collapse all messages'],['g then i / t / d / a','Inbox / Sent / Drafts / All Mail'],['g then n / p','Next / Previous page']]],
           ['Actions',[
             ['e','Archive'],['#','Delete'],['!','Mark as spam'],['s','Toggle star'],['Shift + i / u','Mark as read / unread'],
             ['l / v','Labels / Move to'],['b','Snooze'],['z','Undo'],[',','Focus toolbar']]],
@@ -1130,7 +1185,14 @@ function installReadingMode(win) {
     }
     if(action.startsWith('folder-')){
       const name=action.slice(7),flags={inbox:Ci.nsMsgFolderFlags.Inbox,sent:Ci.nsMsgFolderFlags.SentMail,drafts:Ci.nsMsgFolderFlags.Drafts};
-      const folder=win.gFolder?.server?.rootFolder?.getFolderWithFlags(flags[name]);
+      const server=(typeof thunderGAllMail!=='undefined'?thunderGAllMail?.serverForFolder?.(win.gFolder):null)
+        ||(typeof thunderGStarred!=='undefined'?thunderGStarred?.serverForFolder?.(win.gFolder):null)
+        ||win.gFolder?.server;
+      const folder=name==='all-mail'
+        ?(typeof thunderGAllMail!=='undefined'?(thunderGAllMail?.folderForServer?.(server)||thunderGAllMail?.unifiedFolder?.()):null)
+        :name==='starred'
+          ?(typeof thunderGStarred!=='undefined'?(thunderGStarred?.folderForServer?.(server)||thunderGStarred?.unifiedFolder?.()):null)
+          :server?.rootFolder?.getFolderWithFlags(flags[name]);
       if(folder){leave(false);win.displayFolder(folder.URI);}return true;
     }
     if(action==='toolbar'){(toolbar.hidden?doc.querySelector('.gm-inbox-select-group input'):back)?.focus();return true;}

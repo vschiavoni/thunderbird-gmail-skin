@@ -358,6 +358,52 @@ function installGmailContextMenu(win, options = {}) {
     }
   }
 
+  function createGmailLabelSubmenu(gmailServer, headers) {
+    if (!gmailServer || typeof gmailAccountLabelFolders !== 'function') return null;
+    const menu = doc.createXULElement ? doc.createXULElement('menu') : doc.createElement('menu');
+    menu.setAttribute('id', 'gm-context-gmail-labels');
+    menu.setAttribute('class', 'menu-iconic gm-context-item gm-context-custom');
+    menu.setAttribute('label', gmText('Label as'));
+    menu.setAttribute('data-gm-icon', 'label');
+    const subPopup = doc.createXULElement ? doc.createXULElement('menupopup') : doc.createElement('menupopup');
+    let populated = false;
+    function populate() {
+      if (populated) return;
+      populated = true;
+      subPopup.replaceChildren?.();
+      const items = gmailAccountLabelFolders(gmailServer, flags, mail);
+      if (!items.length) {
+        const emptyItem = doc.createXULElement ? doc.createXULElement('menuitem') : doc.createElement('menuitem');
+        emptyItem.setAttribute('label', gmText('No matching labels'));
+        emptyItem.setAttribute('disabled', 'true');
+        subPopup.append(emptyItem);
+        return;
+      }
+      for (const entry of items) {
+        const item = doc.createXULElement ? doc.createXULElement('menuitem') : doc.createElement('menuitem');
+        item.setAttribute('type', 'checkbox');
+        item.setAttribute('closemenu', 'none');
+        item.setAttribute('label', entry.label);
+        item.setAttribute('data-gm-folder-uri', entry.URI);
+        const state = typeof gmailFolderLabelState === 'function' ? gmailFolderLabelState(entry.folder, headers) : { checked: false, mixed: false };
+        let isChecked = Boolean(state.checked || state.mixed);
+        if (isChecked) item.setAttribute('checked', 'true');
+        item.addEventListener('command', () => {
+          isChecked = !isChecked;
+          if (isChecked) item.setAttribute('checked', 'true');
+          else item.removeAttribute('checked');
+          if (typeof applyGmailFolderLabel === 'function') {
+            applyGmailFolderLabel(headers, entry.folder, isChecked, mail, flags, win);
+          }
+        });
+        subPopup.append(item);
+      }
+    }
+    subPopup.addEventListener?.('popupshowing', populate);
+    menu.append(subPopup);
+    return menu;
+  }
+
   function adaptNativeSubmenu(id, label, iconName, modifiedMenus) {
     const el = doc.getElementById(id);
     if (!el || el.hidden) return null;
@@ -484,7 +530,10 @@ function installGmailContextMenu(win, options = {}) {
     }
 
     const moveMenu = ready ? adaptNativeSubmenu('mailContext-moveMenu', gmText('Move to'), 'move_to', modifiedMenus) : null;
-    const tagMenu = ready ? adaptNativeSubmenu('mailContext-tags', gmText('Label as'), 'label', modifiedMenus) : null;
+    const gmailServer = ready && typeof singleGmailLabelServer === 'function' ? singleGmailLabelServer(headers) : null;
+    const tagMenu = ready
+      ? (gmailServer ? createGmailLabelSubmenu(gmailServer, headers) : adaptNativeSubmenu('mailContext-tags', gmText('Label as'), 'label', modifiedMenus))
+      : null;
     const muteItem = createMenuItem({
       id: 'gm-context-mute',
       label: isIgnored ? gmText('Unmute') : gmText('Mute'),

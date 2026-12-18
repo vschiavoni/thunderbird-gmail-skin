@@ -64,3 +64,67 @@ function returnFromNativeLabelView(pane){
   pane.dispatchEvent(new pane.CustomEvent('gm-label-navigation'));
   return true;
 }
+
+function openNativeFolderView(source, folderURI) {
+  if (!folderURI) throw new Error(gmText("The folder view is unavailable."));
+  const main = source.browsingContext?.topChromeWindow || source;
+  const tabmail = main.document.getElementById('tabmail');
+  if (!tabmail) throw new Error(gmText("The mail window is unavailable."));
+  let pane = tabmail.currentAbout3Pane;
+  if (!pane) {
+    const tab = tabmail.tabInfo.find(item => item.chromeBrowser?.contentWindow?.document?.documentURI === 'about:3pane');
+    if (tab) { tabmail.switchToTab(tab); pane = tab.chromeBrowser.contentWindow; }
+  }
+  if (!pane) throw new Error(gmText("Open a mail tab first."));
+  const previousURI = pane.gFolder?.URI;
+  if (previousURI && previousURI !== folderURI) {
+    const history = pane._gmLabelHistory ||= [];
+    history.push({ uri: previousURI, filters: { ...pane.quickFilterBar?.filterer?.filterValues } });
+  }
+  pane.dispatchEvent(new pane.CustomEvent('gm-open-label-view'));
+  const bar = pane.quickFilterBar, filter = bar?.filterer;
+  if (filter?.clear) {
+    const sticky = filter.filterValues?.sticky;
+    filter.clear();
+    if (sticky) filter.setFilterValue('sticky', sticky);
+    bar.updateSearch();
+    bar.reflectFiltererState();
+  }
+  pane.displayFolder(folderURI);
+  pane.dispatchEvent(new pane.CustomEvent('gm-label-navigation'));
+  return folderURI;
+}
+
+function bindFolderNavigation(node, folder, win, navigate = openNativeFolderView) {
+  const label = folder.label || folder.name || '';
+  const previous = {};
+  for (const attr of ['role', 'tabindex', 'title', 'data-gm-folder-link']) previous[attr] = node.getAttribute?.(attr) ?? null;
+  const cursor = node.style.cursor;
+  node.setAttribute('data-gm-folder-link', folder.URI);
+  node.setAttribute('role', 'link');
+  node.setAttribute('tabindex', '0');
+  gmBindValue(node, 'title', () => folder.isInbox ? gmText("Open Inbox") : gmText("Open $1", label));
+  node.style.cursor = 'pointer';
+  function click(event) {
+    if (event.target?.closest?.('button,.tag-x,.tag-remove,.gm-remove-message-tag')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    event.stopPropagation();
+    try { navigate(win, folder.URI); } catch (error) { console.error(gmText("Open folder view:"), error); }
+  }
+  function keydown(event) {
+    if (event.target !== node || !['Enter', ' '].includes(event.key)) return;
+    click(event);
+  }
+  node.addEventListener('click', click, true);
+  node.addEventListener('keydown', keydown, true);
+  return () => {
+    node.removeEventListener('click', click, true);
+    node.removeEventListener('keydown', keydown, true);
+    for (const [attr, value] of Object.entries(previous)) {
+      if (value === null) node.removeAttribute(attr);
+      else node.setAttribute(attr, value);
+    }
+    node.style.cursor = cursor;
+  };
+}
