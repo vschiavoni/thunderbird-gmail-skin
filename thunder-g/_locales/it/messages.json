@@ -1,60 +1,172 @@
 {
-  "email_markup": {"message": "Abilita il supporto per il markup delle email"},
-  "email_markup_help": {"message": "Mostra riepiloghi e pulsanti di azione dai dati JSON-LD e Microdata dei messaggi. Thunder-G elabora il markup in locale. Disattivato per impostazione predefinita."},
-  "markup_order": {"message": "Ordine"},
-  "markup_order_number": {"message": "Numero ordine"},
-  "markup_merchant": {"message": "Venditore"},
-  "markup_status": {"message": "Stato"},
-  "markup_delivery": {"message": "Consegna"},
-  "markup_tracking_number": {"message": "Numero di tracciamento"},
-  "markup_carrier": {"message": "Corriere"},
-  "markup_expected_delivery": {"message": "Consegna prevista"},
-  "markup_invoice": {"message": "Fattura"},
-  "markup_provider": {"message": "Fornitore"},
-  "markup_amount_due": {"message": "Importo dovuto"},
-  "markup_due_date": {"message": "Scadenza"},
-  "markup_bus_reservation": {"message": "Prenotazione autobus"},
-  "markup_route": {"message": "Tratta"},
-  "markup_departure": {"message": "Partenza"},
-  "markup_event_reservation": {"message": "Prenotazione evento"},
-  "markup_event": {"message": "Evento"},
-  "markup_starts": {"message": "Inizio"},
-  "markup_venue": {"message": "Luogo"},
-  "markup_flight_reservation": {"message": "Prenotazione volo"},
-  "markup_flight": {"message": "Volo"},
-  "markup_airline": {"message": "Compagnia aerea"},
-  "markup_hotel_reservation": {"message": "Prenotazione hotel"},
-  "markup_hotel": {"message": "Hotel"},
-  "markup_check_in_time": {"message": "Check-in"},
-  "markup_check_out": {"message": "Check-out"},
-  "markup_car_rental": {"message": "Noleggio auto"},
-  "markup_car": {"message": "Auto"},
-  "markup_pickup": {"message": "Ritiro"},
-  "markup_pickup_time": {"message": "Ora del ritiro"},
-  "markup_return_time": {"message": "Ora di riconsegna"},
-  "markup_restaurant_reservation": {"message": "Prenotazione al ristorante"},
-  "markup_restaurant": {"message": "Ristorante"},
-  "markup_party_size": {"message": "Numero di persone"},
-  "markup_train_reservation": {"message": "Prenotazione treno"},
-  "markup_train": {"message": "Treno"},
-  "markup_reservation_number": {"message": "Numero di prenotazione"},
-  "markup_view_details": {"message": "Mostra dettagli"},
-  "markup_view_order": {"message": "Vedi ordine"},
-  "markup_track_package": {"message": "Traccia il pacco"},
-  "markup_check_in": {"message": "Fai il check-in"},
-  "markup_structured_details_from_this_email": {"message": "Dati strutturati di questa email"},
-  "markup_total": {"message": "Totale"},
-  "markup_processing": {"message": "In elaborazione"},
-  "markup_delivered": {"message": "Consegnato"},
-  "markup_in_transit": {"message": "In transito"},
-  "markup_cancelled": {"message": "Annullato"},
-  "markup_returned": {"message": "Restituito"},
-  "markup_pickup_available": {"message": "Disponibile per il ritiro"},
-  "markup_problem": {"message": "Problema"},
-  "markup_due": {"message": "Da pagare"},
-  "markup_complete": {"message": "Completato"},
-  "markup_past_due": {"message": "Scaduto"},
-  "markup_declined": {"message": "Rifiutato"},
+  "email_markup": {
+    "message": "Abilita il supporto per il markup delle email"
+  },
+  "email_markup_help": {
+    "message": "Mostra riepiloghi e pulsanti di azione dai dati JSON-LD e Microdata dei messaggi. Thunder-G elabora il markup in locale. Disattivato per impostazione predefinita."
+  },
+  "markup_order": {
+    "message": "Ordine"
+  },
+  "markup_order_number": {
+    "message": "Numero ordine"
+  },
+  "markup_merchant": {
+    "message": "Venditore"
+  },
+  "markup_status": {
+    "message": "Stato"
+  },
+  "markup_delivery": {
+    "message": "Consegna"
+  },
+  "markup_tracking_number": {
+    "message": "Numero di tracciamento"
+  },
+  "markup_carrier": {
+    "message": "Corriere"
+  },
+  "markup_expected_delivery": {
+    "message": "Consegna prevista"
+  },
+  "markup_invoice": {
+    "message": "Fattura"
+  },
+  "markup_provider": {
+    "message": "Fornitore"
+  },
+  "markup_amount_due": {
+    "message": "Importo dovuto"
+  },
+  "markup_due_date": {
+    "message": "Scadenza"
+  },
+  "markup_bus_reservation": {
+    "message": "Prenotazione autobus"
+  },
+  "markup_route": {
+    "message": "Tratta"
+  },
+  "markup_departure": {
+    "message": "Partenza"
+  },
+  "markup_event_reservation": {
+    "message": "Prenotazione evento"
+  },
+  "markup_event": {
+    "message": "Evento"
+  },
+  "markup_starts": {
+    "message": "Inizio"
+  },
+  "markup_venue": {
+    "message": "Luogo"
+  },
+  "markup_flight_reservation": {
+    "message": "Prenotazione volo"
+  },
+  "markup_flight": {
+    "message": "Volo"
+  },
+  "markup_airline": {
+    "message": "Compagnia aerea"
+  },
+  "markup_hotel_reservation": {
+    "message": "Prenotazione hotel"
+  },
+  "markup_hotel": {
+    "message": "Hotel"
+  },
+  "markup_check_in_time": {
+    "message": "Check-in"
+  },
+  "markup_check_out": {
+    "message": "Check-out"
+  },
+  "markup_car_rental": {
+    "message": "Noleggio auto"
+  },
+  "markup_car": {
+    "message": "Auto"
+  },
+  "markup_pickup": {
+    "message": "Ritiro"
+  },
+  "markup_pickup_time": {
+    "message": "Ora del ritiro"
+  },
+  "markup_return_time": {
+    "message": "Ora di riconsegna"
+  },
+  "markup_restaurant_reservation": {
+    "message": "Prenotazione al ristorante"
+  },
+  "markup_restaurant": {
+    "message": "Ristorante"
+  },
+  "markup_party_size": {
+    "message": "Numero di persone"
+  },
+  "markup_train_reservation": {
+    "message": "Prenotazione treno"
+  },
+  "markup_train": {
+    "message": "Treno"
+  },
+  "markup_reservation_number": {
+    "message": "Numero di prenotazione"
+  },
+  "markup_view_details": {
+    "message": "Mostra dettagli"
+  },
+  "markup_view_order": {
+    "message": "Vedi ordine"
+  },
+  "markup_track_package": {
+    "message": "Traccia il pacco"
+  },
+  "markup_check_in": {
+    "message": "Fai il check-in"
+  },
+  "markup_structured_details_from_this_email": {
+    "message": "Dati strutturati di questa email"
+  },
+  "markup_total": {
+    "message": "Totale"
+  },
+  "markup_processing": {
+    "message": "In elaborazione"
+  },
+  "markup_delivered": {
+    "message": "Consegnato"
+  },
+  "markup_in_transit": {
+    "message": "In transito"
+  },
+  "markup_cancelled": {
+    "message": "Annullato"
+  },
+  "markup_returned": {
+    "message": "Restituito"
+  },
+  "markup_pickup_available": {
+    "message": "Disponibile per il ritiro"
+  },
+  "markup_problem": {
+    "message": "Problema"
+  },
+  "markup_due": {
+    "message": "Da pagare"
+  },
+  "markup_complete": {
+    "message": "Completato"
+  },
+  "markup_past_due": {
+    "message": "Scaduto"
+  },
+  "markup_declined": {
+    "message": "Rifiutato"
+  },
   "inbox_select_row": {
     "message": "Seleziona",
     "description": "Select"
@@ -97,7 +209,9 @@
   "conversation_preparation_help": {
     "message": "Prepara i metadati dopo una breve pausa del puntatore o della tastiera per aprire più velocemente le conversazioni. Richiede una cache di dimensione maggiore di zero. Non carica i corpi dei messaggi e non li segna come letti. Disattivato per impostazione predefinita; applicato immediatamente."
   },
-  "drop_files_here": {"message": "Trascina qui i file"},
+  "drop_files_here": {
+    "message": "Trascina qui i file"
+  },
   "conversation_cache_scope": {
     "message": "I conteggi includono tutte le viste di posta aperte. Il limite si applica a ogni vista. Svuotare la cache elimina le ricerche condivise, senza modificare i corpi dei messaggi o le conversazioni aperte."
   },
@@ -1719,7 +1833,7 @@
     "description": "Interface language"
   },
   "automatically_follow_thunderbird_s_language_choose_e_560b31b": {
-    "message": "Segui automaticamente la lingua di Thunderbird oppure scegli English o Italiano per Thunder-G. Le modifiche si applicano subito, indipendentemente dalla lingua di Thunderbird.",
+    "message": "Segui automaticamente la lingua di Thunderbird oppure scegli inglese, italiano o polacco per Thunder-G. Le modifiche si applicano subito, indipendentemente dalla lingua di Thunderbird.",
     "description": "Automatically follow Thunderbird’s language, or choose English or Italian for Thunder-G. Changes apply immediately, independently of Thunderbird’s language."
   },
   "automatic_thunderbird_language_6ebf246": {
@@ -2571,5 +2685,9 @@
   },
   "emails_selected_count": {
     "message": "$1 email selezionate"
+  },
+  "polski": {
+    "message": "Polski",
+    "description": "Polish language name"
   }
 }
