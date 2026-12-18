@@ -1329,7 +1329,7 @@ function installIndependentReader(win) {
   for(const [label,command,glyph] of [['Reply all','cmd_replyall','reply-all'],['Reply','cmd_replySender','reply'],['Forward','cmd_forwardInline','forward']]) {
     const button=text('button','',label);
     const icon=text('span','action-icon '+glyph,'');icon.setAttribute('aria-hidden','true');
-    button.replaceChildren(icon,gmBindAction(text('span','',''),'textContent',label));button.type='button';button.disabled=true;buttons.push(button);
+    button.replaceChildren(icon,gmBindValue(text('span','',''),'textContent',()=>gmText(label)));button.type='button';button.disabled=true;buttons.push(button);
     button.addEventListener('click',()=>runCommand(command));actions.append(button);
   }
   const footerObserver = observeReaderFooter(win, host, conversation, actions);
