@@ -4,10 +4,16 @@
 // leaves, instead of reading the whole Inbox on every check. The index is
 // rebuilt when its message count no longer matches the Inbox, or after a TTL,
 // so a missed notification cannot hide or invent a reply for long.
-function createSnoozeReplyIndex({now=()=>Date.now(),ttl=600000}={}) {
-  const accounts=new Map();
+function createSnoozeReplyIndex({now=()=>Date.now(),ttl=600000,chunkSize=200}={}) {
+  const accounts=new Map(),pending=new Map();
   const normalize=value=>String(value || '').replace(/^<|>$/g,'');
   const total=folder=>{try{return folder.getTotalMessages?.(false);}catch(_){return undefined;}};
+  function defaultYield(){
+    if(typeof Services!=='undefined'&&typeof Services.tm?.dispatchToMainThread==='function')
+      return new Promise(resolve=>Services.tm.dispatchToMainThread(resolve));
+    if(typeof setImmediate==='function')return new Promise(resolve=>setImmediate(resolve));
+    return Promise.resolve();
+  }
   function entry(header){
     return {key:header.messageKey,id:normalize(header.messageId),
       received:header.getUint32Property?.('dateReceived')||header.dateInSeconds};
@@ -20,16 +26,45 @@ function createSnoozeReplyIndex({now=()=>Date.now(),ttl=600000}={}) {
     }
     index.count++;
   }
+  function fresh(index,inbox){
+    const count=total(inbox);
+    return !!index && index.folder===inbox.URI && index.expires>now() && (!Number.isFinite(count) || index.count===count);
+  }
   return {
     references(account,inbox){
       let index=accounts.get(account);
-      const count=total(inbox);
-      if(!index || index.folder!==inbox.URI || index.expires<=now() || (Number.isFinite(count) && index.count!==count)){
+      if(!fresh(index,inbox)){
         index={folder:inbox.URI,references:new Map(),count:0,expires:now()+ttl};
         for(const header of inbox.messages)insert(index,header);
         accounts.set(account,index);
       }
       return index.references;
+    },
+    async referencesAsync(account,inbox,yieldControl=defaultYield){
+      const existing=accounts.get(account);
+      if(fresh(existing,inbox))return existing.references;
+      const active=pending.get(account);
+      if(active && active.folder===inbox.URI)return active.promise;
+      let cancelled=false;
+      const job={folder:inbox.URI,cancel(){cancelled=true;}};
+      job.promise=(async()=>{
+        const index={folder:inbox.URI,references:new Map(),count:0,expires:now()+ttl};
+        let visited=0,sliceStart=now();
+        for(const header of inbox.messages){
+          if(cancelled)return accounts.get(account)?.references || index.references;
+          insert(index,header);
+          if(++visited%chunkSize===0 || now()-sliceStart>=4){
+            await yieldControl();
+            if(cancelled)return accounts.get(account)?.references || index.references;
+            sliceStart=now();
+          }
+        }
+        index.expires=now()+ttl;
+        if(!cancelled)accounts.set(account,index);
+        return index.references;
+      })().finally(()=>{if(pending.get(account)===job)pending.delete(account);});
+      pending.set(account,job);
+      return job.promise;
     },
     add(account,header){
       const index=accounts.get(account);
@@ -51,7 +86,14 @@ function createSnoozeReplyIndex({now=()=>Date.now(),ttl=600000}={}) {
         if(!removed && header.numReferences)accounts.delete(account);
       }
     },
-    forget(account){if(account===undefined)accounts.clear();else accounts.delete(account);},
+    forget(account){
+      if(account===undefined){
+        for(const job of pending.values())job.cancel();
+        pending.clear();accounts.clear();
+      }else{
+        pending.get(account)?.cancel();pending.delete(account);accounts.delete(account);
+      }
+    },
     get size(){return accounts.size;},
   };
 }
@@ -312,7 +354,7 @@ function createNativeSnooze({onTiming=null}={}) {
         const ids=new Set(job.messages.filter(item=>item.account===message.account).map(item=>item.id));
         const inbox=serverFor(message).rootFolder.getFolderWithFlags(folderFlags.Inbox);
         if(!inbox)continue;
-        const references=replyIndex.references(message.account,inbox);
+        const references=await replyIndex.referencesAsync(message.account,inbox);
         for(const id of ids)if(references.get(id)?.some(reply=>reply.received>=Math.floor(job.created/1000)&&!ids.has(reply.id)))return true;
       }
       return false;

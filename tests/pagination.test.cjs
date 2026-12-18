@@ -305,3 +305,40 @@ test('interface zoom retains original viewer scales through weak references and 
  local.zoomMailInterface(root,'reduceSize');assert.equal(state.viewerRefs.size,1,'dead viewer bookkeeping is pruned');
  controller.close();assert.equal(root.docShell.contentViewer.fullZoom,1);assert.equal(state.viewerRefs.size,0);assert.equal(events.load,undefined);
 });
+
+test('large paginated folders paint page 1 from a bounded prefix and finish total counts in chunks',()=>{
+ const scheduled=[];
+ const view={rowCount:1200,numMsgsInView:1200,viewFlags:1,getFlagsAt:()=>0,getLevel:()=>0};
+ const barTarget={after(node){this.bar=node;}};
+ const tree={
+  parentNode:true,clientHeight:400,scrollTop:0,selectedIndices:[],
+  addEventListener(){},removeEventListener(){},append(){},dispatchEvent(){},
+  querySelectorAll:()=>[],getBoundingClientRect:()=>({top:0,right:800,left:0}),
+  scrollTo(){},setAttribute(){},removeAttribute(){},
+  _rowElementClass:{ROW_HEIGHT:40}
+ };
+ const nodes={threadPaneQuickFilterButton:barTarget,threadTree:tree};
+ const doc={
+  documentElement:{dir:'ltr',append(){}},head:{append(){}},
+  getElementById:id=>nodes[id]||null,querySelector:()=>null,querySelectorAll:()=>[],
+  createElement:tag=>({tag,style:{},children:[],setAttribute(){},addEventListener(){},removeEventListener(){},append(...a){this.children.push(...a);},remove(){}}),
+ };
+ const win={
+  document:doc,gDBView:view,
+  setTimeout(fn){scheduled.push(fn);return scheduled.length;},clearTimeout(){},
+  requestAnimationFrame(fn){fn();return 1;},cancelAnimationFrame(){},
+  addEventListener(){},removeEventListener(){},
+  MutationObserver:class{observe(){}disconnect(){}},
+  ResizeObserver:class{observe(){}disconnect(){}},
+  CustomEvent:class{constructor(t){this.type=t}}
+ };
+ const local=require('./localization-context.cjs').createContext();
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/pagination.js'),'utf8'),local);
+ const pages=local.installNativePagination(win,{selectIndices(){}});
+ pages.setSize(25);
+ assert.equal(tree._gmPageScrollLimits.max,25*40-400);
+ assert.equal(scheduled.length,1,'only the first page prefix was scanned before initial paint');
+ while(scheduled.length)scheduled.shift()();
+ assert.match(barTarget.bar.children[0].textContent,/1[\u2013-]25 of 1,?200/);
+ pages.close();
+});
