@@ -122,7 +122,7 @@ test('opening a specific conversation message expands and reveals that message w
   const f=readerFixture();const middle=f.prepare(message(2,'b','sent',2)),latest=f.prepare(message(3,'c','sent',3));
   f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>[latest,f.anchor,middle][i]})};
   await f.reader.open(f.anchor,{focusMessage:true});f.flush();
-  assert.equal(f.cards.children.length,3);assert.equal(f.conversation.children.find(node=>node.className==='status').textContent,'3 messages');
+  assert.equal(f.cards.children.length,3);assert.equal(f.conversation.children.find(node=>node.className==='status').textContent,'');assert.equal(f.conversation.children.find(node=>node.className==='status').hidden,true);
   assert.equal(f.browsers.length,1,'only the selected message loads before it is sized');
   f.loaded(f.browsers[0]);f.flush();assert.equal(f.browsers.length,2,'latest reply starts after the selected body is ready');
   assert.equal(f.cards.children[0].children[1].hidden,false);assert.equal(f.cards.children[1].children[1].hidden,true);

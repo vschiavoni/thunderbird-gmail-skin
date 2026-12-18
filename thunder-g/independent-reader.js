@@ -1310,7 +1310,7 @@ function installIndependentReader(win) {
     }
     reconcilePendingReplies();
     if(!currentHeaders.length && pendingReplies.size){
-      status.textContent=gmCount('$1 message','$1 messages',pendingReplies.size);status.hidden=false;
+      status.textContent='';status.hidden=true;
       gmBindValue(status,'title',()=>gmText('Waiting for the saved Sent copy before applying labels.'));
     }
   }
@@ -1500,7 +1500,7 @@ function installIndependentReader(win) {
     if(hydration)preserveReaderPosition(host,hydration.card,()=>{card=buildCard(header,true,ticket,following,hydration)});
     else card=buildCard(header,true,ticket,following);
     updateActions();refreshTags();reconcilePendingReplies();
-    status.textContent=gmCount('$1 message','$1 messages',next.length);status.hidden=false;
+    status.textContent='';status.hidden=true;
     gmBindValue(status,'title',()=>gmText('Conversation includes the saved Sent message.'));notifyLabelScope();
     if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);
     if(hydration)return;
@@ -2456,8 +2456,8 @@ function installIndependentReader(win) {
         );
       if (!same) enrichConversation(result.messages, header, token, focusMessage);
       else updateActions();
-      status.textContent = gmCount('$1 message', '$1 messages', result.messages.length);
-      status.hidden = result.messages.length === 1;
+      status.textContent = '';
+      status.hidden = true;
       gmBindValue(status, 'title', () =>
         result.indexed
           ? ''
