@@ -61,3 +61,33 @@ test('Polish is included in experiment catalogs, page loading, settings persiste
  assert.equal((options.match(/\['en','it','pl'\]\.includes/g)||[]).length,2);
  assert.match(fs.readFileSync(path.join(root,'options.html'),'utf8'),/<option value="pl" data-i18n="polski">Polski<\/option>/);
 });
+
+test('Polish startup passes the real API language schema and reaches the skin startup',async()=>{
+ const schema=JSON.parse(fs.readFileSync(path.join(root,'experiments/schema.json'),'utf8'));
+ const languageParameter=schema.flatMap(namespace=>namespace.functions||[])
+  .find(method=>method.name==='setLanguage').parameters.find(parameter=>parameter.name==='language');
+ const calls=[],errors=[];
+ const inlineLabels={
+  onDkimRequest:{addListener(){}},
+  async setLanguage(language){
+   // Thunderbird enforces this schema before calling the experiment implementation.
+   if(!languageParameter.enum.includes(language))throw Error('Language rejected by API schema: '+language);
+   calls.push('language:'+language);
+  },
+  async setHideTodayPane(){},async setComposeAutosave(){},async setMessagesPerPage(){},
+  async setCompactConversations(){},async setIndependentReader(){},
+  async start(){calls.push('start');},
+ };
+ const scope=require('./localization-context.cjs').createContext({
+  console:{error(error){errors.push(String(error));}},
+  browser:{
+   i18n:{getUILanguage:()=> 'pl-PL'},runtime:{getURL:url=>'extension/'+url},inlineLabels,
+   storage:{local:{async get(defaults){return {...defaults};}},onChanged:{addListener(){}}},
+  },
+  fetch:async url=>({ok:true,json:async()=>catalogs[url.match(/_locales\/(\w+)\//)[1]]}),
+ });
+ await scope.ThunderGI18n.ready;
+ await vm.runInContext(fs.readFileSync(path.join(root,'background.js'),'utf8'),scope);
+ assert.deepEqual(errors,[],'Polish must not abort startup before styles are installed');
+ assert.deepEqual(calls,['language:pl','start']);
+});
