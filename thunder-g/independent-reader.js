@@ -782,6 +782,11 @@ function independentTagKey(event) {
     target?.isContentEditable || target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))return null;
   return /^[0-9]$/.test(event.key || '')?Number(event.key):null;
 }
+var hideUnavailableDkimEnabled=true;
+var independentDkimListeners=new Set();
+function shouldHideDkimStatus(dkimUnavailable,hideEnabled=hideUnavailableDkimEnabled){
+  return Boolean(dkimUnavailable && hideEnabled);
+}
 function independentDkimStatus(header, live) {
   let data=live;
   if(!data)try {data=JSON.parse(header.getStringProperty('dkim_verifier@pl-result') || 'null')}catch(_){}
@@ -1305,7 +1310,7 @@ function installIndependentReader(win) {
     }
     reconcilePendingReplies();
     if(!currentHeaders.length && pendingReplies.size){
-      status.textContent=gmCount('$1 message','$1 messages',pendingReplies.size);status.hidden=false;
+      status.textContent='';status.hidden=true;
       gmBindValue(status,'title',()=>gmText('Waiting for the saved Sent copy before applying labels.'));
     }
   }
@@ -1495,7 +1500,7 @@ function installIndependentReader(win) {
     if(hydration)preserveReaderPosition(host,hydration.card,()=>{card=buildCard(header,true,ticket,following,hydration)});
     else card=buildCard(header,true,ticket,following);
     updateActions();refreshTags();reconcilePendingReplies();
-    status.textContent=gmCount('$1 message','$1 messages',next.length);status.hidden=false;
+    status.textContent='';status.hidden=true;
     gmBindValue(status,'title',()=>gmText('Conversation includes the saved Sent message.'));notifyLabelScope();
     if(revealFrame!==null)win.cancelAnimationFrame(revealFrame);
     if(hydration)return;
@@ -1626,7 +1631,8 @@ function installIndependentReader(win) {
     }
     if(typeof independentBimiListeners!=='undefined'){independentBimiListeners.add(refreshBimi);cleanups.add(()=>{bimiTicket++;independentBimiListeners.delete(refreshBimi);});}
     let liveDkim=null,dkimPending=typeof verifyIndependentDkim==='function',dkimUnavailable=false;
-    function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ')}
+    function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ');dkim.hidden=shouldHideDkimStatus(dkimUnavailable,hideUnavailableDkimEnabled);}
+    independentDkimListeners.add(renderDkim);cleanups.add(()=>{independentDkimListeners.delete(renderDkim);});
     securityRenderers.add(renderDkim);renderDkim();meta.append(time,dkim);
     const recipientDetails=doc.createElement('details');recipientDetails.className='recipient-details';
     const recipientSummary=doc.createElement('summary');recipientSummary.className='recipient-summary';
@@ -2450,8 +2456,8 @@ function installIndependentReader(win) {
         );
       if (!same) enrichConversation(result.messages, header, token, focusMessage);
       else updateActions();
-      status.textContent = gmCount('$1 message', '$1 messages', result.messages.length);
-      status.hidden = result.messages.length === 1;
+      status.textContent = '';
+      status.hidden = true;
       gmBindValue(status, 'title', () =>
         result.indexed
           ? ''

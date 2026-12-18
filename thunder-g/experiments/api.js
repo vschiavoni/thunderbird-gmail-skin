@@ -884,6 +884,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         return()=>{Services.prefs.removeObserver('mail.addressDisplayFormat',observer);};
       }}).api(),
       async setRelativeHeaderDates(enabled){relativeHeaderDatesEnabled=enabled!==false;},
+      async setHideUnavailableDkim(enabled){hideUnavailableDkimEnabled=enabled!==false;for(const refresh of independentDkimListeners)refresh();},
       onOpenSettings: new ExtensionCommon.EventManager({context,name:'inlineLabels.onOpenSettings',register(fire){
         settingsFire=fire;return()=>{settingsFire=null;};
       }}).api(),
