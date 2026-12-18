@@ -224,7 +224,8 @@
             "type": "string",
             "enum": [
               "en",
-              "it"
+              "it",
+              "pl"
             ]
           }
         ]
