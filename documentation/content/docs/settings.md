@@ -15,8 +15,10 @@ macOS Dock icon settings.
 ## Interface language
 
 **Interface language** defaults to **Automatic (Thunderbird language)**. Italian
-Thunderbird locales use Italian; other locales fall back to English. Choose
-**English** or **Italiano** to override the application language for Thunder-G.
+and Polish Thunderbird locales use Italian and Polish respectively; other locales
+fall back to English. Choose **English**, **Italiano** or **Polski** to override
+the application language for Thunder-G. Polish uses Polish month names and a
+24-hour clock in the add-on's date/time displays.
 The preference stays after restart. Thunder-G controls translate immediately in existing mail windows, including
 selection menus, label dialogs and reply actions. Open drafts stay open.
 Native Thunderbird controls keep Thunderbird’s own language. User label names,

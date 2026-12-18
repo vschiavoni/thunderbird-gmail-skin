@@ -20,8 +20,9 @@ function gmSweepBindings(){
 var gmNodeBindings = new WeakMap();
 var gmLanguageListeners = new Set();
 function gmResolveLanguage(preference, uiLanguage = 'en') {
-  if (preference === 'en' || preference === 'it') return preference;
-  return /^it(?:[-_]|$)/i.test(uiLanguage) ? 'it' : 'en';
+  if (preference === 'en' || preference === 'it' || preference === 'pl') return preference;
+  const language = /^(it|pl)(?:[-_]|$)/i.exec(uiLanguage);
+  return language ? language[1].toLowerCase() : 'en';
 }
 function gmSetCatalogs(catalogs) {
   gmCatalogs = catalogs;
@@ -100,7 +101,7 @@ gmSetCatalogs(gmCatalogs);
 if (typeof browser !== 'undefined' && browser.runtime?.getURL && typeof fetch === 'function') {
   ThunderGI18n.ready = (async () => {
     const catalogs = {};
-    await Promise.allSettled(['en', 'it'].map(async language => {
+    await Promise.allSettled(['en', 'it', 'pl'].map(async language => {
       const response = await fetch(browser.runtime.getURL(`_locales/${language}/messages.json`));
       if (!response.ok) throw new Error(`Unable to load ${language} translations`);
       catalogs[language] = await response.json();

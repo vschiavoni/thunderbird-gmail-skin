@@ -410,14 +410,14 @@ const interfaceLanguage = document.getElementById('interface-language');
 interfaceLanguage.disabled = true;
 let savedLanguage = 'auto';
 browser.storage.local.get({interfaceLanguage:'auto'}).then(settings => {
-  savedLanguage = ['en','it'].includes(settings.interfaceLanguage) ? settings.interfaceLanguage : 'auto';
+  savedLanguage = ['en','it','pl'].includes(settings.interfaceLanguage) ? settings.interfaceLanguage : 'auto';
   interfaceLanguage.value = savedLanguage;
   interfaceLanguage.disabled = false;
 }).catch(() => reportStatus(gmText('Unable to load settings.')));
 interfaceLanguage.addEventListener('change', async () => {
   interfaceLanguage.disabled = true;
   try {
-    const value = ['en','it'].includes(interfaceLanguage.value) ? interfaceLanguage.value : 'auto';
+    const value = ['en','it','pl'].includes(interfaceLanguage.value) ? interfaceLanguage.value : 'auto';
     await browser.storage.local.set({interfaceLanguage:value});
     savedLanguage = value;
     ThunderGI18n.setPreference(value);

@@ -1719,7 +1719,7 @@
     "description": "Interface language"
   },
   "automatically_follow_thunderbird_s_language_choose_e_560b31b": {
-    "message": "Segui automaticamente la lingua di Thunderbird oppure scegli English o Italiano per Thunder-G. Le modifiche si applicano subito, indipendentemente dalla lingua di Thunderbird.",
+    "message": "Segui automaticamente la lingua di Thunderbird oppure scegli inglese, italiano o polacco per Thunder-G. Le modifiche si applicano subito, indipendentemente dalla lingua di Thunderbird.",
     "description": "Automatically follow Thunderbird’s language, or choose English or Italian for Thunder-G. Changes apply immediately, independently of Thunderbird’s language."
   },
   "automatic_thunderbird_language_6ebf246": {
@@ -2571,5 +2571,9 @@
   },
   "emails_selected_count": {
     "message": "$1 email selezionate"
+  },
+  "polski": {
+    "message": "Polski",
+    "description": "Polish language name"
   }
 }

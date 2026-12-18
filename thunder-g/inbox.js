@@ -437,8 +437,7 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     const target=header?draftRowTarget(header,win.gDBView,row.index,drafts,isDraft):null;
     markDraftRow(row,header,target);
     if(!target){clear(row);return;}
-    const locale=win.Services?.locale?.appLocaleAsBCP47 || win.navigator?.language || 'en';
-    const labelText=String(locale).toLowerCase().startsWith('it')?'Bozza':'Draft';
+    const labelText=gmText('Draft');
     const counterpart=draftCounterpart(ownDraft(header,target) || header);
     const existing=row.querySelector('.gm-sender-draft');
     if(existing){if(existing.textContent!==labelText)existing.textContent=labelText;showCounterpart(row.querySelector('.gm-draft-sender-content'),counterpart);return;}
@@ -548,9 +547,12 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
   const prefs=globalThis.Services?.prefs;
   const draftLocation={observe(_subject,_topic,name){if(String(name).endsWith('.draft_folder'))refresh();}};
   try{prefs?.addObserver('mail.identity.',draftLocation);}catch(_){}
+  const stopLanguage=gmOnLanguageChange(()=>{
+    for(const row of doc.querySelectorAll('#threadTree tr.table-layout'))render(row);
+  });
   refresh();
   return {render,refresh,openRow,getRowDraft,close(){
-    closed=true;rowUpdates?.close();generation++;if(timer!==null)win.clearTimeout(timer);
+    closed=true;stopLanguage();rowUpdates?.close();generation++;if(timer!==null)win.clearTimeout(timer);
     mail.mfn?.removeListener(listener);try{prefs?.removeObserver('mail.identity.',draftLocation);}catch(_){}
     for(const row of doc.querySelectorAll('#threadTree tr.table-layout'))clear(row);
     style.remove();drafts.clear();folders.clear();
