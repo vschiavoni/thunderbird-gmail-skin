@@ -72,7 +72,9 @@ function createSnoozeOrder() {
   function attach(win){
     let busy=false,lastView=null,lastSignature='',lastRevision=-1,lastFolder=null,mailRevision=0,lastMailRevision=0,pendingScan=null;
     const folderCache=new Map(),sortedFolders=new Map();
-    const signature=view=>[win.gFolder?.URI,view.rowCount,view.viewFlags,view.sortType,view.sortOrder,view.curCustomColumn,thunderGSnooze.orderRevision||0,mailRevision].join('|');
+    // Expanded threads change rowCount without adding messages to the view.
+    const messageCount=view=>view.numMsgsInView??view.rowCount;
+    const signature=view=>[win.gFolder?.URI,view.rowCount,messageCount(view),view.viewFlags,view.sortType,view.sortOrder,view.curCustomColumn,thunderGSnooze.orderRevision||0,mailRevision].join('|');
     function cancelScan(){
       if(pendingScan){win.clearTimeout?.(pendingScan.timer);pendingScan=null;}
     }
@@ -86,14 +88,16 @@ function createSnoozeOrder() {
     }
     function startChunkedScan(view,folder,threaded,revision,scanMailRevision){
       const folderURI=folder?.URI;
-      if(pendingScan&&pendingScan.view===view&&pendingScan.folderURI===folderURI&&pendingScan.revision===revision&&pendingScan.mailRevision===scanMailRevision)return;
+      const scanSignature=signature(view);
+      if(pendingScan?.view===view&&pendingScan.signature===scanSignature)return;
       cancelScan();
+      const count=messageCount(view),flags=view.viewFlags;
       let index=0,foundReturned=false;
       const mailRev=folderURI?(folderMailRevs.get(folderURI)||0):0;
       const entry=folderURI?threadCacheEntry(folderURI,revision,mailRev):null;
       const step=()=>{
         pendingScan=null;
-        if(win.gDBView!==view||win.gFolder?.URI!==folderURI||(thunderGSnooze.orderRevision||0)!==revision||mailRevision!==scanMailRevision)return;
+        if(win.gDBView!==view||signature(view)!==scanSignature)return;
         const limit=Math.min(index+250,view.rowCount);
         for(;index<limit;index++){
           const header=view.getMsgHdrAt(index);if(!header)continue;
@@ -104,14 +108,14 @@ function createSnoozeOrder() {
           if(entry&&Number.isInteger(header.threadId)&&!entry.values.has(header.threadId))entry.values.set(header.threadId,score);
         }
         if(index<view.rowCount){
-          pendingScan={view,folderURI,revision,mailRevision:scanMailRevision,timer:win.setTimeout(step,0)};
+          pendingScan={view,signature:scanSignature,timer:win.setTimeout(step,0)};
           return;
         }
-        if(folderURI)folderCache.set(folderURI,{returned:foundReturned,revision,mailRevision:scanMailRevision});
+        if(folderURI)folderCache.set(folderURI,{returned:foundReturned,revision,mailRevision:scanMailRevision,count,flags});
         if(foundReturned){refresh(false);return;}
         lastView=view;lastSignature=signature(view);lastRevision=revision;lastFolder=folderURI;
       };
-      pendingScan={view,folderURI,revision,mailRevision:scanMailRevision,timer:win.setTimeout(step,0)};
+      pendingScan={view,signature:scanSignature,timer:win.setTimeout(step,0)};
     }
     function refresh(force=false){
       if(busy||!win.gDBView||!win.gViewWrapper)return;
@@ -129,17 +133,20 @@ function createSnoozeOrder() {
       const threaded=!!(view.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay);
       const revision=thunderGSnooze.orderRevision||0;
       if(!custom){
+        // Existing Inbox messages can load after folderURIChanged without a mail notification.
+        if(!view.rowCount){cancelScan();return;}
         const folderURI=folder?.URI;
+        const count=messageCount(view),flags=view.viewFlags;
         const cached=folderURI?folderCache.get(folderURI):null;
         let returned=false;
-        if(cached&&cached.revision===revision&&cached.mailRevision===mailRevision){
+        if(cached&&cached.revision===revision&&cached.mailRevision===mailRevision&&cached.count===count&&cached.flags===flags){
           returned=cached.returned;
         }else if(view.rowCount>400&&typeof win.setTimeout==='function'){
           startChunkedScan(view,folder,threaded,revision,mailRevision);
           return;
         }else{
           for(let i=0;i<view.rowCount&&!returned;i++)returned=rowHasReturned(view,i,threaded);
-          if(folderURI)folderCache.set(folderURI,{returned,revision,mailRevision});
+          if(folderURI)folderCache.set(folderURI,{returned,revision,mailRevision,count,flags});
         }
         if(!returned){
           // A negative result is stable too. Otherwise the two-second poll
@@ -173,22 +180,39 @@ function createSnoozeOrder() {
       }finally{busy=false;}
     }
     const changed=()=>refresh(true);
-    // New children of collapsed threads do not change the visible row count.
+    // Adding or removing children of a collapsed thread can leave rowCount unchanged.
     // Invalidate custom keys after native processing, using the existing poll.
-    const notifications=typeof MailServices!=='undefined'?MailServices.mfn:null;
-    const listener={msgAdded(header){
-      const addedURI=header?.folder?.URI;
-      const isInbox=!!(header?.folder?.flags&Ci.nsMsgFolderFlags.Inbox);
-      if(addedURI){folderCache.delete(addedURI);sortedFolders.delete(addedURI);}
+    function folderMailChanged(folder){
+      const uri=folder?.URI;
+      if(!uri)return;
+      const isInbox=!!(folder.flags&Ci.nsMsgFolderFlags.Inbox);
       if(isInbox){
-        for(const uri of [...folderCache.keys()])if(uri!==addedURI)folderCache.delete(uri);
-        for(const uri of [...sortedFolders.keys()])if(uri!==addedURI)sortedFolders.delete(uri);
+        folderCache.clear();
+        sortedFolders.clear();
+      }else{
+        folderCache.delete(uri);
+        sortedFolders.delete(uri);
       }
-      bumpFolderMailRev(addedURI,isInbox);
-      if(addedURI===win.gFolder?.URI || win.gFolder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Virtual,false))mailRevision++;
-    }};
-    const addedFlag=Ci.nsIMsgFolderNotificationService?.msgAdded;
-    if(notifications && addedFlag)notifications.addListener(listener,addedFlag);
+      bumpFolderMailRev(uri,isInbox);
+      if(uri===win.gFolder?.URI || win.gFolder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Virtual,false))mailRevision++;
+    }
+    function messagesRemoved(headers){
+      const folders=new Map();
+      for(const header of headers||[]){
+        const folder=header?.folder;
+        if(folder?.URI)folders.set(folder.URI,folder);
+      }
+      for(const folder of folders.values())folderMailChanged(folder);
+    }
+    const notifications=typeof MailServices!=='undefined'?MailServices.mfn:null;
+    const listener={
+      msgAdded(header){folderMailChanged(header?.folder);},
+      msgsDeleted:messagesRemoved,
+      msgsMoveCopyCompleted(move,headers){if(move)messagesRemoved(headers);},
+    };
+    const notificationFlags=Ci.nsIMsgFolderNotificationService;
+    const mask=(notificationFlags?.msgAdded||0)|(notificationFlags?.msgsDeleted||0)|(notificationFlags?.msgsMoveCopyCompleted||0);
+    if(notifications&&mask)notifications.addListener(listener,mask);
     win.addEventListener('folderURIChanged',changed);
     const unsubscribe=thunderGSnooze.subscribe(changed);
     // Some native views complete their asynchronous load after folderURIChanged.
@@ -197,7 +221,7 @@ function createSnoozeOrder() {
       close() {
         cancelScan();
         folderCache.clear();sortedFolders.clear();
-        if (notifications && addedFlag) notifications.removeListener(listener);
+        if(notifications&&mask)notifications.removeListener(listener);
         unsubscribe();
         win.clearInterval(timer);
         win.removeEventListener('folderURIChanged', changed);
