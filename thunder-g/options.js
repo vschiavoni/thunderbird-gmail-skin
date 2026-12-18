@@ -415,6 +415,9 @@ const THUNDER_G_RECOMMENDED_SETTINGS = Object.freeze({
   showColumnHeaders:false, messagesPerPage:50, hideTodayPane:true,
   threadGuides:true, searchResultsAsList:true, independentReader:true,
   inlineReplyEnabled:true, inlineNewMessageEnabled:true,
+  gmailInlineReplyHeader:true, relativeHeaderDates:true,
+  compactConversations:true, unreadRowContrast:true,
+  gmailLabelIcons:true, gmailFolderIcons:true, gmailContextMenu:true,
   composeAutosave:true, composeAutosaveMode:'auto', composeAutosaveMinutes:1
 });
 const recommendedButton=document.getElementById('apply-recommended');
@@ -423,7 +426,7 @@ browser.storage.local.get(THUNDER_G_RECOMMENDED_SETTINGS).then(()=>{
   recommendedButton.disabled=false;
 }).catch(()=>{recommendedStatus.textContent=gmText('Unable to load settings.');recommendedStatus.dataset.kind='error';});
 recommendedButton.addEventListener('click',async()=>{
-  const controls=[checkbox,autosave,autosaveTiming,pageSize,independentReader,bimi,inlineReply,inlineNewMessage,threadGuides,columnHeaders,searchResultsAsList,interfaceLanguage];
+  const controls=[checkbox,autosave,autosaveTiming,pageSize,independentReader,bimi,inlineReply,inlineNewMessage,gmailInlineReplyHeader,relativeHeaderDates,compactConversations,unreadRowContrast,gmailLabelIcons,gmailFolderIcons,gmailContextMenu,threadGuides,columnHeaders,searchResultsAsList,interfaceLanguage].filter(Boolean);
   const disabled=controls.map(control=>control.disabled);
   recommendedButton.disabled=true;for(const control of controls)control.disabled=true;
   recommendedButton.textContent=gmText('Applying…');recommendedStatus.textContent='';
@@ -433,8 +436,9 @@ recommendedButton.addEventListener('click',async()=>{
     await browser.inlineLabels?.setNameOnlyAddressDisplay?.();
     await refreshAddressDisplayFormat?.();
     const switches={hideTodayPane:checkbox,composeAutosave:autosave,independentReader,inlineReplyEnabled:inlineReply,
-      inlineNewMessageEnabled:inlineNewMessage,threadGuides,showColumnHeaders:columnHeaders,searchResultsAsList};
-    for(const [name,control] of Object.entries(switches))control.checked=THUNDER_G_RECOMMENDED_SETTINGS[name];
+      inlineNewMessageEnabled:inlineNewMessage,gmailInlineReplyHeader,relativeHeaderDates,compactConversations,
+      unreadRowContrast,gmailLabelIcons,gmailFolderIcons,gmailContextMenu,threadGuides,showColumnHeaders:columnHeaders,searchResultsAsList};
+    for(const [name,control] of Object.entries(switches))if(control)control.checked=THUNDER_G_RECOMMENDED_SETTINGS[name];
     savedPageSize=THUNDER_G_RECOMMENDED_SETTINGS.messagesPerPage;pageSize.value=String(savedPageSize);
     savedAutosave={composeAutosave:true,composeAutosaveMode:'auto',composeAutosaveMinutes:1};showAutosave(savedAutosave);
     applied=true;recommendedStatus.dataset.kind='success';
