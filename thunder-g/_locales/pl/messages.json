@@ -1,0 +1,2693 @@
+{
+  "email_markup": {
+    "message": "Włącz obsługę danych strukturalnych w wiadomościach"
+  },
+  "email_markup_help": {
+    "message": "Pokazuj podsumowania i przyciski działań na podstawie danych JSON-LD i Microdata w wiadomościach. Thunder-G przetwarza te dane lokalnie. Domyślnie wyłączone."
+  },
+  "markup_order": {
+    "message": "Zamówienie"
+  },
+  "markup_order_number": {
+    "message": "Numer zamówienia"
+  },
+  "markup_merchant": {
+    "message": "Sprzedawca"
+  },
+  "markup_status": {
+    "message": "Status"
+  },
+  "markup_delivery": {
+    "message": "Dostawa"
+  },
+  "markup_tracking_number": {
+    "message": "Numer przesyłki"
+  },
+  "markup_carrier": {
+    "message": "Przewoźnik"
+  },
+  "markup_expected_delivery": {
+    "message": "Przewidywana dostawa"
+  },
+  "markup_invoice": {
+    "message": "Faktura"
+  },
+  "markup_provider": {
+    "message": "Usługodawca"
+  },
+  "markup_amount_due": {
+    "message": "Kwota do zapłaty"
+  },
+  "markup_due_date": {
+    "message": "Termin płatności"
+  },
+  "markup_bus_reservation": {
+    "message": "Rezerwacja przejazdu autobusem"
+  },
+  "markup_route": {
+    "message": "Trasa"
+  },
+  "markup_departure": {
+    "message": "Odjazd"
+  },
+  "markup_event_reservation": {
+    "message": "Rezerwacja udziału w wydarzeniu"
+  },
+  "markup_event": {
+    "message": "Wydarzenie"
+  },
+  "markup_starts": {
+    "message": "Rozpoczęcie"
+  },
+  "markup_venue": {
+    "message": "Miejsce"
+  },
+  "markup_flight_reservation": {
+    "message": "Rezerwacja lotu"
+  },
+  "markup_flight": {
+    "message": "Lot"
+  },
+  "markup_airline": {
+    "message": "Linia lotnicza"
+  },
+  "markup_hotel_reservation": {
+    "message": "Rezerwacja hotelu"
+  },
+  "markup_hotel": {
+    "message": "Hotel"
+  },
+  "markup_check_in_time": {
+    "message": "Zameldowanie"
+  },
+  "markup_check_out": {
+    "message": "Wymeldowanie"
+  },
+  "markup_car_rental": {
+    "message": "Wynajem samochodu"
+  },
+  "markup_car": {
+    "message": "Samochód"
+  },
+  "markup_pickup": {
+    "message": "Odbiór"
+  },
+  "markup_pickup_time": {
+    "message": "Czas odbioru"
+  },
+  "markup_return_time": {
+    "message": "Czas zwrotu"
+  },
+  "markup_restaurant_reservation": {
+    "message": "Rezerwacja w restauracji"
+  },
+  "markup_restaurant": {
+    "message": "Restauracja"
+  },
+  "markup_party_size": {
+    "message": "Liczba osób"
+  },
+  "markup_train_reservation": {
+    "message": "Rezerwacja przejazdu pociągiem"
+  },
+  "markup_train": {
+    "message": "Pociąg"
+  },
+  "markup_reservation_number": {
+    "message": "Numer rezerwacji"
+  },
+  "markup_view_details": {
+    "message": "Wyświetl szczegóły"
+  },
+  "markup_view_order": {
+    "message": "Wyświetl zamówienie"
+  },
+  "markup_track_package": {
+    "message": "Śledź przesyłkę"
+  },
+  "markup_check_in": {
+    "message": "Odpraw się"
+  },
+  "markup_structured_details_from_this_email": {
+    "message": "Dane strukturalne z tej wiadomości"
+  },
+  "markup_total": {
+    "message": "Razem"
+  },
+  "markup_processing": {
+    "message": "W realizacji"
+  },
+  "markup_delivered": {
+    "message": "Dostarczono"
+  },
+  "markup_in_transit": {
+    "message": "W drodze"
+  },
+  "markup_cancelled": {
+    "message": "Anulowano"
+  },
+  "markup_returned": {
+    "message": "Zwrócono"
+  },
+  "markup_pickup_available": {
+    "message": "Gotowe do odbioru"
+  },
+  "markup_problem": {
+    "message": "Problem"
+  },
+  "markup_due": {
+    "message": "Do zapłaty"
+  },
+  "markup_complete": {
+    "message": "Zakończono"
+  },
+  "markup_past_due": {
+    "message": "Po terminie płatności"
+  },
+  "markup_declined": {
+    "message": "Odrzucono"
+  },
+  "inbox_select_row": {
+    "message": "Zaznacz",
+    "description": "Select"
+  },
+  "label_color_preview_caption": {
+    "message": "Podgląd koloru etykiety",
+    "description": "Preview label color"
+  },
+  "label_replace_custom": {
+    "message": "Zastąp bieżący kolor niestandardowy (liczba etykiet: $1)",
+    "description": "Replace current custom color ($1 labels)"
+  },
+  "label_replace_custom_one": {
+    "message": "Zastąp bieżący kolor niestandardowy (1 etykieta)",
+    "description": "Replace current custom color (1 label)"
+  },
+  "label_changed_retry": {
+    "message": "Etykiety uległy zmianie. Otwórz ponownie wybór koloru.",
+    "description": "Labels changed. Reopen the color picker."
+  },
+  "label_invalid_hex": {
+    "message": "Wpisz kolor w formacie HEX, np. #1a73e8.",
+    "description": "Enter a HEX color such as #1a73e8."
+  },
+  "label_background_color": {
+    "message": "Kolor tła",
+    "description": "Background color"
+  },
+  "label_text_color": {
+    "message": "Kolor tekstu",
+    "description": "Text color"
+  },
+  "label_apply_color": {
+    "message": "Zastosuj",
+    "description": "Apply"
+  },
+  "conversation_preparation": {
+    "message": "Przygotowuj rozmowy, które mogą zostać otwarte jako następne (eksperymentalne)"
+  },
+  "conversation_preparation_help": {
+    "message": "Przygotowuj metadane po krótkim zatrzymaniu wskaźnika lub przerwie w nawigacji klawiaturą, aby przyspieszyć otwieranie rozmów. Wymaga rozmiaru pamięci podręcznej rozmów większego od zera. Nie wczytuje treści wiadomości ani nie oznacza ich jako przeczytane. Domyślnie wyłączone; zmiana działa od razu."
+  },
+  "drop_files_here": {
+    "message": "Upuść pliki tutaj"
+  },
+  "conversation_cache_scope": {
+    "message": "Liczniki obejmują wszystkie otwarte widoki poczty. Limit rozmiaru dotyczy każdego widoku osobno. Wyczyszczenie pamięci podręcznej usuwa współdzielone wyniki wyszukiwania rozmów; nie wpływa na treści wiadomości ani otwarte rozmowy."
+  },
+  "clear_conversation_cache": {
+    "message": "Wyczyść pamięć podręczną"
+  },
+  "conversation_cache_stats": {
+    "message": "Rozmowy w pamięci podręcznej: $1; wyszukiwania w toku: $2."
+  },
+  "conversation_cache_stats_error": {
+    "message": "Nie można wczytać statystyk pamięci podręcznej."
+  },
+  "conversation_cache_cleared": {
+    "message": "Wyczyszczono pamięć podręczną rozmów."
+  },
+  "conversation_cache_clear_error": {
+    "message": "Nie można wyczyścić pamięci podręcznej rozmów."
+  },
+  "conversation_cache_size": {
+    "message": "Rozmiar pamięci podręcznej rozmów"
+  },
+  "conversation_cache_help": {
+    "message": "Maksymalna liczba zapamiętanych wyników wyszukiwania rozmów (0–1000). Domyślnie: 200. Zapisywane są tylko metadane, bez treści wiadomości. Większe wartości zużywają więcej pamięci. Zmiana działa od razu."
+  },
+  "list_details": {
+    "message": "Podglądy, gwiazdki i znaczniki wątków"
+  },
+  "search_details": {
+    "message": "Wyniki wyszukiwania"
+  },
+  "settings_general": {
+    "message": "Ogólne"
+  },
+  "setup_guide": {
+    "message": "Instrukcja konfiguracji"
+  },
+  "dock_guide": {
+    "message": "Ikony w Docku"
+  },
+  "search_guide": {
+    "message": "Instrukcja wyszukiwania"
+  },
+  "labels_guide": {
+    "message": "Praca z etykietami"
+  },
+  "reader_guide": {
+    "message": "Instrukcja czytnika"
+  },
+  "backup_guide": {
+    "message": "Kopie zapasowe i przywracanie etykiet"
+  },
+  "gmail_guide": {
+    "message": "Instrukcja importowania z Gmaila"
+  },
+  "shortcuts_guide": {
+    "message": "Skróty klawiaturowe"
+  },
+  "logos_guide": {
+    "message": "Jak działają logotypy nadawców"
+  },
+  "use_google_fonts": {
+    "message": "Używaj czcionek Google"
+  },
+  "google_fonts_help": {
+    "message": "Zainstaluj obie czcionki w systemie, aby używać Google Sans w interfejsie i Google Sans Code do tekstu o stałej szerokości znaków."
+  },
+  "download_google_sans": {
+    "message": "Pobierz Google Sans"
+  },
+  "download_google_sans_code": {
+    "message": "Pobierz Google Sans Code"
+  },
+  "invalid_autosave_snapshot_751f880": {
+    "message": "Nieprawidłowa kopia automatycznego zapisu",
+    "description": "Invalid autosave snapshot"
+  },
+  "unsupported_inline_compose_action_2d050f5": {
+    "message": "Nieobsługiwana czynność wbudowanego edytora wiadomości",
+    "description": "Unsupported inline compose action"
+  },
+  "wait_for_the_current_save_or_send_to_finish_dfea3c3": {
+    "message": "Poczekaj na zakończenie trwającego zapisu lub wysyłania.",
+    "description": "Wait for the current save or send to finish."
+  },
+  "draft_was_not_saved_f9d0213": {
+    "message": "Szkic nie został zapisany.",
+    "description": "Draft was not saved."
+  },
+  "could_not_save_the_draft_82b7178": {
+    "message": "Nie udało się zapisać szkicu.",
+    "description": "Could not save the draft."
+  },
+  "draft_saving_timed_out_your_reply_remains_open_d91b6bd": {
+    "message": "Przekroczono czas zapisywania szkicu; odpowiedź pozostaje otwarta.",
+    "description": "Draft saving timed out; your reply remains open."
+  },
+  "saving_56a2285": {
+    "message": "Zapisywanie…",
+    "description": "Saving…"
+  },
+  "unsaved_changes_2926726": {
+    "message": "Niezapisane zmiany",
+    "description": "Unsaved changes"
+  },
+  "save_failed_0a44446": {
+    "message": "Nie udało się zapisać",
+    "description": "Save failed"
+  },
+  "not_saved_3d56409": {
+    "message": "Nie zapisano",
+    "description": "Not saved"
+  },
+  "saved_to_drafts_759dc9a": {
+    "message": "Zapisano w szkicach",
+    "description": "Saved to Drafts"
+  },
+  "saving_to_drafts_85398fa": {
+    "message": "Zapisywanie w szkicach",
+    "description": "Saving to Drafts"
+  },
+  "changes_have_not_been_saved_yet_efda6a7": {
+    "message": "Zmiany nie zostały jeszcze zapisane",
+    "description": "Changes have not been saved yet"
+  },
+  "could_not_save_to_drafts_use_save_draft_to_retry_ee16ef2": {
+    "message": "Nie udało się zapisać w szkicach. Kliknij Zapisz szkic, aby ponowić próbę.",
+    "description": "Could not save to Drafts. Use Save draft to retry."
+  },
+  "draft_has_not_been_saved_yet_ba0905a": {
+    "message": "Szkic nie został jeszcze zapisany",
+    "description": "Draft has not been saved yet"
+  },
+  "thunderbird_error_0x_1_452866e": {
+    "message": "Błąd Thunderbirda 0x$1",
+    "description": "Thunderbird error 0x$1"
+  },
+  "thunderbird_did_not_provide_a_failure_reason_e9c2c47": {
+    "message": "Thunderbird nie podał przyczyny błędu.",
+    "description": "Thunderbird did not provide a failure reason."
+  },
+  "composer_closed_3332c91": {
+    "message": "Edytor wiadomości został zamknięty.",
+    "description": "Composer closed."
+  },
+  "composer_is_still_busy_reply_remains_open_439207e": {
+    "message": "Edytor wiadomości jest nadal zajęty; odpowiedź pozostaje otwarta.",
+    "description": "Composer is still busy; reply remains open."
+  },
+  "connection_security_error_check_thunderbird_s_securi_c56713b": {
+    "message": "Błąd zabezpieczeń połączenia. Sprawdź komunikat zabezpieczeń Thunderbirda.",
+    "description": "Connection security error. Check Thunderbird’s security prompt."
+  },
+  "resize_compose_panel_a39962f": {
+    "message": "Zmień rozmiar panelu tworzenia wiadomości",
+    "description": "Resize compose panel"
+  },
+  "drag_to_resize_arrow_keys_resize_shift_makes_larger__9b91ef4": {
+    "message": "Przeciągnij, aby zmienić rozmiar; klawisze strzałek zmieniają rozmiar, a Shift zwiększa krok",
+    "description": "Drag to resize; arrow keys resize, Shift makes larger steps"
+  },
+  "thunder_g_could_not_open_the_attachment_picker_78bfea3": {
+    "message": "Thunder-G: nie udało się otworzyć okna wyboru załączników.",
+    "description": "Thunder-G: could not open the attachment picker."
+  },
+  "wait_for_the_current_send_or_save_to_finish_eeeea3c": {
+    "message": "Poczekaj na zakończenie trwającego wysyłania lub zapisu.",
+    "description": "Wait for the current send or save to finish."
+  },
+  "the_saved_draft_could_not_be_found_ed22976": {
+    "message": "Nie znaleziono zapisanego szkicu.",
+    "description": "The saved draft could not be found."
+  },
+  "could_not_move_the_draft_to_trash_b45fa0e": {
+    "message": "Nie udało się przenieść szkicu do Kosza.",
+    "description": "Could not move the draft to Trash."
+  },
+  "could_not_save_the_draft_your_reply_remains_open_8b04193": {
+    "message": "Nie udało się zapisać szkicu. Odpowiedź pozostaje otwarta.",
+    "description": "Could not save the draft. Your reply remains open."
+  },
+  "could_not_discard_your_message_remains_open_0cb294a": {
+    "message": "Nie udało się odrzucić wiadomości. Pozostaje ona otwarta.",
+    "description": "Could not discard. Your message remains open."
+  },
+  "minimize_1c5b768": {
+    "message": "Minimalizuj",
+    "description": "Minimize"
+  },
+  "restore_composer_ee63c34": {
+    "message": "Przywróć okno tworzenia wiadomości",
+    "description": "Restore composer"
+  },
+  "detach_message_ca9d7f1": {
+    "message": "Odłącz wiadomość",
+    "description": "Detach message"
+  },
+  "expand_in_this_window_6dbf8e2": {
+    "message": "Powiększ w tym oknie",
+    "description": "Expand in this window"
+  },
+  "detach_reply_into_a_floating_panel_8e705a3": {
+    "message": "Otwórz odpowiedź w pływającym panelu",
+    "description": "Detach reply into a floating panel"
+  },
+  "return_reply_below_the_message_8e686cd": {
+    "message": "Przenieś odpowiedź pod wiadomość",
+    "description": "Return reply below the message"
+  },
+  "detach_reply_2164c27": {
+    "message": "Odłącz odpowiedź",
+    "description": "Detach reply"
+  },
+  "return_to_conversation_4fe5302": {
+    "message": "Wróć do rozmowy",
+    "description": "Return to conversation"
+  },
+  "state_preserving_panel_moves_are_unavailable_4047c67": {
+    "message": "Przenoszenie paneli z zachowaniem ich stanu jest niedostępne.",
+    "description": "State-preserving panel moves are unavailable."
+  },
+  "saving_draft_before_opening_a_separate_window_b0873fd": {
+    "message": "Zapisywanie szkicu przed otwarciem osobnego okna…",
+    "description": "Saving draft before opening a separate window…"
+  },
+  "could_not_open_a_separate_window_the_draft_remains_h_44840c5": {
+    "message": "Nie udało się otworzyć osobnego okna; szkic pozostaje tutaj.",
+    "description": "Could not open a separate window; the draft remains here."
+  },
+  "the_new_window_did_not_finish_loading_the_saved_repl_161c852": {
+    "message": "Nowe okno nie zostało w pełni wczytane; zapisana odpowiedź pozostaje tutaj.",
+    "description": "The new window did not finish loading; the saved reply remains here."
+  },
+  "could_not_detach_your_reply_remains_open_b1a7b97": {
+    "message": "Nie udało się odłączyć odpowiedzi; pozostaje ona otwarta.",
+    "description": "Could not detach; your reply remains open."
+  },
+  "sending_cf76551": {
+    "message": "Wysyłanie…",
+    "description": "Sending…"
+  },
+  "sent_35f49dc": {
+    "message": "Wysłano",
+    "description": "Sent"
+  },
+  "sending_failed_saving_draft_62d38c7": {
+    "message": "Wysyłanie nie powiodło się. Zapisywanie szkicu…",
+    "description": "Sending failed. Saving draft…"
+  },
+  "not_sent_saved_to_drafts_47ecaa2": {
+    "message": "Nie wysłano. Zapisano w szkicach.",
+    "description": "Not sent. Saved to Drafts."
+  },
+  "not_sent_draft_could_not_be_saved_your_reply_is_stil_de96d18": {
+    "message": "Nie wysłano. Nie udało się zapisać szkicu. Odpowiedź pozostaje otwarta.",
+    "description": "Not sent. Draft could not be saved. Your reply is still open."
+  },
+  "dismiss_notification_dc83cd8": {
+    "message": "Zamknij powiadomienie",
+    "description": "Dismiss notification"
+  },
+  "dismiss_70afe9e": {
+    "message": "Zamknij",
+    "description": "Dismiss"
+  },
+  "thunder_g_could_not_update_send_feedback_143b192": {
+    "message": "Thunder-G: nie udało się zaktualizować informacji o wysyłaniu.",
+    "description": "Thunder-G: could not update send feedback."
+  },
+  "new_message_in_this_window_6d0389d": {
+    "message": "Nowa wiadomość w tym oknie",
+    "description": "New message in this window"
+  },
+  "reply_in_this_window_9328ac7": {
+    "message": "Odpowiedz w tym oknie",
+    "description": "Reply in this window"
+  },
+  "new_message_1c3b20d": {
+    "message": "Nowa wiadomość",
+    "description": "New Message"
+  },
+  "forward_ba4e722": {
+    "message": "Przekaż dalej",
+    "description": "Forward"
+  },
+  "reply_all_84c27c0": {
+    "message": "Odpowiedz wszystkim",
+    "description": "Reply all"
+  },
+  "reply_6c2bb73": {
+    "message": "Odpowiedz",
+    "description": "Reply"
+  },
+  "no_subject_2f1f27d": {
+    "message": "(Bez tematu)",
+    "description": "(No subject)"
+  },
+  "save_draft_4f25637": {
+    "message": "Zapisz szkic",
+    "description": "Save draft"
+  },
+  "separate_window_b64eccd": {
+    "message": "Osobne okno",
+    "description": "Separate window"
+  },
+  "open_message_in_a_separate_window_a4e5786": {
+    "message": "Otwórz wiadomość w osobnym oknie",
+    "description": "Open message in a separate window"
+  },
+  "open_reply_in_a_separate_window_379c8e8": {
+    "message": "Otwórz odpowiedź w osobnym oknie",
+    "description": "Open reply in a separate window"
+  },
+  "close_bbfa773": {
+    "message": "Zamknij",
+    "description": "Close"
+  },
+  "close_message_67a95a1": {
+    "message": "Zamknij wiadomość",
+    "description": "Close message"
+  },
+  "close_reply_e2dbe30": {
+    "message": "Zamknij odpowiedź",
+    "description": "Close reply"
+  },
+  "subject_8d183db": {
+    "message": "Temat",
+    "description": "Subject"
+  },
+  "discard_draft_3a09ce0": {
+    "message": "Odrzuć szkic",
+    "description": "Discard draft"
+  },
+  "editor_could_not_finish_starting_close_and_use_a_cla_9215dfa": {
+    "message": "Nie udało się uruchomić edytora. Zamknij go i użyj standardowego okna odpowiedzi.",
+    "description": "Editor could not finish starting. Close and use a classic reply."
+  },
+  "labels_on_this_message_dea100b": {
+    "message": "Etykiety tej wiadomości",
+    "description": "Labels on this message"
+  },
+  "remove_1_from_this_message_de8649c": {
+    "message": "Usuń etykietę $1 z tej wiadomości",
+    "description": "Remove $1 from this message"
+  },
+  "labels_in_this_conversation_c146b9c": {
+    "message": "Etykiety tej rozmowy",
+    "description": "Labels in this conversation"
+  },
+  "present_in_this_conversation_e8f5c4c": {
+    "message": " — występuje w tej rozmowie",
+    "description": " — present in this conversation"
+  },
+  "remove_1_from_this_conversation_874dcd3": {
+    "message": "Usuń etykietę $1 z tej rozmowy",
+    "description": "Remove $1 from this conversation"
+  },
+  "conversation_label_removal_unavailable_ab7817c": {
+    "message": "Usuwanie etykiet z rozmowy jest niedostępne",
+    "description": "Conversation label removal unavailable"
+  },
+  "could_not_remove_label_from_every_message_try_again_2f683b6": {
+    "message": "Nie udało się usunąć etykiety ze wszystkich wiadomości. Spróbuj ponownie.",
+    "description": "Could not remove label from every message. Try again."
+  },
+  "compact_message_dates_92f3828": {
+    "message": "Skrócone daty wiadomości:",
+    "description": "Compact message dates:"
+  },
+  "the_gmail_import_operation_failed_f985fc3": {
+    "message": "Importowanie z Gmaila nie powiodło się.",
+    "description": "The Gmail import operation failed."
+  },
+  "preview_required_no_labels_have_been_created_99c5f68": {
+    "message": "Wymagany jest podgląd. Nie utworzono żadnych etykiet.",
+    "description": "Preview required. No labels have been created."
+  },
+  "create_6e157c5": {
+    "message": "Utwórz",
+    "description": "Create"
+  },
+  "already_exists_skip_3e5c59b": {
+    "message": "Już istnieje — pomiń",
+    "description": "Already exists — skip"
+  },
+  "conflict_needs_attention_e4a29cc": {
+    "message": "Konflikt — wymaga uwagi",
+    "description": "Conflict — needs attention"
+  },
+  "required_parent_5e83701": {
+    "message": "Wymagana etykieta nadrzędna",
+    "description": "Required parent"
+  },
+  "1_2_labels_to_create_3_already_exist_4_conflicts_not_e23f3f6": {
+    "message": "$1: etykiety do utworzenia: $2, już istniejące: $3, konflikty: $4. Niczego nie zaimportowano.",
+    "description": "$1: $2 labels to create, $3 already exist, $4 conflicts. Nothing has been imported."
+  },
+  "checking_the_proposed_local_changes_bae7e1e": {
+    "message": "Sprawdzanie proponowanych zmian lokalnych…",
+    "description": "Checking the proposed local changes…"
+  },
+  "exclude_conflicting_labels_or_change_the_destination_274c979": {
+    "message": "Wyklucz etykiety powodujące konflikty lub zmień miejsce docelowe, a następnie ponownie wyświetl podgląd.",
+    "description": "Exclude conflicting labels or change the destination, then preview again."
+  },
+  "dry_run_complete_review_the_table_before_enabling_im_2e89679": {
+    "message": "Zakończono próbę bez wprowadzania zmian. Sprawdź tabelę przed włączeniem importowania.",
+    "description": "Dry run complete. Review the table before enabling Import."
+  },
+  "not_connected_8b02f3d": {
+    "message": "Brak połączenia",
+    "description": "Not connected"
+  },
+  "complete_google_sign_in_in_your_browser_no_local_lab_8c3f27d": {
+    "message": "Dokończ logowanie do Google w przeglądarce. Nie zostaną utworzone żadne lokalne etykiety.",
+    "description": "Complete Google sign-in in your browser. No local labels will be created."
+  },
+  "connected_account_1_2_gmail_system_labels_excluded_588873f": {
+    "message": "Połączone konto: $1. Wykluczone etykiety systemowe Gmaila: $2.",
+    "description": "Connected account: $1. $2 Gmail system labels excluded."
+  },
+  "disconnected_created_labels_if_any_are_kept_a6ebe5e": {
+    "message": "Rozłączono. Utworzone etykiety, jeśli takie są, zostały zachowane.",
+    "description": "Disconnected. Created labels, if any, are kept."
+  },
+  "preview_cancelled_no_labels_were_created_cbcf6e6": {
+    "message": "Anulowano podgląd. Nie utworzono żadnych etykiet.",
+    "description": "Preview cancelled. No labels were created."
+  },
+  "creating_the_selected_local_labels_e33d25e": {
+    "message": "Tworzenie wybranych etykiet lokalnych…",
+    "description": "Creating the selected local labels…"
+  },
+  "created_1_skipped_2_failed_or_not_attempted_3_4_2d52dc2": {
+    "message": "Utworzono: $1; pominięto: $2; niepowodzenie lub brak próby: $3. $4",
+    "description": "Created $1, skipped $2, failed or not attempted $3. $4"
+  },
+  "import_complete_cbb6705": {
+    "message": "Importowanie zakończone.",
+    "description": "Import complete."
+  },
+  "choose_the_small_desktop_oauth_client_json_from_goog_9e11f07": {
+    "message": "Wybierz niewielki plik JSON klienta OAuth dla aplikacji komputerowej pobrany z Google Cloud.",
+    "description": "Choose the small Desktop OAuth client JSON from Google Cloud."
+  },
+  "this_is_not_a_google_desktop_client_configuration_2dc35b4": {
+    "message": "To nie jest konfiguracja klienta Google dla aplikacji komputerowej.",
+    "description": "This is not a Google Desktop client configuration."
+  },
+  "desktop_client_loaded_for_this_session_click_connect_3f13b69": {
+    "message": "Wczytano klienta aplikacji komputerowej na czas tej sesji. Kliknij Połącz, aby kontynuować.",
+    "description": "Desktop client loaded for this session. Click Connect to continue."
+  },
+  "connected_account_1_786ca8e": {
+    "message": "Połączone konto: $1",
+    "description": "Connected account: $1"
+  },
+  "use_label_paths_without_empty_segments_surrounding_s_b716664": {
+    "message": "Używaj ścieżek etykiet bez pustych segmentów, spacji na początku i końcu oraz znaków sterujących (maksymalnie 512 znaków).",
+    "description": "Use label paths without empty segments, surrounding spaces or control characters (maximum 512 characters)."
+  },
+  "the_selection_contains_an_unknown_gmail_label_fetch__9d0d520": {
+    "message": "Wybór zawiera nieznaną etykietę Gmaila. Pobierz etykiety ponownie.",
+    "description": "The selection contains an unknown Gmail label. Fetch labels again."
+  },
+  "invalid_or_excessively_long_label_path_98572cc": {
+    "message": "Nieprawidłowa lub zbyt długa ścieżka etykiety.",
+    "description": "Invalid or excessively long label path."
+  },
+  "selected_gmail_paths_differ_only_in_case_or_unicode__30b4f22": {
+    "message": "Wybrane ścieżki Gmaila różnią się tylko wielkością liter lub normalizacją Unicode.",
+    "description": "Selected Gmail paths differ only in case or Unicode normalization."
+  },
+  "conflicts_with_an_existing_local_label_b066c1c": {
+    "message": "Konflikt z istniejącą etykietą lokalną: ",
+    "description": "Conflicts with an existing local label: "
+  },
+  "connect_to_gmail_first_30c8536": {
+    "message": "Najpierw połącz się z Gmailem.",
+    "description": "Connect to Gmail first."
+  },
+  "the_importer_has_closed_3739bf5": {
+    "message": "Narzędzie importowania zostało zamknięte.",
+    "description": "The importer has closed."
+  },
+  "a_google_connection_is_already_in_progress_5f21e4b": {
+    "message": "Łączenie z Google już trwa.",
+    "description": "A Google connection is already in progress."
+  },
+  "connection_cancelled_c5b721c": {
+    "message": "Anulowano połączenie.",
+    "description": "Connection cancelled."
+  },
+  "google_did_not_provide_a_verified_account_email_e589163": {
+    "message": "Google nie podało zweryfikowanego adresu e-mail konta.",
+    "description": "Google did not provide a verified account email."
+  },
+  "google_returned_an_invalid_label_list_ad3dfec": {
+    "message": "Google zwróciło nieprawidłową listę etykiet.",
+    "description": "Google returned an invalid label list."
+  },
+  "wait_for_google_sign_in_to_finish_a54f829": {
+    "message": "Poczekaj na zakończenie logowania do Google.",
+    "description": "Wait for Google sign-in to finish."
+  },
+  "choose_labels_and_a_destination_c2afabb": {
+    "message": "Wybierz etykiety i miejsce docelowe.",
+    "description": "Choose labels and a destination."
+  },
+  "unknown_import_operation_199f5ff": {
+    "message": "Nieznana operacja importowania.",
+    "description": "Unknown import operation."
+  },
+  "preview_the_selected_labels_again_before_importing_e9e3551": {
+    "message": "Przed importowaniem ponownie wyświetl podgląd wybranych etykiet.",
+    "description": "Preview the selected labels again before importing."
+  },
+  "local_labels_changed_since_the_preview_run_preview_a_530a023": {
+    "message": "Lokalne etykiety zmieniły się od czasu podglądu. Wyświetl podgląd ponownie; niczego nie zaimportowano.",
+    "description": "Local labels changed since the preview. Run Preview again; nothing was imported."
+  },
+  "resolve_conflicts_or_exclude_those_branches_then_pre_ba08f99": {
+    "message": "Rozwiąż konflikty lub wyklucz odpowiednie gałęzie, a następnie ponownie wyświetl podgląd. Niczego nie zaimportowano.",
+    "description": "Resolve conflicts or exclude those branches, then preview again. Nothing was imported."
+  },
+  "import_stopped_after_a_native_label_creation_failed__9d8a834": {
+    "message": "Importowanie przerwano po błędzie tworzenia lokalnej etykiety. Utworzone etykiety zachowano; wyświetl podgląd ponownie, aby bezpiecznie ponowić próbę.",
+    "description": "Import stopped after a native label creation failed. Created labels were kept; preview again to retry safely."
+  },
+  "google_connection_cancelled_8655d98": {
+    "message": "Anulowano połączenie z Google.",
+    "description": "Google connection cancelled."
+  },
+  "configure_an_optional_google_desktop_oauth_client_fi_c2dc6e9": {
+    "message": "Najpierw skonfiguruj opcjonalnego klienta Google OAuth dla aplikacji komputerowej. Zobacz instrukcję importowania z Gmaila.",
+    "description": "Configure an optional Google Desktop OAuth client first. See Gmail import setup."
+  },
+  "google_sign_in_requires_thunderbird_s_external_brows_1aaa82d": {
+    "message": "Logowanie do Google wymaga włączenia w Thunderbirdzie obsługi OAuth w zewnętrznej przeglądarce. Nie otwarto strony logowania.",
+    "description": "Google sign-in requires Thunderbird’s external-browser OAuth setting. No sign-in was opened."
+  },
+  "google_label_permission_was_not_granted_b916c0b": {
+    "message": "Nie udzielono uprawnień do etykiet Google.",
+    "description": "Google label permission was not granted."
+  },
+  "google_sign_in_failed_was_cancelled_or_timed_out_che_2fc89c5": {
+    "message": "Logowanie do Google nie powiodło się, zostało anulowane lub przekroczyło limit czasu. Sprawdź konfigurację klienta aplikacji komputerowej, dostęp do Gmail API i zgodę w Google.",
+    "description": "Google sign-in failed, was cancelled, or timed out. Check the Desktop client configuration, Gmail API access and Google consent."
+  },
+  "open_a_thunderbird_mail_window_before_connecting_to__9e9f20a": {
+    "message": "Przed połączeniem z Gmailem otwórz okno poczty Thunderbirda.",
+    "description": "Open a Thunderbird mail window before connecting to Gmail."
+  },
+  "google_authorization_expired_connect_again_69e24ce": {
+    "message": "Autoryzacja Google wygasła. Połącz się ponownie.",
+    "description": "Google authorization expired. Connect again."
+  },
+  "google_could_not_fetch_account_or_label_information__852a81b": {
+    "message": "Google nie mogło pobrać informacji o koncie lub etykietach (HTTP $1).",
+    "description": "Google could not fetch account or label information (HTTP $1)."
+  },
+  "google_request_timed_out_connect_again_to_retry_09bee66": {
+    "message": "Przekroczono czas żądania do Google. Połącz się ponownie, aby ponowić próbę.",
+    "description": "Google request timed out. Connect again to retry."
+  },
+  "message_list_actions_8fde50e": {
+    "message": "Czynności na liście wiadomości",
+    "description": "Message list actions"
+  },
+  "select_all_messages_on_this_page_e198730": {
+    "message": "Zaznacz wszystkie wiadomości na tej stronie",
+    "description": "Select all messages on this page"
+  },
+  "refresh_56e3bad": {
+    "message": "Odśwież",
+    "description": "Refresh"
+  },
+  "mail_refresh_is_unavailable_1308bff": {
+    "message": "Odświeżanie poczty jest niedostępne.",
+    "description": "Mail refresh is unavailable."
+  },
+  "could_not_refresh_mail_5eac7d3": {
+    "message": "Nie udało się odświeżyć poczty.",
+    "description": "Could not refresh mail."
+  },
+  "select_messages_b436e59": {
+    "message": "Zaznacz wiadomości",
+    "description": "Select messages"
+  },
+  "all_6a72085": {
+    "message": "Wszystkie",
+    "description": "All"
+  },
+  "none_6eef664": {
+    "message": "Żadne",
+    "description": "None"
+  },
+  "read_852b438": {
+    "message": "Przeczytane",
+    "description": "Read"
+  },
+  "unread_07b032b": {
+    "message": "Nieprzeczytane",
+    "description": "Unread"
+  },
+  "starred_e61561a": {
+    "message": "Z gwiazdką",
+    "description": "Starred"
+  },
+  "unstarred_23a7963": {
+    "message": "Bez gwiazdki",
+    "description": "Unstarred"
+  },
+  "more_options_not_available_yet_e9b7db7": {
+    "message": "Więcej opcji (jeszcze niedostępne)",
+    "description": "More options (not available yet)"
+  },
+  "back_to_previous_message_list_9836802": {
+    "message": "Wróć do poprzedniej listy wiadomości",
+    "description": "Back to previous message list"
+  },
+  "compose_47da6f0": {
+    "message": "Utwórz",
+    "description": "Compose"
+  },
+  "compose_a_new_message_2e01ccc": {
+    "message": "Utwórz nową wiadomość",
+    "description": "Compose a new message"
+  },
+  "archive_conversation_b387b00": {
+    "message": "Archiwizuj rozmowę",
+    "description": "Archive conversation"
+  },
+  "delete_conversation_de43467": {
+    "message": "Usuń rozmowę",
+    "description": "Delete conversation"
+  },
+  "mark_conversation_as_unread_a3cfb9b": {
+    "message": "Oznacz rozmowę jako nieprzeczytaną",
+    "description": "Mark conversation as unread"
+  },
+  "mark_conversation_as_read_16f2456": {
+    "message": "Oznacz rozmowę jako przeczytaną",
+    "description": "Mark conversation as read"
+  },
+  "dkim_verified_warning_b118fde": {
+    "message": "DKIM zweryfikowany · ostrzeżenie",
+    "description": "DKIM verified · warning"
+  },
+  "dkim_verified_ca25a60": {
+    "message": "DKIM zweryfikowany",
+    "description": "DKIM verified"
+  },
+  "dkim_failed_c2b7bf0": {
+    "message": "Weryfikacja DKIM nie powiodła się",
+    "description": "DKIM failed"
+  },
+  "dkim_temporary_error_586bfa6": {
+    "message": "Tymczasowy błąd DKIM",
+    "description": "DKIM temporary error"
+  },
+  "dkim_unsigned_59ded0d": {
+    "message": "Brak podpisu DKIM",
+    "description": "DKIM unsigned"
+  },
+  "dkim_not_checked_383895d": {
+    "message": "DKIM niesprawdzony",
+    "description": "DKIM not checked"
+  },
+  "no_saved_dkim_verifier_result_is_available_for_this__e3d705b": {
+    "message": "Brak zapisanego wyniku DKIM Verifier dla tej wiadomości",
+    "description": "No saved DKIM Verifier result is available for this message"
+  },
+  "thunder_g_conversation_63ed9af": {
+    "message": "Rozmowa Thunder-G",
+    "description": "Thunder-G conversation"
+  },
+  "reply_to_conversation_b17dc45": {
+    "message": "Odpowiedz w rozmowie",
+    "description": "Reply to conversation"
+  },
+  "to_19e9dab": {
+    "message": "Do ",
+    "description": "To "
+  },
+  "show_quoted_text_84b7670": {
+    "message": "Pokaż cytowany tekst",
+    "description": "Show quoted text"
+  },
+  "hide_quoted_text_88fb39c": {
+    "message": "Ukryj cytowany tekst",
+    "description": "Hide quoted text"
+  },
+  "could_not_remove_the_label_from_every_message_try_ag_bac8040": {
+    "message": "Nie udało się usunąć etykiety ze wszystkich wiadomości. Spróbuj ponownie.",
+    "description": "Could not remove the label from every message. Try again."
+  },
+  "number_keys_label_this_message_l_labels_the_entire_c_7a91204": {
+    "message": "Klawisze cyfr przypisują etykiety do tej wiadomości. Klawisz L przypisuje etykiety do całej rozmowy.",
+    "description": "Number keys label this message. L labels the entire conversation."
+  },
+  "most_recent_message_2e3fccc": {
+    "message": "Najnowsza wiadomość",
+    "description": "Most recent message"
+  },
+  "unknown_sender_7f73fbc": {
+    "message": "Nieznany nadawca",
+    "description": "Unknown sender"
+  },
+  "dns_published_bimi_logo_51d9b99": {
+    "message": "Logo BIMI opublikowane w DNS",
+    "description": "DNS-published BIMI logo"
+  },
+  "dkim_checking_1da2bed": {
+    "message": "Sprawdzanie DKIM…",
+    "description": "DKIM checking…"
+  },
+  "dkim_unavailable_f658fb8": {
+    "message": "DKIM niedostępny",
+    "description": "DKIM unavailable"
+  },
+  "dkim_verifier_integration_unavailable_f4b13fd": {
+    "message": "Integracja z DKIM Verifier jest niedostępna",
+    "description": "DKIM Verifier integration unavailable"
+  },
+  "could_not_remove_label_try_again_b78dd17": {
+    "message": "Nie udało się usunąć etykiety. Spróbuj ponownie.",
+    "description": "Could not remove label. Try again."
+  },
+  "unable_to_display_this_message_close_and_reopen_it_t_ea7ded0": {
+    "message": "Nie można wyświetlić tej wiadomości. Zamknij ją i otwórz ponownie, aby ponowić próbę. ",
+    "description": "Unable to display this message. Close and reopen it to retry. "
+  },
+  "open_in_thunderbird_window_e3f170f": {
+    "message": "Otwórz w oknie Thunderbirda",
+    "description": "Open in Thunderbird window"
+  },
+  "sending_agent_from_the_message_s_sender_header_not_a_2809221": {
+    "message": "Podmiot wysyłający z pola Sender wiadomości (nie jest to wynik uwierzytelniania)",
+    "description": "Sending agent from the message’s Sender header (not an authentication result)"
+  },
+  "show_1_earlier_messages_0077b3b": {
+    "message": "Pokaż wcześniejsze wiadomości ($1)",
+    "description": "Show $1 earlier messages"
+  },
+  "could_not_update_the_label_on_this_message_try_again_61dab09": {
+    "message": "Nie udało się zaktualizować etykiety w tej wiadomości. Spróbuj ponownie.",
+    "description": "Could not update the label on this message. Try again."
+  },
+  "loading_conversation_6a8bebb": {
+    "message": "Wczytywanie rozmowy…",
+    "description": "Loading conversation…"
+  },
+  "conversation_assembled_from_this_folder_and_locally__cbe1cb3": {
+    "message": "Rozmowa złożona z wiadomości z tego folderu i lokalnie dostępnych wiadomości wysłanych",
+    "description": "Conversation assembled from this folder and locally available sent messages"
+  },
+  "unknown_label_visibility_3e5503c": {
+    "message": "Nieznany stan widoczności etykiety.",
+    "description": "Unknown label visibility."
+  },
+  "this_label_no_longer_exists_cfe0b1a": {
+    "message": "Ta etykieta już nie istnieje.",
+    "description": "This label no longer exists."
+  },
+  "enter_a_name_without_empty_path_segments_bde7322": {
+    "message": "Wpisz nazwę bez pustych segmentów ścieżki.",
+    "description": "Enter a name without empty path segments."
+  },
+  "a_label_cannot_be_nested_under_itself_79cd1c8": {
+    "message": "Nie można zagnieździć etykiety w niej samej.",
+    "description": "A label cannot be nested under itself."
+  },
+  "a_label_with_that_path_already_exists_4fc92f5": {
+    "message": "Etykieta o tej ścieżce już istnieje.",
+    "description": "A label with that path already exists."
+  },
+  "a_selected_label_no_longer_exists_c07fe78": {
+    "message": "Wybrana etykieta już nie istnieje.",
+    "description": "A selected label no longer exists."
+  },
+  "the_parent_label_no_longer_exists_8af67b7": {
+    "message": "Etykieta nadrzędna już nie istnieje.",
+    "description": "The parent label no longer exists."
+  },
+  "a_label_cannot_be_nested_under_itself_or_its_descend_2c0f698": {
+    "message": "Nie można zagnieździć etykiety w niej samej ani w jej etykietach podrzędnych.",
+    "description": "A label cannot be nested under itself or its descendants."
+  },
+  "choose_a_valid_label_color_4249607": {
+    "message": "Wybierz prawidłowy kolor etykiety.",
+    "description": "Choose a valid label color."
+  },
+  "1_some_changes_could_not_be_restored_check_the_selec_2b8cbc1": {
+    "message": "$1 Nie udało się przywrócić części zmian; sprawdź wybrane etykiety.",
+    "description": "$1 Some changes could not be restored; check the selected labels."
+  },
+  "label_options_0f44f71": {
+    "message": "Opcje etykiety",
+    "description": "Label options"
+  },
+  "the_label_could_not_be_updated_402fd5e": {
+    "message": "Nie udało się zaktualizować etykiety.",
+    "description": "The label could not be updated."
+  },
+  "options_for_1_selected_labels_09b045c": {
+    "message": "Opcje zaznaczonych etykiet ($1)",
+    "description": "Options for $1 selected labels"
+  },
+  "options_for_1_31462a8": {
+    "message": "Opcje: $1",
+    "description": "Options for $1"
+  },
+  "1_selected_labels_e44141a": {
+    "message": "Zaznaczono etykiety: $1",
+    "description": "$1 selected labels"
+  },
+  "label_color_604ae19": {
+    "message": "Kolor etykiety  ›",
+    "description": "Label color  ›"
+  },
+  "in_label_list_4156d5a": {
+    "message": "Na liście etykiet",
+    "description": "In label list"
+  },
+  "show_d97d1ee": {
+    "message": "Pokaż",
+    "description": "Show"
+  },
+  "show_if_unread_4310f87": {
+    "message": "Pokaż, gdy są nieprzeczytane",
+    "description": "Show if unread"
+  },
+  "hide_34d8b60": {
+    "message": "Ukryj",
+    "description": "Hide"
+  },
+  "1_in_label_list_5f389f4": {
+    "message": "$1 na liście etykiet",
+    "description": "$1 in label list"
+  },
+  "in_message_list_6164b8d": {
+    "message": "Na liście wiadomości",
+    "description": "In message list"
+  },
+  "edit_selected_labels_61a5e06": {
+    "message": "Edytuj zaznaczone etykiety…",
+    "description": "Edit selected labels…"
+  },
+  "edit_5301648": {
+    "message": "Edytuj",
+    "description": "Edit"
+  },
+  "remove_label_e8f51d8": {
+    "message": "Usuń etykietę",
+    "description": "Remove label"
+  },
+  "remove_1_emails_and_sublabels_will_be_kept_c821266": {
+    "message": "Usunąć „$1”? Wiadomości i etykiety podrzędne zostaną zachowane.",
+    "description": "Remove “$1”? Emails and sublabels will be kept."
+  },
+  "add_sublabel_1d2ed68": {
+    "message": "Dodaj etykietę podrzędną",
+    "description": "Add sublabel"
+  },
+  "label_color_c51b6d8": {
+    "message": "Kolor etykiety",
+    "description": "Label color"
+  },
+  "label_colors_8e223a9": {
+    "message": "Kolory etykiet",
+    "description": "Label colors"
+  },
+  "label_color_1_a1251f1": {
+    "message": "Kolor etykiety: $1",
+    "description": "Label color $1"
+  },
+  "set_label_color_1_882bfac": {
+    "message": "Ustaw kolor etykiety: $1",
+    "description": "Set label color $1"
+  },
+  "custom_label_color_e724f78": {
+    "message": "Własny kolor etykiety",
+    "description": "Custom label color"
+  },
+  "add_custom_color_8ba529e": {
+    "message": "Dodaj własny kolor",
+    "description": "Add custom color"
+  },
+  "remove_color_13b6a13": {
+    "message": "Usuń kolor",
+    "description": "Remove color"
+  },
+  "unchanged_fields_keep_each_label_s_current_value_mov_bb15a1b": {
+    "message": "Pola pozostawione bez zmian zachowują bieżącą wartość każdej etykiety. Przeniesienie etykiety nadrzędnej przenosi również jej etykiety podrzędne; kolor i widoczność dotyczą tylko wybranych etykiet.",
+    "description": "Unchanged fields keep each label’s current value. Moving a parent also moves its descendants; color and visibility affect only selected labels."
+  },
+  "parent_label_7548818": {
+    "message": "Etykieta nadrzędna",
+    "description": "Parent label"
+  },
+  "keep_current_parents_47263ec": {
+    "message": "Zachowaj bieżące etykiety nadrzędne",
+    "description": "Keep current parents"
+  },
+  "no_parent_top_level_4b59c9d": {
+    "message": "Brak (najwyższy poziom)",
+    "description": "No parent (top level)"
+  },
+  "keep_current_colors_35d9865": {
+    "message": "Zachowaj bieżące kolory",
+    "description": "Keep current colors"
+  },
+  "set_the_same_color_08b6af2": {
+    "message": "Ustaw ten sam kolor",
+    "description": "Set the same color"
+  },
+  "bulk_label_color_8d9ed11": {
+    "message": "Kolor wielu etykiet",
+    "description": "Bulk label color"
+  },
+  "keep_current_visibility_424f30b": {
+    "message": "Zachowaj bieżącą widoczność",
+    "description": "Keep current visibility"
+  },
+  "cancel_77dfd21": {
+    "message": "Anuluj",
+    "description": "Cancel"
+  },
+  "apply_to_selected_labels_f4aa2cc": {
+    "message": "Zastosuj do zaznaczonych etykiet",
+    "description": "Apply to selected labels"
+  },
+  "label_paths_will_stay_unchanged_fdb9b08": {
+    "message": "Ścieżki etykiet pozostaną bez zmian.",
+    "description": "Label paths will stay unchanged."
+  },
+  "new_sublabel_8a7cdd7": {
+    "message": "Nowa etykieta podrzędna",
+    "description": "New sublabel"
+  },
+  "edit_label_84e1c43": {
+    "message": "Edytuj etykietę",
+    "description": "Edit label"
+  },
+  "nest_label_under_1_e2cc9bf": {
+    "message": "Umieść etykietę pod: $1",
+    "description": "Nest label under: $1"
+  },
+  "changing_this_path_also_updates_its_sublabels_df7e1fd": {
+    "message": "Zmiana tej ścieżki aktualizuje również etykiety podrzędne.",
+    "description": "Changing this path also updates its sublabels."
+  },
+  "label_name_936da4b": {
+    "message": "Nazwa etykiety",
+    "description": "Label name"
+  },
+  "full_label_path_12b7140": {
+    "message": "Pełna ścieżka etykiety",
+    "description": "Full label path"
+  },
+  "sublabel_name_884adea": {
+    "message": "Nazwa etykiety podrzędnej",
+    "description": "Sublabel name"
+  },
+  "save_efc007a": {
+    "message": "Zapisz",
+    "description": "Save"
+  },
+  "the_mail_window_is_unavailable_317ef15": {
+    "message": "Okno poczty jest niedostępne.",
+    "description": "The mail window is unavailable."
+  },
+  "open_a_mail_tab_first_bdf939e": {
+    "message": "Najpierw otwórz kartę poczty.",
+    "description": "Open a mail tab first."
+  },
+  "the_label_view_is_unavailable_6265371": {
+    "message": "Widok etykiety jest niedostępny.",
+    "description": "The label view is unavailable."
+  },
+  "show_all_messages_with_label_1_12722ab": {
+    "message": "Pokaż wszystkie wiadomości z etykietą $1",
+    "description": "Show all messages with label $1"
+  },
+  "open_label_view_228aa03": {
+    "message": "Otwórz widok etykiety:",
+    "description": "Open label view:"
+  },
+  "inline_labels_9cf060a": {
+    "message": "Etykiety przy wiadomościach:",
+    "description": "Inline labels:"
+  },
+  "enter_a_label_name_without_empty_path_segments_f952426": {
+    "message": "Wpisz nazwę etykiety bez pustych segmentów ścieżki.",
+    "description": "Enter a label name without empty path segments."
+  },
+  "the_parent_label_no_longer_exists_choose_another_lab_9e2d6d8": {
+    "message": "Etykieta nadrzędna już nie istnieje. Wybierz inną etykietę.",
+    "description": "The parent label no longer exists. Choose another label."
+  },
+  "a_label_with_this_name_already_exists_c892bd6": {
+    "message": "Etykieta o tej nazwie już istnieje.",
+    "description": "A label with this name already exists."
+  },
+  "less_526cb74": {
+    "message": "Mniej",
+    "description": "Less"
+  },
+  "more_4bab2d8": {
+    "message": "Więcej",
+    "description": "More"
+  },
+  "show_fewer_labels_f20dc23": {
+    "message": "Pokaż mniej etykiet",
+    "description": "Show fewer labels"
+  },
+  "show_more_labels_bff4cb4": {
+    "message": "Pokaż więcej etykiet",
+    "description": "Show more labels"
+  },
+  "labels_2228985": {
+    "message": "Etykiety",
+    "description": "Labels"
+  },
+  "create_new_label_162fa3b": {
+    "message": "Utwórz nową etykietę",
+    "description": "Create new label"
+  },
+  "message_pages_2c4fdc8": {
+    "message": "Strony wiadomości",
+    "description": "Message pages"
+  },
+  "previous_page_81f5471": {
+    "message": "Poprzednia strona",
+    "description": "Previous page"
+  },
+  "next_page_4bfc194": {
+    "message": "Następna strona",
+    "description": "Next page"
+  },
+  "scroll_current_message_page_de9c66c": {
+    "message": "Przewiń bieżącą stronę wiadomości",
+    "description": "Scroll current message page"
+  },
+  "conversation_navigation_018b9a6": {
+    "message": "Nawigacja po rozmowie",
+    "description": "Conversation navigation"
+  },
+  "clear_selection_247fd63": {
+    "message": "Wyczyść zaznaczenie",
+    "description": "Clear selection"
+  },
+  "back_to_message_list_1a92a6f": {
+    "message": "Wróć do listy wiadomości",
+    "description": "Back to message list"
+  },
+  "archive_2621c6f": {
+    "message": "Archiwizuj",
+    "description": "Archive"
+  },
+  "mark_as_spam_1c547bf": {
+    "message": "Oznacz jako niechcianą wiadomość",
+    "description": "Mark as spam"
+  },
+  "delete_f6fdbe4": {
+    "message": "Usuń",
+    "description": "Delete"
+  },
+  "mark_as_read_c1ee860": {
+    "message": "Oznacz jako przeczytane",
+    "description": "Mark as read"
+  },
+  "mark_as_unread_5eeffe7": {
+    "message": "Oznacz jako nieprzeczytane",
+    "description": "Mark as unread"
+  },
+  "move_to_c0a3ef6": {
+    "message": "Przenieś do…",
+    "description": "Move to…"
+  },
+  "label_as_f091e8c": {
+    "message": "Przypisz etykietę",
+    "description": "Label as"
+  },
+  "includes_sent_replies_in_this_conversation_bb113a1": {
+    "message": "Obejmuje wysłane odpowiedzi w tej rozmowie.",
+    "description": "Includes sent replies in this conversation."
+  },
+  "search_labels_d0b7b1a": {
+    "message": "Szukaj etykiet",
+    "description": "Search labels"
+  },
+  "no_matching_labels_ee5e170": {
+    "message": "Brak pasujących etykiet",
+    "description": "No matching labels"
+  },
+  "create_new_5477033": {
+    "message": "Utwórz nową",
+    "description": "Create new"
+  },
+  "manage_labels_9241029": {
+    "message": "Zarządzaj etykietami",
+    "description": "Manage labels"
+  },
+  "expand_or_collapse_1_22355a9": {
+    "message": "Rozwiń lub zwiń $1",
+    "description": "Expand or collapse $1"
+  },
+  "could_not_update_every_message_check_labels_and_try__ed1a334": {
+    "message": "Nie udało się zaktualizować wszystkich wiadomości. Sprawdź etykiety i spróbuj ponownie.",
+    "description": "Could not update every message. Check labels and try again."
+  },
+  "conversation_label_update_failed_e35132d": {
+    "message": "Aktualizacja etykiet rozmowy nie powiodła się:",
+    "description": "Conversation label update failed:"
+  },
+  "label_as_d9722e1": {
+    "message": "Przypisz etykietę:",
+    "description": "Label as:"
+  },
+  "label_as_entire_conversation_1_messages_includes_sen_2303960": {
+    "message": "Przypisz etykietę — cała rozmowa, liczba wiadomości: $1, obejmuje wysłane odpowiedzi",
+    "description": "Label as — entire conversation, $1 messages, includes sent replies"
+  },
+  "label_as_1_selected_messages_ae70b60": {
+    "message": "Przypisz etykietę — zaznaczono wiadomości: $1",
+    "description": "Label as — $1 selected messages"
+  },
+  "conversation_is_still_loading_close_this_panel_and_t_046f656": {
+    "message": "Rozmowa nadal się wczytuje. Zamknij ten panel i spróbuj ponownie.",
+    "description": "Conversation is still loading. Close this panel and try again."
+  },
+  "new_label_8a881f8": {
+    "message": "Nowa etykieta",
+    "description": "New label"
+  },
+  "please_enter_a_new_label_name_8e07ea3": {
+    "message": "Wpisz nazwę nowej etykiety:",
+    "description": "Please enter a new label name:"
+  },
+  "new_label_name_48ba815": {
+    "message": "Nazwa nowej etykiety",
+    "description": "New label name"
+  },
+  "nest_label_under_c2cd549": {
+    "message": "Umieść etykietę pod:",
+    "description": "Nest label under:"
+  },
+  "choose_a_parent_label_1e6f6c9": {
+    "message": "Wybierz etykietę nadrzędną",
+    "description": "Choose a parent label"
+  },
+  "message_selection_changed_close_this_panel_and_try_a_b0aefb6": {
+    "message": "Wybór wiadomości uległ zmianie. Zamknij ten panel i spróbuj ponownie.",
+    "description": "Message selection changed. Close this panel and try again."
+  },
+  "could_not_create_or_apply_this_label_30da18c": {
+    "message": "Nie udało się utworzyć lub przypisać tej etykiety.",
+    "description": "Could not create or apply this label."
+  },
+  "labels_l_31e630e": {
+    "message": "Etykiety… (L)",
+    "description": "Labels… (L)"
+  },
+  "print_conversation_fca1364": {
+    "message": "Drukuj rozmowę",
+    "description": "Print conversation"
+  },
+  "previous_message_93261bd": {
+    "message": "Poprzednia wiadomość",
+    "description": "Previous message"
+  },
+  "next_message_e3960a5": {
+    "message": "Następna wiadomość",
+    "description": "Next message"
+  },
+  "selected_message_actions_c42228b": {
+    "message": "Czynności dotyczące zaznaczonych wiadomości",
+    "description": "Selected message actions"
+  },
+  "print_message_50ed5f1": {
+    "message": "Drukuj wiadomość",
+    "description": "Print message"
+  },
+  "unable_2cef4f1": {
+    "message": "Nie można",
+    "description": "Unable"
+  },
+  "unable_to_load_settings_09ac96e": {
+    "message": "Nie można wczytać ustawień.",
+    "description": "Unable to load settings."
+  },
+  "saved_9d4af69": {
+    "message": "Zapisano.",
+    "description": "Saved."
+  },
+  "unable_to_save_please_try_again_3c289d3": {
+    "message": "Nie można zapisać. Spróbuj ponownie.",
+    "description": "Unable to save. Please try again."
+  },
+  "saved_applies_to_newly_opened_compose_windows_9997dbe": {
+    "message": "Zapisano. Dotyczy nowo otwieranych okien tworzenia wiadomości.",
+    "description": "Saved. Applies to newly opened compose windows."
+  },
+  "saved_open_a_message_from_the_list_to_use_the_select_9ab1cc5": {
+    "message": "Zapisano. Otwórz wiadomość z listy, aby użyć wybranego czytnika.",
+    "description": "Saved. Open a message from the list to use the selected reader."
+  },
+  "saved_applies_to_new_replies_an_open_reply_stays_ava_4648f66": {
+    "message": "Zapisano. Dotyczy nowych odpowiedzi; otwarta odpowiedź pozostaje dostępna.",
+    "description": "Saved. Applies to new replies; an open reply stays available."
+  },
+  "saved_applies_to_new_messages_an_open_message_stays__5f4d7ef": {
+    "message": "Zapisano. Dotyczy nowych wiadomości; otwarta wiadomość pozostaje dostępna.",
+    "description": "Saved. Applies to new messages; an open message stays available."
+  },
+  "saved_applies_to_new_searches_26f138a": {
+    "message": "Zapisano. Dotyczy nowych wyszukiwań.",
+    "description": "Saved. Applies to new searches."
+  },
+  "saved_applies_when_opening_a_conversation_eb03e73": {
+    "message": "Zapisano. Dotyczy otwierania rozmowy.",
+    "description": "Saved. Applies when opening a conversation."
+  },
+  "dkim_verification_timed_out_19cab11": {
+    "message": "Przekroczono czas weryfikacji DKIM",
+    "description": "DKIM verification timed out"
+  },
+  "dkim_bridge_unavailable_f2efba9": {
+    "message": "Moduł pośredniczący DKIM jest niedostępny",
+    "description": "DKIM bridge unavailable"
+  },
+  "dkim_popup_integration_unavailable_929524a": {
+    "message": "Integracja z oknem DKIM jest niedostępna",
+    "description": "DKIM popup integration unavailable"
+  },
+  "conversation_is_still_loading_3b7528c": {
+    "message": "Rozmowa nadal się wczytuje",
+    "description": "Conversation is still loading"
+  },
+  "reader_closed_61232f1": {
+    "message": "Czytnik został zamknięty",
+    "description": "Reader closed"
+  },
+  "extension_has_closed_2dcae88": {
+    "message": "Dodatek został zamknięty.",
+    "description": "Extension has closed."
+  },
+  "invalid_importer_request_59b65e9": {
+    "message": "Nieprawidłowe żądanie importowania.",
+    "description": "Invalid importer request."
+  },
+  "thunder_g_settings_16c175c": {
+    "message": "Ustawienia Thunder-G",
+    "description": "Thunder-G settings"
+  },
+  "settings_c7f73bb": {
+    "message": "Ustawienia",
+    "description": "Settings"
+  },
+  "repository_3123868": {
+    "message": "Repozytorium",
+    "description": "Repository"
+  },
+  "settings_sections_2e7109b": {
+    "message": "Sekcje ustawień",
+    "description": "Settings sections"
+  },
+  "inbox_44caf74": {
+    "message": "Odebrane",
+    "description": "Inbox"
+  },
+  "conversations_07c59b4": {
+    "message": "Rozmowy",
+    "description": "Conversations"
+  },
+  "writing_2dabb83": {
+    "message": "Pisanie",
+    "description": "Writing"
+  },
+  "sender_logos_f3c497a": {
+    "message": "Logotypy nadawców",
+    "description": "Sender logos"
+  },
+  "changes_save_automatically_b3fdb8c": {
+    "message": "Zmiany są zapisywane automatycznie.",
+    "description": "Changes save automatically."
+  },
+  "your_choices_stay_after_restart_8057221": {
+    "message": "Wybrane ustawienia zostaną zachowane po ponownym uruchomieniu.",
+    "description": "Your choices stay after restart."
+  },
+  "a_little_more_room_for_your_messages_c21d065": {
+    "message": "Trochę więcej miejsca na Twoje wiadomości.",
+    "description": "A little more room for your messages."
+  },
+  "show_column_headers_fc67495": {
+    "message": "Pokaż nagłówki kolumn",
+    "description": "Show column headers"
+  },
+  "hidden_by_default_for_a_gmail_style_list_show_header_ed5b98c": {
+    "message": "Domyślnie ukryte, aby lista przypominała Gmaila. Pokaż nagłówki, aby sortować, zmieniać szerokość lub wybierać kolumny. Zmiana działa od razu.",
+    "description": "Hidden by default for a Gmail-style list. Show headers to sort, resize, or choose columns. Applies immediately."
+  },
+  "messages_per_page_61199bd": {
+    "message": "Wiadomości na stronie",
+    "description": "Messages per page"
+  },
+  "choose_a_page_size_or_keep_one_continuous_list_d930684": {
+    "message": "Wybierz rozmiar strony lub pozostaw jedną ciągłą listę.",
+    "description": "Choose a page size or keep one continuous list."
+  },
+  "all_messages_29207df": {
+    "message": "Wszystkie wiadomości",
+    "description": "All messages"
+  },
+  "25_messages_2a7f71e": {
+    "message": "25 wiadomości",
+    "description": "25 messages"
+  },
+  "50_messages_c1e5e08": {
+    "message": "50 wiadomości",
+    "description": "50 messages"
+  },
+  "100_messages_3104187": {
+    "message": "100 wiadomości",
+    "description": "100 messages"
+  },
+  "hide_today_pane_ad209bb": {
+    "message": "Ukryj panel Dzisiaj",
+    "description": "Hide Today Pane"
+  },
+  "hide_the_calendar_pane_and_its_toggle_to_leave_more__42013ed": {
+    "message": "Ukryj panel kalendarza i jego przełącznik, aby zostawić więcej miejsca na pocztę.",
+    "description": "Hide the calendar pane and its toggle to leave more room for mail."
+  },
+  "show_thread_connection_lines_419dbd7": {
+    "message": "Pokaż linie łączące wiadomości w wątkach",
+    "description": "Show thread connection lines"
+  },
+  "a_subtle_line_connects_messages_in_expanded_threads__34c9431": {
+    "message": "Subtelna linia łączy wiadomości w rozwiniętych wątkach. Domyślnie włączone; zmiana działa od razu.",
+    "description": "A subtle line connects messages in expanded threads. Enabled by default; applies immediately."
+  },
+  "always_show_search_results_as_a_list_56b900d": {
+    "message": "Zawsze pokazuj wyniki wyszukiwania jako listę",
+    "description": "Always show search results as a list"
+  },
+  "open_global_searches_in_the_styled_message_list_enab_d158989": {
+    "message": "Otwieraj wyniki wyszukiwania globalnego na liście wiadomości z wyglądem Thunder-G. Domyślnie włączone. Wyłącz, aby korzystać z osi czasu i filtrów Thunderbirda. Dotyczy nowych wyszukiwań.",
+    "description": "Open global searches in the styled message list. Enabled by default. Turn off for Thunderbird’s timeline and faceted results. Applies to new searches."
+  },
+  "about_your_existing_layout_5cd284f": {
+    "message": "Informacje o obecnym układzie",
+    "description": "About your existing layout"
+  },
+  "your_columns_density_and_interface_font_size_stay_na_9ade245": {
+    "message": "Kolumny, gęstość widoku i rozmiar czcionki interfejsu nadal obsługuje Thunderbird. Liczniki stron uwzględniają wiadomości wewnątrz zwiniętych wątków; przewijanie uwzględnia widoczne wiersze.",
+    "description": "Your columns, density and interface font size stay native. Page totals include messages inside collapsed threads; scrolling follows visible rows."
+  },
+  "hiding_today_pane_applies_immediately_turning_it_off_0fc7cd6": {
+    "message": "Ukrycie panelu Dzisiaj działa od razu. Wyłączenie tej opcji przywraca dotychczasowe ustawienie widoczności w Thunderbirdzie bez zmiany preferencji kalendarza.",
+    "description": "Hiding Today Pane applies immediately. Turning it off restores Thunderbird’s existing visibility setting without changing calendar preferences."
+  },
+  "experimental_b718f8c": {
+    "message": "Eksperymentalne",
+    "description": "Experimental"
+  },
+  "read_the_conversation_together_including_your_sent_r_f74cc40": {
+    "message": "Czytaj całą rozmowę razem, łącznie z wysłanymi odpowiedziami.",
+    "description": "Read the conversation together, including your sent replies."
+  },
+  "using_thunderbird_conversations_00a360c": {
+    "message": "Korzystasz z Thunderbird Conversations?",
+    "description": "Using Thunderbird Conversations?"
+  },
+  "disable_that_add_on_before_enabling_thunder_g_s_conv_b28942f": {
+    "message": "Wyłącz ten dodatek przed włączeniem czytnika rozmów Thunder-G lub odpowiedzi w tym samym oknie. Thunder-G zapewnia własną obsługę rozmów.",
+    "description": "Disable that add-on before enabling Thunder-G’s conversation reader or in-window replies. Thunder-G provides its own conversation handling."
+  },
+  "use_thunder_g_s_conversation_reader_b0bea38": {
+    "message": "Używaj czytnika rozmów Thunder-G",
+    "description": "Use Thunder-G’s conversation reader"
+  },
+  "expandable_message_cards_attachments_and_reply_actio_7fb60d4": {
+    "message": "Rozwijane karty wiadomości, załączniki i przyciski odpowiedzi w jednym widoku. Domyślnie wyłączone.",
+    "description": "Expandable message cards, attachments and reply actions in one view. Off by default."
+  },
+  "compact_long_conversations_7ac58c3": {
+    "message": "Zwijaj długie rozmowy",
+    "description": "Compact long conversations"
+  },
+  "for_conversations_with_6_or_more_messages_keep_the_f_4650dcb": {
+    "message": "W rozmowach zawierających co najmniej 6 wiadomości pozostawiaj widoczną pierwszą i dwie ostatnie. Kliknij licznik, aby pokazać wiadomości pomiędzy nimi. Dotyczy czytnika Thunder-G podczas otwierania rozmowy.",
+    "description": "For conversations with 6 or more messages, keep the first and last two visible. Click the counter to show the messages in between. Applies to Thunder-G’s reader when opening a conversation."
+  },
+  "how_conversations_work_b782f81": {
+    "message": "Jak działają rozmowy",
+    "description": "How conversations work"
+  },
+  "messages_are_grouped_using_thunderbird_s_local_index_d236247": {
+    "message": "Wiadomości są grupowane za pomocą lokalnego indeksu Thunderbirda; gdy indeksowanie jest niedostępne, używany jest wątek z folderu. Treści wiadomości, załączniki oraz polecenia odpowiedzi, przekazywania i drukowania korzystają ze standardowego czytnika i poleceń Thunderbirda.",
+    "description": "Messages are grouped using Thunderbird’s local index, with a folder-thread fallback when indexing is unavailable. Message bodies, attachments, Reply, Forward and Print use Thunderbird’s native viewer and commands."
+  },
+  "changing_readers_returns_to_the_list_the_conversatio_601190b": {
+    "message": "Zmiana czytnika powoduje powrót do listy. Pasek narzędzi rozmowy działa na wiadomościach zaznaczonych na liście, nawet jeśli czytnik znajdzie dodatkowe wiadomości w innych folderach.",
+    "description": "Changing readers returns to the list. The conversation toolbar acts on messages selected in the list, even when the reader finds additional messages in other folders."
+  },
+  "import_labels_from_gmail_646acdc": {
+    "message": "Importuj etykiety z Gmaila",
+    "description": "Import labels from Gmail"
+  },
+  "optional_one_time_import_of_label_names_and_nesting__1dcd19b": {
+    "message": "Opcjonalny, jednorazowy import nazw i hierarchii etykiet. Wiadomości nie są pobierane ani oznaczane etykietami.",
+    "description": "Optional, one-time import of label names and nesting. No emails are downloaded or assigned labels."
+  },
+  "nothing_connects_to_google_until_you_choose_connect__91a5778": {
+    "message": "Połączenie z Google nastąpi dopiero po wybraniu Połącz. Logowanie do Google otwiera się w przeglądarce i obsługuje weryfikację dwuetapową. Google prosi o dostęp do wyświetlania i edytowania etykiet; to narzędzie jedynie je odczytuje. Dane konta i nazwy etykiet są pobierane bezpośrednio z Google, bez serwera pośredniczącego.",
+    "description": "Nothing connects to Google until you choose Connect. Google sign-in opens in your browser and supports 2FA. Google asks to see and edit labels; this importer only reads them. Account identity and label names are fetched directly from Google, with no intermediary server."
+  },
+  "optional_google_connection_setup_46786e3": {
+    "message": "Opcjonalna konfiguracja połączenia z Google",
+    "description": "Optional Google connection setup"
+  },
+  "a_google_cloud_desktop_oauth_client_with_gmail_api_e_6dc8b88": {
+    "message": "Wymagany jest klient Google Cloud OAuth dla aplikacji komputerowej z włączonym Gmail API. Thunder-G nie udostępnia jeszcze wspólnego klienta Google. Ta funkcja jest opcjonalna; pozostałe ustawienia działają bez niej.",
+    "description": "A Google Cloud Desktop OAuth client with Gmail API enabled is required. Thunder-G does not yet ship a shared Google client. This feature is optional; other settings work without it."
+  },
+  "create_a_desktop_app_client_configure_its_consent_sc_1f8adb7": {
+    "message": "Utwórz klienta typu aplikacja komputerowa, skonfiguruj ekran zgody i w trybie testowym dodaj swoje konto jako użytkownika testowego. Poproś wyłącznie o adres e-mail OpenID i etykiety Gmaila. Zobacz",
+    "description": "Create a Desktop app client, configure its consent screen and (in Testing mode) add your account as a test user. Request only OpenID email and Gmail labels. See"
+  },
+  "google_s_desktop_oauth_setup_e14b930": {
+    "message": "konfigurację Google OAuth dla aplikacji komputerowych",
+    "description": "Google’s Desktop OAuth setup"
+  },
+  "workspace_accounts_may_require_administrator_approva_7be1375": {
+    "message": ". Konta Workspace mogą wymagać zgody administratora.",
+    "description": ". Workspace accounts may require administrator approval."
+  },
+  "load_downloaded_desktop_client_json_optional_384cd12": {
+    "message": "Wczytaj pobrany plik JSON klienta aplikacji komputerowej (opcjonalnie)",
+    "description": "Load downloaded Desktop client JSON (optional)"
+  },
+  "google_desktop_client_id_b722762": {
+    "message": "Identyfikator klienta Google dla aplikacji komputerowej",
+    "description": "Google Desktop client ID"
+  },
+  "desktop_client_secret_if_supplied_by_google_b9cf3bd": {
+    "message": "Sekret klienta aplikacji komputerowej (jeśli został podany przez Google)",
+    "description": "Desktop client secret (if supplied by Google)"
+  },
+  "credentials_and_google_access_tokens_are_not_saved_t_b3ed3f7": {
+    "message": "Dane uwierzytelniające i tokeny dostępu Google nie są zapisywane w pamięci dodatku. Pobrana konfiguracja jest używana tylko do tego połączenia. Dane logowania narzędzia importowania są niezależne od kont pocztowych w Thunderbirdzie.",
+    "description": "Credentials and Google access tokens are not saved to extension storage. The downloaded configuration is used only for this connection. Import credentials are separate from your Thunderbird mail accounts."
+  },
+  "connect_google_account_and_fetch_labels_ec5638b": {
+    "message": "Połącz konto Google i pobierz etykiety",
+    "description": "Connect Google account and fetch labels"
+  },
+  "disconnect_cancel_sign_in_b90c1a2": {
+    "message": "Rozłącz / anuluj logowanie",
+    "description": "Disconnect / cancel sign-in"
+  },
+  "destination_parent_971732b": {
+    "message": "Docelowa etykieta nadrzędna",
+    "description": "Destination parent"
+  },
+  "required_parent_tags_are_included_automatically_pare_1f23b65": {
+    "message": "Wymagane etykiety nadrzędne są dołączane automatycznie. Przypisania etykiet nadrzędnych i podrzędnych pozostają niezależne. Kolory i przypisania do wiadomości nie są importowane.",
+    "description": "Required parent tags are included automatically. Parent and child assignments remain independent. Colors and email assignments are not imported."
+  },
+  "select_all_913afff": {
+    "message": "Zaznacz wszystko",
+    "description": "Select all"
+  },
+  "select_none_618cfb0": {
+    "message": "Odznacz wszystko",
+    "description": "Select none"
+  },
+  "gmail_labels_to_import_ed2aefe": {
+    "message": "Etykiety Gmaila do zaimportowania",
+    "description": "Gmail labels to import"
+  },
+  "dry_run_preview_only_no_local_labels_created_d5c4bda": {
+    "message": "Próba bez zmian — tylko podgląd (bez tworzenia etykiet lokalnych)",
+    "description": "Dry run — preview only (no local labels created)"
+  },
+  "preview_selected_labels_9c73f64": {
+    "message": "Podgląd wybranych etykiet",
+    "description": "Preview selected labels"
+  },
+  "import_selected_labels_913eacc": {
+    "message": "Importuj wybrane etykiety",
+    "description": "Import selected labels"
+  },
+  "cancel_preview_6ea314a": {
+    "message": "Anuluj podgląd",
+    "description": "Cancel preview"
+  },
+  "proposed_local_changes_dae99de": {
+    "message": "Proponowane zmiany lokalne",
+    "description": "Proposed local changes"
+  },
+  "local_label_path_e4b1711": {
+    "message": "Ścieżka etykiety lokalnej",
+    "description": "Local label path"
+  },
+  "action_97c89a4": {
+    "message": "Czynność",
+    "description": "Action"
+  },
+  "details_dc3decb": {
+    "message": "Szczegóły",
+    "description": "Details"
+  },
+  "your_native_composer_with_a_place_in_the_current_win_f65c26f": {
+    "message": "Standardowy edytor wiadomości w bieżącym oknie.",
+    "description": "Your native composer, with a place in the current window."
+  },
+  "write_new_messages_in_this_window_e4d5bf5": {
+    "message": "Twórz nowe wiadomości w tym oknie",
+    "description": "Write new messages in this window"
+  },
+  "start_in_a_floating_panel_resize_it_expand_it_beside_11127a6": {
+    "message": "Zacznij w pływającym panelu. Zmień jego rozmiar, rozwiń go obok panelu bocznego lub otwórz osobne okno. Domyślnie wyłączone.",
+    "description": "Start in a floating panel. Resize it, expand it beside the sidebar, or open a separate window. Off by default."
+  },
+  "reply_and_reply_all_start_below_the_conversation_det_8f4541f": {
+    "message": "Odpowiedz i Odpowiedz wszystkim otwierają edytor pod rozmową. Odłącz go, gdy potrzebujesz więcej miejsca. Najpierw wyłącz Thunderbird Conversations. Domyślnie wyłączone.",
+    "description": "Reply and Reply all start below the conversation. Detach when you need more room. Disable Thunderbird Conversations first. Off by default."
+  },
+  "automatically_save_drafts_89a125c": {
+    "message": "Automatycznie zapisuj szkice",
+    "description": "Automatically save drafts"
+  },
+  "use_your_account_s_drafts_folder_enabled_by_default__09a3bd0": {
+    "message": "Używaj folderu szkiców swojego konta. Domyślnie włączone, co minutę.",
+    "description": "Use your account’s Drafts folder. Enabled by default, every minute."
+  },
+  "save_every_265e739": {
+    "message": "Zapisuj co",
+    "description": "Save every"
+  },
+  "1_minute_62957ec": {
+    "message": "1 minutę",
+    "description": "1 minute"
+  },
+  "2_minutes_1dd3e66": {
+    "message": "2 minuty",
+    "description": "2 minutes"
+  },
+  "5_minutes_3aa5819": {
+    "message": "5 minut",
+    "description": "5 minutes"
+  },
+  "10_minutes_a6f1518": {
+    "message": "10 minut",
+    "description": "10 minutes"
+  },
+  "the_editor_shows_saving_then_saved_after_confirmatio_056f02a": {
+    "message": "Edytor pokazuje „Zapisywanie…”, a po potwierdzeniu „✓ Zapisano”. Nowe zmiany powodują wyświetlenie „Niezapisane zmiany”; błędy — „Nie udało się zapisać”.",
+    "description": "The editor shows “Saving…”, then “✓ Saved” after confirmation. New edits show “Unsaved changes”; errors show “Save failed”."
+  },
+  "editor_and_draft_behavior_b738bee": {
+    "message": "Działanie edytora i szkiców",
+    "description": "Editor and draft behavior"
+  },
+  "signatures_account_identity_recipients_formatting_at_29c9ff0": {
+    "message": "Podpisy, tożsamość konta, odbiorcy, formatowanie, załączniki i zapisywanie szkiców korzystają ze standardowego edytora Thunderbirda. Przekazywanie nadal otwiera zwykłe okno. Rozmiar pływającego panelu można zmieniać, przeciągając górną lub boczną krawędź albo oznaczony narożnik; narożnik obsługuje również klawisze strzałek. Wybrany rozmiar jest zapamiętywany między wiadomościami i po ponownym uruchomieniu oraz dostosowywany do miejsca dostępnego obok panelu bocznego.",
+    "description": "Signatures, account identity, recipients, formatting, attachments and draft saving use Thunderbird’s native composer. Forward keeps its usual window. The floating panel resizes from its top or side edge and marked corner; the corner also supports arrow keys. Your chosen size is remembered across messages and restarts, adapting to the available space beside the sidebar."
+  },
+  "an_open_message_is_kept_when_you_navigate_or_start_a_3ae9163": {
+    "message": "Otwarta wiadomość zostaje zachowana podczas nawigacji lub rozpoczynania kolejnej. Zamykanie korzysta ze standardowych pytań o zapisanie, odrzucenie lub anulowanie. Otwarcie osobnego okna najpierw zapisuje standardowy szkic. Wyłączenie opcji pisania w tym samym oknie dotyczy nowych wiadomości i pozostawia bieżącą pracę otwartą.",
+    "description": "An open message is kept when you navigate or start another one. Closing follows native Save, Discard and Cancel prompts. Separate window saves a native draft first. Turning off an in-window option affects new messages and keeps existing work open."
+  },
+  "autosave_changes_apply_to_newly_opened_composers_dis_d6e1a89": {
+    "message": "Zmiany automatycznego zapisu dotyczą nowo otwieranych edytorów. Wyłączenie Thunder-G przywraca poprzednie standardowe ustawienia automatycznego zapisu, o ile nie zostały zmienione niezależnie.",
+    "description": "Autosave changes apply to newly opened composers. Disabling Thunder-G restores prior native autosave settings unless they were changed independently."
+  },
+  "optional_domain_logos_alongside_your_messages_c4f6e1c": {
+    "message": "Opcjonalne logotypy domen obok wiadomości.",
+    "description": "Optional domain logos alongside your messages."
+  },
+  "show_sender_logos_with_bimi_f5ad9b1": {
+    "message": "Pokazuj logotypy nadawców za pomocą BIMI",
+    "description": "Show sender logos with BIMI"
+  },
+  "looks_up_the_sender_s_bimi_dns_record_and_downloads__5b7736e": {
+    "message": "Sprawdza rekord DNS BIMI nadawcy i pobiera wskazane w nim logo SVG przez HTTPS. Domyślnie wyłączone.",
+    "description": "Looks up the sender’s BIMI DNS record and downloads its advertised HTTPS SVG logo. Off by default."
+  },
+  "this_downloads_remote_images_fbbfd71": {
+    "message": "Ta funkcja pobiera obrazy z internetu.",
+    "description": "This downloads remote images."
+  },
+  "the_logo_host_can_see_your_ip_address_only_the_adver_88651c5": {
+    "message": "Serwer udostępniający logo może zobaczyć Twój adres IP. Pobierane jest wyłącznie wskazane logo; nie są używane usługi wyszukiwania logotypów ani pobierane favikony czy certyfikaty.",
+    "description": "The logo host can see your IP address. Only the advertised logo is downloaded; no logo lookup service, favicon or certificate download is used."
+  },
+  "checks_caching_and_fallback_480dec9": {
+    "message": "Weryfikacja, pamięć podręczna i działanie zastępcze",
+    "description": "Checks, caching and fallback"
+  },
+  "requires_a_successful_aligned_dkim_check_through_the_5ff90e3": {
+    "message": "Wymaga pomyślnej weryfikacji DKIM zgodnej z domeną nadawcy za pośrednictwem opcjonalnej integracji. Logo opublikowane w DNS nie jest certyfikowanym potwierdzeniem tożsamości. Zdjęcia kontaktów mają pierwszeństwo; przy brakujących lub nieprawidłowych rekordach pozostaje zwykły awatar.",
+    "description": "Requires a successful aligned DKIM check through the optional integration. A DNS-published logo is not a certified identity badge. Contact photos take priority; missing or invalid records keep the usual avatar."
+  },
+  "logos_and_missing_results_are_cached_for_one_hour_du_dffd837": {
+    "message": "Logotypy i informacje o braku wyników są przechowywane w pamięci podręcznej przez godzinę w bieżącej sesji. Wyłączenie tej opcji natychmiast zatrzymuje nowe pobierania i przywraca zwykłe awatary.",
+    "description": "Logos and missing results are cached for one hour during this session. Turning this off stops new downloads and restores the usual avatars immediately."
+  },
+  "settings_save_automatically_6b09ded": {
+    "message": "Ustawienia zapisują się automatycznie",
+    "description": "Settings save automatically"
+  },
+  "interface_language_9407e9c": {
+    "message": "Język interfejsu",
+    "description": "Interface language"
+  },
+  "automatically_follow_thunderbird_s_language_choose_e_560b31b": {
+    "message": "Automatycznie używaj języka Thunderbirda lub wybierz język angielski, włoski albo polski dla Thunder-G. Zmiany działają od razu, niezależnie od języka Thunderbirda.",
+    "description": "Automatically follow Thunderbird’s language, or choose English or Italian for Thunder-G. Changes apply immediately, independently of Thunderbird’s language."
+  },
+  "automatic_thunderbird_language_6ebf246": {
+    "message": "Automatycznie (język Thunderbirda)",
+    "description": "Automatic (Thunderbird language)"
+  },
+  "english_649df08": {
+    "message": "English",
+    "description": "English"
+  },
+  "italiano_21df739": {
+    "message": "Italiano",
+    "description": "Italiano"
+  },
+  "saved_restart_thunderbird_to_apply_the_language_to_e_535d27e": {
+    "message": "Zapisano. Język Thunder-G został zmieniony.",
+    "description": "Saved. Thunder-G’s language has been updated."
+  },
+  "1_message_e03bb2c": {
+    "message": "Liczba wiadomości: $1",
+    "description": "$1 message"
+  },
+  "1_messages_f3fdbb7": {
+    "message": "Liczba wiadomości: $1",
+    "description": "$1 messages"
+  },
+  "1_selected_8383f86": {
+    "message": "Zaznaczono: $1",
+    "description": "$1 selected"
+  },
+  "1_2_of_3_9ab3250": {
+    "message": "$1–$2 z $3",
+    "description": "$1–$2 of $3"
+  },
+  "0_of_0_6b81c87": {
+    "message": "0 z 0",
+    "description": "0 of 0"
+  },
+  "show_1_earlier_message_128cff1": {
+    "message": "Pokaż wcześniejszą wiadomość ($1)",
+    "description": "Show $1 earlier message"
+  },
+  "saved_499dc62": {
+    "message": "✓ Zapisano",
+    "description": "✓ Saved"
+  },
+  "draft_1_77cd8ea": {
+    "message": "Szkic: $1",
+    "description": "Draft: $1"
+  },
+  "light_blue_d87c6d5": {
+    "message": "Jasnoniebieski",
+    "description": "Light blue"
+  },
+  "blue_7d44bc4": {
+    "message": "Niebieski",
+    "description": "Blue"
+  },
+  "dark_blue_b7b6953": {
+    "message": "Ciemnoniebieski",
+    "description": "Dark blue"
+  },
+  "light_green_12294ab": {
+    "message": "Jasnozielony",
+    "description": "Light green"
+  },
+  "green_933bf21": {
+    "message": "Zielony",
+    "description": "Green"
+  },
+  "dark_green_d486103": {
+    "message": "Ciemnozielony",
+    "description": "Dark green"
+  },
+  "yellow_3526f60": {
+    "message": "Żółty",
+    "description": "Yellow"
+  },
+  "orange_09fb6aa": {
+    "message": "Pomarańczowy",
+    "description": "Orange"
+  },
+  "red_cc9db3a": {
+    "message": "Czerwony",
+    "description": "Red"
+  },
+  "pink_5407635": {
+    "message": "Różowy",
+    "description": "Pink"
+  },
+  "purple_32576f4": {
+    "message": "Fioletowy",
+    "description": "Purple"
+  },
+  "gray_4f9beff": {
+    "message": "Szary",
+    "description": "Gray"
+  },
+  "default_808d7dc": {
+    "message": "Domyślny",
+    "description": "Default"
+  },
+  "gmail_inspired_interface_for_thunderbird_with_native_ef84227": {
+    "message": "Interfejs Thunderbirda inspirowany Gmailem, ze standardowymi znacznikami w formie etykiet, podglądami wiadomości, szybkimi działaniami i wyglądem rozmów.",
+    "description": "Gmail-inspired interface for Thunderbird with native tag chips, message previews, quick actions, and conversation styling."
+  },
+  "me_94563ec": {
+    "message": "Ja",
+    "description": "Me"
+  },
+  "cc_1_28f64c0": {
+    "message": " · DW $1",
+    "description": " · Cc $1"
+  },
+  "back_dc381ae": {
+    "message": "‹ Wstecz",
+    "description": "‹ Back"
+  },
+  "back_3b79003": {
+    "message": "‹  Wstecz",
+    "description": "‹  Back"
+  },
+  "edit_1_labels_73493dc": {
+    "message": "Edytuj etykiety ($1)",
+    "description": "Edit $1 labels"
+  },
+  "labels_1_21c4806": {
+    "message": "Etykiety: $1",
+    "description": "Labels: $1"
+  },
+  "draft_1_4ca355d": {
+    "message": " Szkic: $1",
+    "description": " Draft: $1"
+  },
+  "1_selected_message_2c142ec": {
+    "message": "Zaznaczono wiadomość ($1)",
+    "description": "$1 selected message"
+  },
+  "label_as_1_selected_message_e6131a9": {
+    "message": "Przypisz etykietę — zaznaczono wiadomość: $1",
+    "description": "Label as — $1 selected message"
+  },
+  "apply_recommended_c7620fb": {
+    "message": "Zastosuj zalecane ustawienia",
+    "description": "Apply recommended"
+  },
+  "quick_setup_24cc244": {
+    "message": "Szybka konfiguracja",
+    "description": "Quick setup"
+  },
+  "enable_the_conversation_reader_compact_threads_in_wi_132749e": {
+    "message": "Włącz czytnik rozmów, odpowiedzi i pisanie w tym samym oknie, linie wątków, automatyczny zapis oraz 50 wiadomości na stronie. Ukryj panel Dzisiaj i nagłówki kolumn.",
+    "description": "Enable the conversation reader, in-window replies and writing, thread guides, autosave, and 50 messages per page. Hide Today Pane and column headers."
+  },
+  "your_language_gmail_connection_and_sender_logo_prefe_e7d9fdd": {
+    "message": "Język, połączenie z Gmailem i preferencje logotypów nadawców pozostaną bez zmian.",
+    "description": "Your language, Gmail connection, and sender-logo preferences stay unchanged."
+  },
+  "recommended_settings_applied_open_a_conversation_to__d12c130": {
+    "message": "Zastosowano zalecane ustawienia. Otwórz rozmowę, aby je wypróbować.",
+    "description": "Recommended settings applied. Open a conversation to try them."
+  },
+  "applying_e578c27": {
+    "message": "Stosowanie…",
+    "description": "Applying…"
+  },
+  "startup_loading": {
+    "message": "Wczytywanie poczty…",
+    "description": "Loading your mail…"
+  },
+  "startup_connecting": {
+    "message": "Łączenie ze skrzynką pocztową…",
+    "description": "Connecting to your mailbox…"
+  },
+  "startup_waiting": {
+    "message": "Poczta nie jest jeszcze dostępna. Podczas oczekiwania możesz wybrać inny folder.",
+    "description": "Mail is not available yet. You can choose another folder while you wait."
+  },
+  "startup_updating": {
+    "message": "Aktualizowanie poczty…",
+    "description": "Updating your mail…"
+  },
+  "startup_offline": {
+    "message": "Pracujesz w trybie offline. Pobrana poczta jest nadal dostępna.",
+    "description": "You are offline. Downloaded mail is still available."
+  },
+  "startup_show_mail": {
+    "message": "Pokaż pocztę",
+    "description": "Show mail"
+  },
+  "startup_warning": {
+    "message": "Thunderbird zgłosił problem",
+    "description": "Thunderbird reported a problem"
+  },
+  "label_backup_title": {
+    "message": "Kopie zapasowe etykiet i ich przypisań do wiadomości",
+    "description": "Back up labels and message assignments"
+  },
+  "label_backup_intro": {
+    "message": "Przenieś etykiety Thunder-G na inny komputer po ponownym pobraniu poczty.",
+    "description": "Move your Thunder-G labels to another computer after downloading your mail again."
+  },
+  "label_backup_contents": {
+    "message": "Jeden plik przechowuje nazwy, kolory, hierarchię i widoczność etykiet oraz ich przypisania do wiadomości. Nie zawiera treści wiadomości, załączników ani danych logowania do kont.",
+    "description": "One file keeps label names, colors, nesting, visibility and their message assignments. Message text, attachments and account credentials are excluded."
+  },
+  "label_backup_export": {
+    "message": "Eksportuj etykiety i przypisania",
+    "description": "Export labels and assignments"
+  },
+  "label_backup_privacy": {
+    "message": "Plik zawiera identyfikatory kont i wiadomości, aby można było odnaleźć odpowiednią pocztę na nowym komputerze. Przechowuj go razem z osobistymi kopiami zapasowymi.",
+    "description": "The file includes account identifiers and message identifiers so matching mail can be found on the new computer. Keep it with your personal backups."
+  },
+  "label_backup_choose": {
+    "message": "Wybierz kopię zapasową etykiet Thunder-G",
+    "description": "Choose a Thunder-G label backup"
+  },
+  "label_backup_import_help": {
+    "message": "Najpierw połącz te same konta i poczekaj, aż Thunderbird pobierze listy wiadomości. Podgląd odnajduje pasujące wiadomości bez ich zmieniania. Maksymalny rozmiar pliku: 16 MiB.",
+    "description": "First connect the same accounts and let Thunderbird download the message lists. Preview finds matching messages without changing them. Maximum file size: 16 MiB."
+  },
+  "label_backup_preview": {
+    "message": "Podgląd przywracania",
+    "description": "Preview restore"
+  },
+  "label_backup_apply": {
+    "message": "Przywróć etykiety",
+    "description": "Restore labels"
+  },
+  "label_backup_cancel": {
+    "message": "Anuluj podgląd",
+    "description": "Cancel preview"
+  },
+  "label_backup_additive": {
+    "message": "Istniejące etykiety i przypisania zostaną zachowane. Brakujące lub niejednoznaczne wiadomości są pomijane; po pobraniu większej liczby wiadomości możesz ponownie wyświetlić podgląd tego samego pliku.",
+    "description": "Your existing labels and assignments are kept. Missing or ambiguous messages are skipped; you can preview the same file again after downloading more mail."
+  },
+  "label_backup_preview_caption": {
+    "message": "Etykiety w tej kopii zapasowej",
+    "description": "Labels in this backup"
+  },
+  "label_backup_label_column": {
+    "message": "Etykieta",
+    "description": "Label"
+  },
+  "label_backup_action_column": {
+    "message": "Czynność",
+    "description": "Action"
+  },
+  "label_backup_details_column": {
+    "message": "Szczegóły",
+    "description": "Details"
+  },
+  "label_backup_failed": {
+    "message": "Operacja kopii zapasowej etykiet nie powiodła się.",
+    "description": "The label backup operation failed."
+  },
+  "label_backup_create_label": {
+    "message": "Utwórz etykietę",
+    "description": "Create label"
+  },
+  "label_backup_keep_label": {
+    "message": "Zachowaj istniejącą etykietę",
+    "description": "Keep existing label"
+  },
+  "label_backup_preview_summary": {
+    "message": "Etykiety do utworzenia: $1; istniejące: $2; konflikty: $3. Wiadomości: dopasowane: $4; brakujące: $5; niejednoznaczne: $6.",
+    "description": "$1 labels to create, $2 existing labels, $3 conflicts. Messages: $4 matched, $5 missing, $6 ambiguous."
+  },
+  "label_backup_preview_omitted": {
+    "message": "Wyświetlono $1 z $2 etykiet. Podsumowania obejmują całą kopię zapasową.",
+    "description": "Showing $1 of $2 labels. The totals include the full backup."
+  },
+  "label_backup_selected": {
+    "message": "Wybrano kopię zapasową. Wybierz Podgląd przywracania, aby sprawdzić etykiety i znaleźć pasujące wiadomości.",
+    "description": "Backup selected. Choose Preview restore to check labels and find matching messages."
+  },
+  "label_backup_reading": {
+    "message": "Odczytywanie kopii zapasowej i wyszukiwanie pasujących wiadomości…",
+    "description": "Reading the backup and finding matching messages…"
+  },
+  "label_backup_too_large": {
+    "message": "Wybierz kopię zapasową etykiet Thunder-G mniejszą niż 16 MiB.",
+    "description": "Choose a Thunder-G label backup smaller than 16 MiB."
+  },
+  "label_backup_conflicts": {
+    "message": "Przed przywróceniem rozwiąż konflikty etykiet. Nie wprowadzono żadnych zmian.",
+    "description": "Resolve the label conflicts before restoring. No changes have been made."
+  },
+  "label_backup_review": {
+    "message": "Sprawdź podgląd, a następnie wybierz Przywróć etykiety. Brakujące lub niejednoznaczne wiadomości zostaną pominięte.",
+    "description": "Review the preview, then choose Restore labels. Missing or ambiguous messages are skipped."
+  },
+  "label_backup_restoring": {
+    "message": "Przywracanie etykiet i ich przypisań do wiadomości…",
+    "description": "Restoring labels and message assignments…"
+  },
+  "label_backup_restored": {
+    "message": "Utworzone etykiety: $1; zachowane istniejące etykiety: $2; wiadomości z przywróconymi etykietami: $3. Brakujące: $4; niejednoznaczne: $5; błędy: $6.",
+    "description": "Created $1 labels, kept $2 existing labels, and restored labels on $3 messages. Missing: $4; ambiguous: $5; failed: $6."
+  },
+  "label_backup_exporting": {
+    "message": "Odczytywanie etykiet i ich przypisań do wiadomości…",
+    "description": "Reading labels and message assignments…"
+  },
+  "label_backup_export_too_large": {
+    "message": "Ta kopia zapasowa przekracza limit 16 MiB. Nie zapisano pliku.",
+    "description": "This backup exceeds the 16 MiB limit. No file was saved."
+  },
+  "label_backup_export_ready": {
+    "message": "Kopia zapasowa jest gotowa: etykiety: $1; wiadomości z przypisaniami: $2. Pominięte wiadomości: $3.",
+    "description": "Backup ready: $1 labels and assignments for $2 messages. Messages skipped: $3."
+  },
+  "label_backup_cancelled": {
+    "message": "Anulowano podgląd. Nie zmieniono etykiet ani przypisań.",
+    "description": "Preview cancelled. No labels or assignments were changed."
+  },
+  "label_backup_invalid": {
+    "message": "Nieprawidłowy plik kopii zapasowej etykiet.",
+    "description": "Invalid label backup file."
+  },
+  "label_backup_version": {
+    "message": "Nieobsługiwana wersja kopii zapasowej etykiet.",
+    "description": "Unsupported label backup version."
+  },
+  "label_backup_core_too_large": {
+    "message": "Plik kopii zapasowej etykiet jest zbyt duży (maksymalnie 16 MiB).",
+    "description": "The label backup file is too large (maximum 16 MiB)."
+  },
+  "label_backup_limits": {
+    "message": "Zbyt wiele etykiet, kont lub przypisań do wiadomości w kopii zapasowej.",
+    "description": "Too many labels, accounts or message assignments in the backup."
+  },
+  "label_backup_local_conflict": {
+    "message": "Istniejące etykiety lokalne powodują konflikt z tą etykietą.",
+    "description": "Existing local labels conflict with this label."
+  },
+  "label_backup_key_changed": {
+    "message": "Etykieta używa innego klucza lokalnego; istniejące metadane zostaną zachowane.",
+    "description": "The label uses a different local key; existing metadata will be kept."
+  },
+  "label_backup_keep_metadata": {
+    "message": "Metadane etykiety lokalnej zostaną zachowane.",
+    "description": "Local label metadata will be kept."
+  },
+  "label_backup_account_missing": {
+    "message": "Nie znaleziono pasującego konta.",
+    "description": "No matching account was found."
+  },
+  "label_backup_account_ambiguous": {
+    "message": "Pasuje więcej niż jedno konto lokalne.",
+    "description": "More than one local account matches."
+  },
+  "label_backup_message_missing": {
+    "message": "Wiadomość nie jest dostępna w pasującym folderze.",
+    "description": "The message is not available in the matching folder."
+  },
+  "label_backup_message_ambiguous": {
+    "message": "Więcej niż jedna wiadomość w pasującym folderze ma ten identyfikator.",
+    "description": "More than one message has this identifier in the matching folder."
+  },
+  "label_backup_message_blocked": {
+    "message": "Wiadomość odwołuje się wyłącznie do etykiet powodujących konflikty.",
+    "description": "The message refers only to conflicting labels."
+  },
+  "label_backup_operation_cancelled": {
+    "message": "Anulowano operację kopii zapasowej etykiet.",
+    "description": "Label backup operation cancelled."
+  },
+  "label_backup_folder_unidentified": {
+    "message": "Nie udało się zidentyfikować folderu lokalnego.",
+    "description": "A local folder could not be identified."
+  },
+  "label_backup_too_many_accounts": {
+    "message": "Zbyt wiele kont w jednej kopii zapasowej etykiet.",
+    "description": "Too many accounts for a label backup."
+  },
+  "label_backup_too_many_folders": {
+    "message": "Zbyt wiele folderów w jednej kopii zapasowej etykiet.",
+    "description": "Too many folders for a label backup."
+  },
+  "label_backup_too_many_headers": {
+    "message": "Ta skrzynka jest zbyt duża na jedną kopię zapasową etykiet (maksymalnie 500 000 wiadomości w pamięci podręcznej).",
+    "description": "This mailbox is too large for one label backup (maximum 500,000 cached messages)."
+  },
+  "label_backup_unreadable_folders": {
+    "message": "Nie udało się odczytać folderów: $1. Ich przypisania do wiadomości nie zostały uwzględnione; otwórz lub zsynchronizuj te foldery i spróbuj ponownie.",
+    "description": "$1 folders could not be read. Their message assignments are not included; open or synchronize those folders and try again."
+  },
+  "label_backup_wait": {
+    "message": "Poczekaj na zakończenie trwającej operacji kopii zapasowej etykiet.",
+    "description": "Wait for the current label backup operation to finish."
+  },
+  "label_backup_unknown_operation": {
+    "message": "Nieznana operacja kopii zapasowej etykiet.",
+    "description": "Unknown label backup operation."
+  },
+  "label_backup_preview_again": {
+    "message": "Przed przywróceniem ponownie wyświetl podgląd kopii zapasowej etykiet.",
+    "description": "Preview the label backup again before restoring."
+  },
+  "label_backup_changed_since_preview": {
+    "message": "Etykiety lub pasujące wiadomości zmieniły się od czasu podglądu. Wyświetl podgląd ponownie; niczego nie przywrócono.",
+    "description": "Labels or matching messages changed since the preview. Preview again; nothing was restored."
+  },
+  "label_backup_resolve_conflicts": {
+    "message": "Przed przywróceniem tej kopii zapasowej rozwiąż konflikty etykiet.",
+    "description": "Resolve label conflicts before restoring this backup."
+  },
+  "label_backup_partial_restore": {
+    "message": "Przywracanie przerwano przed zakończeniem. Wprowadzone zmiany zachowano. Ponownie wyświetl podgląd kopii zapasowej, aby ponowić próbę.",
+    "description": "Restore stopped before completing. Changes already applied were kept. Preview the backup again to retry."
+  },
+  "label_backup_some_failed": {
+    "message": "Niektóre wiadomości zmieniły się lub nie udało się ich zaktualizować. Ponownie wyświetl podgląd kopii zapasowej, aby ponowić próbę.",
+    "description": "Some messages changed or could not be updated. Preview the backup again to retry."
+  },
+  "label_backup_invalid_request": {
+    "message": "Nieprawidłowe żądanie kopii zapasowej etykiet.",
+    "description": "Invalid label backup request."
+  },
+  "label_backup_scan_changed": {
+    "message": "Zawartość skrzynki zmieniła się podczas skanowania. Ponownie wyświetl podgląd lub wykonaj eksport."
+  },
+  "label_backup_account_label": {
+    "message": "Eksportuj przypisania do wiadomości z",
+    "description": "Export message assignments from"
+  },
+  "label_backup_account_placeholder": {
+    "message": "Wybierz konto…",
+    "description": "Choose an account…"
+  },
+  "label_backup_load_accounts": {
+    "message": "Pokaż konta",
+    "description": "Show accounts"
+  },
+  "label_backup_all_accounts": {
+    "message": "Wszystkie konta",
+    "description": "All accounts"
+  },
+  "label_backup_account_help": {
+    "message": "Definicje etykiet są wspólne dla wszystkich kont. Eksportowane są tylko przypisania do wiadomości z wybranego konta.",
+    "description": "Label definitions are shared across accounts. Only message assignments from the selected account are exported."
+  },
+  "label_backup_loading_accounts": {
+    "message": "Odczytywanie skonfigurowanych kont…",
+    "description": "Reading configured accounts…"
+  },
+  "label_backup_choose_export_account": {
+    "message": "Wybierz konto, a następnie wyeksportuj jego etykiety i przypisania do wiadomości.",
+    "description": "Choose an account, then export its labels and message assignments."
+  },
+  "label_backup_available_account": {
+    "message": "Wybierz dostępne konto do kopii zapasowej etykiet.",
+    "description": "Choose an available account for the label backup."
+  },
+  "import_export_title": {
+    "message": "Importowanie/eksportowanie",
+    "description": "Settings section for Gmail import and label backup/restore"
+  },
+  "label_backup_done": {
+    "message": "Gotowe",
+    "description": "Done"
+  },
+  "label_backup_assignment_counts": {
+    "message": "Wiadomości wymagające przypisania etykiet: $1; już przypisane: $2.",
+    "description": "Messages needing label assignments: $1; already assigned: $2."
+  },
+  "label_backup_already_done": {
+    "message": "Gotowe — wszystkie etykiety i przypisania z tej kopii zapasowej są już obecne w pasujących folderach. Podgląd nie wprowadził żadnych zmian.",
+    "description": "Done — all labels and assignments in this backup are already present in their matching folders. Preview did not apply any changes."
+  },
+  "label_backup_no_pending": {
+    "message": "Z tego podglądu nie można niczego przywrócić. Brakujące lub niejednoznaczne wiadomości są pomijane. Podgląd nie wprowadził żadnych zmian.",
+    "description": "Nothing can be restored from this preview. Missing or ambiguous messages are skipped. Preview did not apply any changes."
+  },
+  "label_backup_preview_ready": {
+    "message": "Podgląd jest gotowy. Nie wprowadzono żadnych zmian. Wybierz Przywróć etykiety, aby zastosować oczekujące zmiany. Brakujące lub niejednoznaczne wiadomości zostaną pominięte.",
+    "description": "Preview complete. No changes have been made. Choose Restore labels to apply the pending changes. Missing or ambiguous messages are skipped."
+  },
+  "gmail_keyboard_shortcuts": {
+    "message": "Skróty klawiaturowe Gmaila"
+  },
+  "gmail_keyboard_shortcuts_help": {
+    "message": "Używaj podstawowych skrótów pocztowych Gmaila oraz Command+Enter (Mac) lub Ctrl+Enter (Windows/Linux), aby wysyłać wiadomości. Domyślnie wyłączone. Skróty literowe nie działają podczas pisania. Naciśnij ? na liście wiadomości, aby wyświetlić pomoc. Dotychczasowe skróty Thunderbirda pozostają dostępne."
+  },
+  "snooze_1": {
+    "message": "Odłożone"
+  },
+  "snooze_2": {
+    "message": "Odłóż do…"
+  },
+  "snooze_3": {
+    "message": "Później dzisiaj"
+  },
+  "snooze_4": {
+    "message": "Jutro"
+  },
+  "snooze_5": {
+    "message": "W przyszłym tygodniu"
+  },
+  "snooze_6": {
+    "message": "Wybierz datę i godzinę"
+  },
+  "snooze_7": {
+    "message": "Brak odłożonych rozmów."
+  },
+  "snooze_8": {
+    "message": "Zmień termin"
+  },
+  "snooze_9": {
+    "message": "Przywróć do Odebranych"
+  },
+  "snooze_10": {
+    "message": "Odłożona rozmowa wróciła do Odebranych"
+  },
+  "snooze_11": {
+    "message": "Kolejność w Odebranych"
+  },
+  "snooze_12": {
+    "message": "Wraca do Odebranych o wybranej porze lub po nadejściu nowej odpowiedzi. Thunderbird musi być uruchomiony; zaległe przypomnienia wracają po jego otwarciu."
+  },
+  "snooze_13": {
+    "message": "Wybierz przyszłą datę i godzinę."
+  },
+  "snooze_14": {
+    "message": "Zbyt wiele odłożonych rozmów."
+  },
+  "snooze_15": {
+    "message": "Zaznacz wiadomość do odłożenia."
+  },
+  "snooze_16": {
+    "message": "Ta rozmowa jest już odłożona."
+  },
+  "snooze_17": {
+    "message": "Odkładanie nie jest już dostępne."
+  },
+  "snooze_18": {
+    "message": "Konto odłożonej wiadomości jest niedostępne."
+  },
+  "snooze_19": {
+    "message": "Folder odłożonej wiadomości jest niedostępny."
+  },
+  "snooze_20": {
+    "message": "Nie można jednoznacznie wskazać odłożonej wiadomości."
+  },
+  "snooze_21": {
+    "message": "Nie udało się utworzyć folderu Odłożone."
+  },
+  "snooze_22": {
+    "message": "Zbyt wiele wiadomości do odłożenia naraz."
+  },
+  "snooze_23": {
+    "message": "Tej wiadomości nie można odłożyć."
+  },
+  "snooze_24": {
+    "message": "Najpierw przenieś tę rozmowę z Kosza, Niechcianych lub Szkiców."
+  },
+  "snooze_25": {
+    "message": "Użyj widoku Odłożone, aby zmienić to przypomnienie."
+  },
+  "snooze_26": {
+    "message": "Odłożona wiadomość została przeniesiona lub usunięta."
+  },
+  "snooze_27": {
+    "message": "Oryginalna wiadomość jest niedostępna."
+  },
+  "snooze_28": {
+    "message": "To konto nie ma folderu Odebrane."
+  },
+  "snooze_29": {
+    "message": "Odłożona wiadomość jest niedostępna."
+  },
+  "snooze_30": {
+    "message": "Ta wiadomość jest już w Odebranych. Ręcznie przenieś kopię z folderu Odłożone."
+  },
+  "snooze_31": {
+    "message": "Pamięć odłożonych wiadomości jest pełna."
+  },
+  "snooze_thread_order": {
+    "message": "Kolejność rozmów w Odebranych"
+  },
+  "snooze_bulk_retry": {
+    "message": "Przenoszenie niektórych rozmów nadal trwa. Zapisane odłożenia zostaną ponowione."
+  },
+  "snooze_already_returning": {
+    "message": "Ta rozmowa już wraca do Odebranych."
+  },
+  "snooze_picker_0": {
+    "message": "Później w tym tygodniu"
+  },
+  "snooze_picker_1": {
+    "message": "W ten weekend"
+  },
+  "snooze_picker_2": {
+    "message": "Data"
+  },
+  "snooze_picker_3": {
+    "message": "Godzina"
+  },
+  "snooze_picker_4": {
+    "message": "Poprzedni miesiąc"
+  },
+  "snooze_picker_5": {
+    "message": "Następny miesiąc"
+  },
+  "snooze_picker_6": {
+    "message": "Wybierz prawidłową datę i godzinę."
+  },
+  "snooze_time_0": {
+    "message": "Godziny"
+  },
+  "snooze_time_1": {
+    "message": "Minuty"
+  },
+  "snooze_time_2": {
+    "message": "Gotowe"
+  },
+  "snooze_time_3": {
+    "message": "Odkładanie rozmowy…"
+  },
+  "snooze_time_4": {
+    "message": "Rozmowa została odłożona"
+  },
+  "snooze_time_5": {
+    "message": "Przywracanie rozmowy do Odebranych…"
+  },
+  "snooze_time_6": {
+    "message": "Rozmowa została przywrócona do Odebranych"
+  },
+  "use_thunder_g_dock_icon": {
+    "message": "Używaj ikony Thunder-G w Docku",
+    "description": "Use Thunder-G Dock icon"
+  },
+  "dock_icon_help": {
+    "message": "Wybierz ikonę lub dopasuj ją do wyglądu macOS. Wyłączenie przywraca oryginalną ikonę.",
+    "description": "Automatically follows macOS light and dark appearance. The original icon returns when disabled."
+  },
+  "dock_icon_style": {
+    "message": "Styl ikony"
+  },
+  "dock_icon_auto": {
+    "message": "Automatycznie (zgodnie z macOS)"
+  },
+  "dock_icon_light_theme": {
+    "message": "W jasnym wyglądzie"
+  },
+  "dock_icon_dark_theme": {
+    "message": "W ciemnym wyglądzie"
+  },
+  "settings_appearance": {
+    "message": "Wygląd"
+  },
+  "settings_search": {
+    "message": "Szukaj w ustawieniach"
+  },
+  "settings_search_placeholder": {
+    "message": "Szukaj w ustawieniach…"
+  },
+  "settings_no_results": {
+    "message": "Brak pasujących ustawień. Wpisz inne hasło."
+  },
+  "snooze_until_notice": {
+    "message": "Odłożono do: $1"
+  },
+  "snooze_pending_notice": {
+    "message": "Oczekiwanie na odłożenie do: $1"
+  },
+  "snooze_removed": {
+    "message": "Anulowano odłożenie"
+  },
+  "read_timing_title": {
+    "message": "Oznaczaj wiadomości jako przeczytane"
+  },
+  "read_timing_help": {
+    "message": "Wybierz, kiedy wyświetlane wiadomości mają być oznaczane jako przeczytane. Korzysta ze standardowego ustawienia Thunderbirda; dotyczy wiadomości otwieranych po zmianie. Opcja Nigdy pozostawia je nieprzeczytane do ręcznego oznaczenia."
+  },
+  "read_timing_immediate": {
+    "message": "Natychmiast"
+  },
+  "read_timing_one": {
+    "message": "Po 1 sekundzie"
+  },
+  "read_timing_three": {
+    "message": "Po 3 sekundach"
+  },
+  "read_timing_twenty": {
+    "message": "Po 20 sekundach"
+  },
+  "read_timing_never": {
+    "message": "Nigdy"
+  },
+  "minimized_drafts": {
+    "message": "Zminimalizowane szkice"
+  },
+  "snooze_return_recent": {
+    "message": "Odłożono mniej niż godzinę temu"
+  },
+  "snooze_return_hour": {
+    "message": "Odłożono godzinę temu"
+  },
+  "snooze_return_hours": {
+    "message": "Odłożono $1 godz. temu"
+  },
+  "snooze_return_day": {
+    "message": "Odłożono dzień temu"
+  },
+  "snooze_return_days": {
+    "message": "Odłożono $1 dni temu"
+  },
+  "snooze_sync_note": {
+    "message": "Przypomnienia pozostają w tym profilu. Odkładanie w Gmailu i innych programach nie jest synchronizowane."
+  },
+  "default_reply_behavior": {
+    "message": "Domyślny sposób odpowiadania"
+  },
+  "default_reply_behavior_help": {
+    "message": "Wybierz działanie przycisku odpowiedzi w prawym górnym rogu czytnika rozmów Thunder-G. Zmiana działa od razu; otwarty edytor pozostaje bez zmian."
+  },
+  "me_b1c1d87": {
+    "message": "ja",
+    "description": "Your own name in a conversation participant list, as Gmail shows it"
+  },
+  "compact_header_0": {
+    "message": "Do $1",
+    "description": "To $1"
+  },
+  "compact_header_1": {
+    "message": "nieujawnieni odbiorcy",
+    "description": "undisclosed recipients"
+  },
+  "compact_header_2": {
+    "message": "Pokaż szczegóły wiadomości",
+    "description": "Show message details"
+  },
+  "compact_header_3": {
+    "message": "Od",
+    "description": "From"
+  },
+  "compact_header_4": {
+    "message": "Do",
+    "description": "To"
+  },
+  "compact_header_5": {
+    "message": "DW",
+    "description": "Cc"
+  },
+  "compact_header_6": {
+    "message": "UDW",
+    "description": "Bcc"
+  },
+  "compact_header_7": {
+    "message": "Adres do odpowiedzi",
+    "description": "Reply-To"
+  },
+  "compact_header_9": {
+    "message": "Uwierzytelnianie",
+    "description": "Authentication"
+  },
+  "compact_header_10": {
+    "message": "Czynności dotyczące wiadomości",
+    "description": "Message actions"
+  },
+  "compact_header_11": {
+    "message": "Oznacz gwiazdką",
+    "description": "Star message"
+  },
+  "compact_header_12": {
+    "message": "Usuń gwiazdkę",
+    "description": "Unstar message"
+  },
+  "compact_header_13": {
+    "message": "Więcej czynności",
+    "description": "More actions"
+  },
+  "mailed_by": {
+    "message": "Wysłano przez",
+    "description": "Mailed-by"
+  },
+  "signed_by_header": {
+    "message": "Podpisano przez (nagłówek)",
+    "description": "Signed-by (header)"
+  },
+  "security": {
+    "message": "Zabezpieczenia",
+    "description": "Security"
+  },
+  "tls_reported_in_delivery_headers": {
+    "message": "TLS zgłoszony w nagłówkach dostarczania",
+    "description": "TLS reported in delivery headers"
+  },
+  "search_newest_first": {
+    "message": "Pokazuj najnowsze wyniki wyszukiwania na początku"
+  },
+  "search_order_help": {
+    "message": "Sortuj wyniki wyszukiwania według daty, od najnowszych do najstarszych. Wyłącz, aby najstarsze były na początku. Dotyczy nowych wyszukiwań."
+  },
+  "mouse_navigation_history": {
+    "message": "Nawigacja przyciskami myszy Wstecz/Dalej"
+  },
+  "mouse_navigation_history_help": {
+    "message": "Używaj przycisków myszy Wstecz i Dalej do przechodzenia między otwartymi wiadomościami, stronami Odebranych, widokami etykiet i folderami (do 50 kroków na kartę)."
+  },
+  "trash": {
+    "message": "Kosz"
+  },
+  "forward_as_attachment": {
+    "message": "Przekaż jako załącznik"
+  },
+  "move_to_inbox": {
+    "message": "Przenieś do Odebranych"
+  },
+  "not_spam": {
+    "message": "To nie jest niechciana wiadomość"
+  },
+  "report_spam": {
+    "message": "Przenieś do Niechcianych"
+  },
+  "no_subject_gmail": {
+    "message": "(bez tematu)"
+  },
+  "draft_marker": {
+    "message": "Szkic"
+  },
+  "discard_drafts": {
+    "message": "Odrzuć szkice"
+  },
+  "delete_forever": {
+    "message": "Usuń na zawsze"
+  },
+  "snooze": {
+    "message": "Odłóż"
+  },
+  "move_to": {
+    "message": "Przenieś do"
+  },
+  "mute": {
+    "message": "Wycisz"
+  },
+  "unmute": {
+    "message": "Wyłącz wyciszenie"
+  },
+  "find_emails_from": {
+    "message": "Znajdź wiadomości od $1"
+  },
+  "open_in_new_window": {
+    "message": "Otwórz w nowym oknie"
+  },
+  "emails_selected_count": {
+    "message": "Zaznaczone wiadomości: $1"
+  },
+  "polski": {
+    "message": "Polski",
+    "description": "Polish language name"
+  }
+}
