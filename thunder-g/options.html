@@ -273,6 +273,14 @@
           </div>
           <div class="setting-row">
             <div class="setting-copy">
+              <label for="reply-disk" data-i18n="reply_disk">Reuse conversation index after restart (experimental)</label>
+              <p id="reply-disk-help" data-i18n="reply_disk_help">Saves numeric message keys and fingerprints in this profile for up to four folders. Requires a nonzero cache size. Turn off or clear the cache to delete the saved index.</p>
+              <p id="reply-disk-status" hidden></p>
+            </div>
+            <input class="switch" id="reply-disk" type="checkbox" role="switch" aria-describedby="reply-disk-help" disabled>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
               <label for="conversation-diagnostics" data-i18n="conversation_diagnostics">Conversation diagnostics for this session (experimental)</label>
               <p id="conversation-metrics" hidden></p>
             </div>

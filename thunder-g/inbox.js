@@ -882,6 +882,8 @@ function runRowAction(win, row, name, expected, reader=null) {
     const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
     const discarded=!!drafts && gmDiscardDrafts(win,drafts);
     if (!discarded && win.commandController.isCommandEnabled(name)) {
+      if(name==='cmd_archive' && typeof archiveInboxSelection==='function' &&
+         archiveInboxSelection(win,[header],null,header))return;
       const dispatch=()=>win.commandController.doCommand(name);
       if(typeof runWithMailFeedback==='function')runWithMailFeedback(win,name,Array.from(win.gDBView.getSelectedMsgHdrs?.() || [header]),dispatch);
       else dispatch();

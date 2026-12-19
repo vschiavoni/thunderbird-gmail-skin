@@ -105,6 +105,10 @@
   "mail_trash": {"message": "Spostato nel cestino"},
   "mail_moved": {"message": "Messaggi spostati"},
   "mail_undo_failed": {"message": "Impossibile annullare questa operazione."},
+  "reply_disk": {"message": "Riutilizza l’indice delle conversazioni dopo il riavvio (sperimentale)"},
+  "reply_disk_help": {"message": "Salva chiavi numeriche e impronte dei messaggi nel profilo per un massimo di quattro cartelle. Richiede una cache maggiore di zero. Disattiva o svuota la cache per eliminare l’indice salvato."},
+  "reply_disk_hits": {"message": "Riutilizzate $1 voci dell’indice salvato in questa sessione."},
+  "reply_disk_error": {"message": "Indice salvato non disponibile. Uso dei dati correnti delle cartelle."},
   "conversation_diagnostics": {"message": "Diagnostica delle conversazioni per questa sessione (sperimentale)"},
   "conversation_metrics": {"message": "Riscontri nella cache $1 su $2 ($3%). Indici delle cartelle $4. Ultima visualizzazione iniziale $5 ms. Conversazione risolta in $6 ms."},
   "conversation_cache_scope": {

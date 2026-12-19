@@ -2048,3 +2048,47 @@ test('alternate reply joins a native Inbox pair even without Sent and deduplicat
    }
  }
 });
+
+test('persistent reply hints skip parsing unchanged headers but verify changed and deleted messages',async()=>{
+ const s=context(),files=new Map(),timers=[];
+ const io={stat:async()=>({size:10}),readJSON:async path=>files.get(path),
+   writeJSON:async(path,data)=>files.set(path,structuredClone(data)),remove:async path=>files.delete(path)};
+ const win={setTimeout(fn,ms){if(ms===0)return setImmediate(fn);timers.push(fn);return 1;}};
+ let parses=0;
+ const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
+ const folder={URI:'secret-inbox',messages:[],getMsgHdr(i){return this.messages.find(h=>h.messageKey===i)}};
+ for(let i=0;i<1000;i++){
+   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user@example.org';h.recipients='me@example.org';
+   h.mime2DecodedSubject='Re: secret '+(i<2?0:i);folder.messages.push(h);
+ }
+ const anchor=folder.messages[0];
+ const make=store=>s.createHeaderlessReplyIndex(win,parser,()=>store);
+ let store=s.createReplyDiskStore(io,'cache'),index=make(store);
+ assert.equal((await index.get(anchor)).length,2);
+ assert.ok(parses>=2000);await timers.shift()();index.close();
+ assert.doesNotMatch(JSON.stringify(files.get('cache')),/secret|example/);
+ store=s.createReplyDiskStore(io,'cache');index=make(store);parses=0;
+ folder.messages[2].mime2DecodedSubject=anchor.mime2DecodedSubject;
+ folder.messages.splice(1,1);
+ assert.deepEqual(Array.from(await index.get(anchor),h=>h.messageKey),[0,2]);
+ assert.ok(parses<20,'unchanged messages skip parsing');
+ assert.equal(s.conversationCacheStats().reused,998);
+ index.invalidate();await store.clear();await timers.shift()();
+ assert.equal(files.size,0,'clear cannot be reversed by pending writes');
+});
+test('disk store ignores malformed or expired files and bounds folder retention',async()=>{
+ const s=context();let value={version:1,folders:[{folder:1,rows:null}]};
+ const io={stat:async()=>({size:50}),readJSON:async()=>value,writeJSON:async(_,data)=>{value=data}};
+ const store=s.createReplyDiskStore(io,'cache');
+ assert.equal((await store.read('missing')).size,0);
+ for(let i=0;i<6;i++)await store.write('folder'+i,[i,1,2]);
+ assert.equal(value.folders.length,4);assert.equal((await store.read('folder0')).size,0);
+ value.folders.at(-1).saved=0;
+ assert.equal((await s.createReplyDiskStore(io,'cache').read('folder5')).size,0);
+});
+test('interface zoom does not inflate message heights twice',async()=>{
+ const f=readerFixture();f.win.docShell={contentViewer:{fullZoom:2}};
+ await f.reader.open(f.anchor);
+ const frame=f.browsers[0];frame.pane.fullZoom=2;f.loaded(frame);
+ assert.equal(frame.style.blockSize,'1316px');f.reader.close();
+});

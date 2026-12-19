@@ -1590,3 +1590,36 @@ test('alternate mailbox reply and older Inbox pair fold immediately before async
    controller.close();
  }finally{scope.MailServices=saved;}
 });
+
+
+test('archive the entire folded Inbox pair and alternate reply from list, hover and reader',async()=>{
+ const ctx=require('./localization-context.cjs').createContext({});
+ for(const file of ['inbox','independent-reader','reading']){
+   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/'+file+'.js'),'utf8'),ctx);
+ }
+ const folder={URI:'inbox',server:{key:'account'}};
+ const header=(messageKey,author,recipients,parent)=>({messageKey,author,recipients,folder,dateInSeconds:messageKey*100,
+   messageId:'id'+messageKey,mime2DecodedSubject:'Retour',numReferences:parent?1:0,getStringReference:()=>parent});
+ const me='Casey Jones <casey@example.org>',peer='Smith Alex <alex.smith@work.example>';
+ const root=header(1,peer,me),mine=header(2,me,peer,'id1'),last=header(3,'Alex Smith <smith.alex@personal.example>',me,'missing@server.outlook.com');
+ const view={rowCount:2,getMsgHdrAt:i=>[last,root][i],getThreadContainingIndex:i=>({numChildren:i?2:1,getChildHdrAt:n=>i?[root,mine][n]:last})};
+ folder.isSpecialFolder=flag=>flag===1;
+ view.findIndexOfMsgHdr=h=>h===last?0:1;
+ const calls=[];
+ ctx.Ci={nsMsgFolderFlags:{Inbox:1}};
+ ctx.MailServices={headerParser:{parseEncodedHeader:v=>{
+   const [,name,email]=v.match(/^(.*) <(.*)>$/);return [{name,email}];
+ }}};
+ ctx.acquireConversationLookups=()=>({get:h=>({promise:Promise.resolve({messages:[h]})}),close(){}});
+ ctx.ChromeUtils={importESModule:()=>({MessageArchiver:class{
+   static canArchive(){return true;}
+   archiveMessages(messages){calls.push(Array.from(messages,h=>h.messageKey).sort());}
+ }})};
+ const win={gDBView:view};
+ const sent={...mine,messageKey:4,folder:{URI:'sent'}};
+ await ctx.archiveInboxSelection(win,[last]);
+ await ctx.archiveInboxSelection(win,[last],null,last);
+ await ctx.archiveInboxSelection(win,[last],[root,mine,sent,last]);
+ assert.deepEqual(calls,[[1,2,3],[1,2,3],[1,2,3]]);
+ assert.equal(ctx.archiveInboxSelection(win,[sent]),false);
+});

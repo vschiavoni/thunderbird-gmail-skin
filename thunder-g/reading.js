@@ -277,6 +277,27 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
   }
   return [...physical.values()];
 }
+// A Thunder-G row may span multiple native threads. Dispatch explicit headers
+// so a later selection change cannot redirect the archive to a different row.
+function archiveInboxSelection(win,selected,opened=null,anchor=null){
+  const inbox=h=>h.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false);
+  if(!selected.some(inbox))return false;
+  const resolved=opened?.length ? opened : resolveSelectedConversations(win,selected,anchor);
+  return Promise.resolve(resolved).then(messages=>{
+    if(win.closed)return;
+    // Retain explicit selections, but don't move Sent or Archive copies
+    // discovered only through conversation expansion.
+    const targets=new Map(selected.map(h=>[mailActionKey(h),h]));
+    for(const h of conversationPhysicalMessages(messages,[])){
+      if(inbox(h))targets.set(mailActionKey(h),h);
+    }
+    const headers=[...targets.values()];
+    return runWithMailFeedback(win,'cmd_archive',headers,()=>archiveHeaders(win,headers));
+  }).catch(error=>{
+    if(!win.closed)showConversationActionNotice(win,String(error));
+  });
+}
+
 const conversationLabelNotices = new WeakMap();
 const conversationActionUndos = new WeakMap();
 // Feedback never splices the virtual tree. Thunderbird owns its rows, commands
@@ -727,6 +748,8 @@ function installReadingMode(win) {
   }
   function dispatchMail(name,arg){
     const selected=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
+    if(name==='cmd_archive' && archiveInboxSelection(win,selected,
+      active && useIndependent ? independent?.getMessages() : null))return;
     return runWithMailFeedback(win,name,selected,()=>arg===undefined?
       win.commandController.doCommand(name):win.commandController.doCommand(name,arg));
   }

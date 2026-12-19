@@ -606,28 +606,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const contextMenu = installGmailContextMenu(doc.defaultView, {
         isEnabled: () => gmailContextMenu,
         getActiveMessage: () => readers.get(doc)?.getActiveMessage?.(),
-        resolveConversationHeaders: async selected => {
-          const lookup=acquireConversationLookups(doc.defaultView);
-          try{
-            const view=doc.defaultView.gDBView;
-            const roots=[];
-            if(view?.selection?.getRangeCount){
-              for(let r=0;r<view.selection.getRangeCount();r++){
-                const first={},last={};view.selection.getRangeAt(r,first,last);
-                for(let i=first.value;i<=last.value;i++){const h=view.getMsgHdrAt(i);if(h)roots.push(h);}
-              }
-            }
-            const seeds=roots.length?roots:selected;
-            const results=await Promise.all(seeds.map(async h=>{
-              const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
-              const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
-              const result=await lookup.get(h).promise;
-              return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
-            })),messages=new Map();
-            for(const result of results)for(const h of result)messages.set(h.messageId || independentMessageKey(h),h);
-            return [...messages.values()];
-          }finally{lookup.close();}
-        },
+        resolveConversationHeaders: selected => resolveSelectedConversations(doc.defaultView,selected),
         runConversationAction: (name,headers,arg)=>runConversationContextAction(doc.defaultView,name,headers,arg),
         isSnoozed: header => !!(thunderGSnooze?.forHeaders?.([header])?.length),
         onSnooze: (anchor,headers) => reader.openSnooze?.(anchor,headers),
@@ -838,9 +817,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setDockIcon(enabled,options={}){if(enabled)dockIcon ||= createNativeDockIcon(context.extension);await dockIcon?.setEnabled(enabled===true,options);},
       async setInPlaceSearch(enabled){inPlaceSearch=enabled===true;for(const search of gmailSearchWindows.values())search.settingsChanged?.();},
       async setSearchResultsAsList(enabled){searchResultsAsList=enabled!==false;},
+      async setPersistentReplies(enabled){await configurePersistentReplies(enabled);},
       async setConversationDiagnostics(enabled){setConversationDiagnostics(enabled);},
       async getConversationCacheStats(){return conversationCacheStats();},
-      async clearConversationCache(){clearConversationLookupCaches();return conversationCacheStats();},
+      async clearConversationCache(){await clearAllConversationCaches();return conversationCacheStats();},
       async setEmailMarkupEnabled(enabled){ gmSetEmailMarkupEnabled(enabled); },
       async setConversationPreparation(enabled){conversationPreparationEnabled=enabled===true;},
       async setConversationCacheSize(value){setConversationCacheSize(value);},

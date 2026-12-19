@@ -105,6 +105,10 @@
   "mail_trash": {"message": "Moved to Trash"},
   "mail_moved": {"message": "Messages moved"},
   "mail_undo_failed": {"message": "Could not undo this action."},
+  "reply_disk": {"message": "Reuse conversation index after restart (experimental)"},
+  "reply_disk_help": {"message": "Saves numeric message keys and fingerprints in this profile for up to four folders. Requires a nonzero cache size. Turn off or clear the cache to delete the saved index."},
+  "reply_disk_hits": {"message": "Reused $1 saved index entries this session."},
+  "reply_disk_error": {"message": "The saved index is unavailable. Using live folder data."},
   "conversation_diagnostics": {"message": "Conversation diagnostics for this session (experimental)"},
   "conversation_metrics": {"message": "Cache hits $1 of $2 ($3%). Folder indexes $4. Last initial render $5 ms. Conversation resolved in $6 ms."},
   "conversation_cache_scope": {
