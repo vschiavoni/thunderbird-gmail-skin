@@ -602,24 +602,41 @@ function createHeaderlessReplyIndex(win,parser){
 
 function independentConversation(win, header, gloda, sentFolders=[],sentCache=null,replyIndex=null) {
   const fallback=independentFolderThread(header);
-  let finish,timer,settled=false,localDone=sentFolders.length===0 && !replyIndex,indexDone=!gloda,indexed=false;
-  let sent=[],indexedMessages=[];
-  const collections=[];
+  let finish,timer,settled=false,sentDone=!sentFolders.length,repliesDone=!replyIndex,indexDone=!gloda,indexed=false;
+  let sent=[],indexedMessages=[],revision=0;
+  const collections=[],subscribers=new Set();
+  function snapshot(){
+    const messages=independentRelatedSent([...fallback,...indexedMessages],sent);
+    return {messages:independentMessages(messages,header),indexed};
+  }
   const promise=new Promise(resolve=>{
     finish=()=>{
       if(settled)return;
       settled=true;if(timer!==undefined)win.clearTimeout(timer);
       collections.length=0;
-      const messages=independentRelatedSent([...fallback,...indexedMessages],sent);
-      resolve({messages:independentMessages(messages,header),indexed});
+      subscribers.clear();
+      resolve(snapshot());
     };
-    const complete=()=>{if(localDone && indexDone)finish()};
-    if(!localDone)Promise.all([
-      sentFolders.length?(sentCache?sentCache.get(sentFolders):independentSentCandidates(win,sentFolders,()=>settled)):[],
-      replyIndex?replyIndex.get(header):[]
-    ]).then(([result,related])=>{
-      sent=result;fallback.push(...related,...(replyIndex?.bridges?.(header,result) || []));localDone=true;complete();
-    },()=>{localDone=true;complete()});
+    function complete(){
+      if(settled)return;
+      if(sentDone && repliesDone && indexDone){finish();return;}
+      revision++;
+      // Background row lookups never pay for intermediate snapshots.
+      for(const notify of subscribers)notify();
+    }
+    if(!sentDone){
+      const candidates=sentCache?sentCache.get(sentFolders):independentSentCandidates(win,sentFolders,()=>settled);
+      Promise.resolve(candidates).then(items=>{
+        if(settled)return;
+        sent=items;
+        fallback.push(...(replyIndex?.bridges?.(header,items) || []));
+      }).catch(()=>{}).then(()=>{sentDone=true;complete();});
+    }
+    if(!repliesDone){
+      Promise.resolve(replyIndex.get(header)).then(related=>{
+        if(!settled)fallback.push(...related);
+      }).catch(()=>{}).then(()=>{repliesDone=true;complete();});
+    }
     if(!gloda){complete();return}
     const finishIndex=(messages=[],available=false)=>{
       if(settled || indexDone)return;
@@ -639,7 +656,19 @@ function independentConversation(win, header, gloda, sentFolders=[],sentCache=nu
       })));
     }catch(_){finishIndex()}
   });
-  return {promise,cancel(){finish()}};
+  return {
+    // Eviction must not turn a live reader's partial results into final scope.
+    promise,cancel(){if(!subscribers.size)finish()},
+    subscribe(listener){
+      if(settled)return ()=>{};
+      const notify=()=>{
+        try{listener(snapshot());}catch(error){console.error('Thunder-G conversation preview',error);}
+      };
+      subscribers.add(notify);
+      if(revision)notify();
+      return ()=>subscribers.delete(notify);
+    }
+  };
 }
 // Share metadata only, never message bodies or native viewer contexts.
 var conversationDiagnostics=null;
@@ -689,7 +718,8 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
       }
       // Results are caller-owned: the reader enriches its array after resolving.
       const copy=result=>({...result,messages:result.messages.slice()});
-      return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),cancel(){}};
+      return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),
+        subscribe:entry.job.subscribe?.bind(entry.job),cancel(){}};
     },
     stats(){
       let cached=0,pending=0;
@@ -1086,6 +1116,7 @@ function observeReaderFooter(win, host, conversation, actions) {
 
 function installIndependentReader(win) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
+  let stopProgress=null;
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
   let warm=null,warmTimer=null,openedKey=null,openedFocus=false,openedRun=null;
   const host=doc.createElement('section');host.className='gm-independent-reader';host.hidden=true;
@@ -2547,6 +2578,7 @@ function installIndependentReader(win) {
         else composer?.float();
       }
       const token = ++ticket;
+      stopProgress?.();stopProgress=null;
       query?.cancel();
       finishOpening?.();
       finishOpening = typeof beginMessageOpening === 'function' ? beginMessageOpening(win) : null;
@@ -2574,8 +2606,19 @@ function installIndependentReader(win) {
         focusMessage
       );
       recordStage(false);
+      stopProgress=query.subscribe?.(partial=>{
+        if(closed || token!==ticket || !resolving)return;
+        const headers=independentMessages([...currentHeaders,...partial.messages],header)
+          .filter(message=>!draft || message.folder?.URI!==draft.folder?.URI);
+        // Only add cards. Existing viewers, selections and scroll anchors survive.
+        if(headers.length<=currentHeaders.length)return;
+        const incoming=new Set(headers.map(independentMessageKey));
+        if(currentHeaders.every(h=>incoming.has(independentMessageKey(h))))
+          enrichConversation(headers,header,token,focusMessage);
+      });
       const result = await query.promise;
       if (closed || token !== ticket) return;
+      stopProgress?.();stopProgress=null;
       resolving = false;
       // A Sent notification can arrive while the initial index query is still
       // running. Keep that confirmed message when the older query finishes.
@@ -2631,6 +2674,7 @@ function installIndependentReader(win) {
       finishOpening = null;
       const keep = !immediate && !host.hidden && canKeepWarm();
       if (!keep) ++ticket;
+      stopProgress?.();stopProgress=null;
       query?.cancel();
       query = null;
       resolving = false;
@@ -2723,6 +2767,7 @@ function installIndependentReader(win) {
     print() {
       runCommand('cmd_print');
     },
+    isResolving(){return resolving;},
     getActiveMessage() {
       return host.hidden ? null : activeHeader;
     },

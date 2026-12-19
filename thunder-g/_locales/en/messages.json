@@ -98,6 +98,13 @@
     "message": "Prepare metadata after a short hover or keyboard pause to help conversations open faster. Requires a nonzero conversation cache size. Does not load message bodies or mark messages read. Off by default; applies immediately."
   },
   "drop_files_here": {"message": "Drop files here"},
+  "mail_failed": {"message": "Could not complete the mail action."},
+  "mail_star": {"message": "Star updated"},
+  "mail_read": {"message": "Marked as read"},
+  "mail_unread": {"message": "Marked as unread"},
+  "mail_trash": {"message": "Moved to Trash"},
+  "mail_moved": {"message": "Messages moved"},
+  "mail_undo_failed": {"message": "Could not undo this action."},
   "conversation_diagnostics": {"message": "Conversation diagnostics for this session (experimental)"},
   "conversation_metrics": {"message": "Cache hits $1 of $2 ($3%). Folder indexes $4. Last initial render $5 ms. Conversation resolved in $6 ms."},
   "conversation_cache_scope": {

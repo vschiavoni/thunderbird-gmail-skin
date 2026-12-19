@@ -1930,3 +1930,55 @@ test('incremental summary updates survive a cold scan, key changes, moves and ex
  s.clearConversationLookupCaches();await ids();assert.equal(scans,2);
  lease.close();
 });
+
+test('shared conversation reports each source progressively without exposing partial cache hits',async()=>{
+ const s=context(),root=message(1,'a'),sent=message(2,'b','sent'),local=message(3,'c'),indexed=message(4,'d');
+ let finishSent,finishLocal,first,second;
+ const gloda={getMessageCollectionForHeader(_,l){first=l;}};
+ const query=s.independentConversation({setTimeout,clearTimeout},root,gloda,[{}],
+   {get:()=>new Promise(resolve=>finishSent=resolve)},{get:()=>new Promise(resolve=>finishLocal=resolve)});
+ const cache=s.createConversationLookupCache(()=>query);
+ const reader=cache.get(root),counts=[];
+ const stop=reader.subscribe(result=>{counts.push(result.messages.length);result.messages.length=0;});
+ finishSent([{header:sent,ids:['a','b']}]);await new Promise(setImmediate);
+ assert.deepEqual(counts,[2]);assert.equal(cache.get(root).cached,null);
+ const late=[];
+ const unsubscribe=cache.get(root).subscribe(r=>late.push(r.messages.length));
+ unsubscribe();
+ cache.invalidate();
+ first.onQueryCompleted({items:[{conversation:{getMessagesCollection(l){second=l;}}}]});
+ second.onQueryCompleted({items:[{folderMessage:indexed}]});
+ assert.deepEqual(counts,[2,3]);assert.deepEqual(late,[2]);
+ stop();finishLocal([local]);
+ assert.deepEqual(Array.from((await reader.promise).messages,m=>m.messageId),['a','b','c','d']);
+ assert.equal(cache.stats().cached,0);
+});
+test('failed reply recovery leaves Sent results available',async()=>{
+ const s=context(),a=message(1,'a'),b=message(2,'b','sent');
+ const query=s.independentConversation({},a,null,[{}],{get:async()=>[{header:b,ids:['a']}]},
+   {get:async()=>{throw Error('offline')}});
+ assert.equal((await query.promise).messages.length,2);
+});
+
+test('progressive cards retain the anchor viewer and keep conversation actions gated until final lookup',async()=>{
+ const f=readerFixture();
+ let resolve,progress;
+ f.scope.independentConversation=()=>({
+   promise:new Promise(done=>resolve=done),
+   subscribe(fn){progress=fn;return ()=>{progress=null;}}
+ });
+ const opening=f.reader.open(f.anchor);f.loaded();
+ const original=f.browsers[0],reply=f.prepare(message(2,'reply','sent'));
+ progress({messages:[f.anchor,reply]});
+ assert.equal(f.cards.children.length,2);
+ assert.equal(f.reader.isResolving(),true);
+ assert.equal(f.reader.getMessages().length,0);
+ assert.ok(f.actions.children.every(button=>button.disabled));
+ const last=f.prepare(message(3,'latest'));
+ resolve({messages:[f.anchor,reply,last],indexed:true});
+ await opening;
+ assert.equal(progress,null);
+ assert.equal(f.reader.getMessages().length,3);
+ assert.equal(f.browsers[0],original);assert.equal(f.loads.filter(uri=>uri==='mailbox://inbox/1').length,1);
+ assert.equal(f.reader.isResolving(),false);f.reader.close();
+});

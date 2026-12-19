@@ -198,3 +198,23 @@ test('returned notice persists for already-read mail until explicitly opened wit
   assert.equal(properties.get('thunderGSnoozeReturned'),'1000');assert.equal(header.dateInSeconds,100);assert.equal(header.isRead,true);
   properties.set('thunderGSnoozeReturned','2000');assert.ok(scope.snoozeReturnedNotice([header],2000*1000),'a later snooze produces a new notice');
 });
+
+test('shared snooze Undo targets only the newly accepted jobs and refuses rescheduled jobs',async()=>{
+ const local=require('./localization-context.cjs').createContext({Intl});
+ vm.runInContext(fs.readFileSync('thunder-g/snooze-ui.js','utf8'),local);
+ const f=require('./snooze-ui-fixture.cjs')(),notices=[];
+ local.showConversationActionNotice=(_win,text,undo)=>{notices.push({text,undo});return ()=>{};};
+ let jobs=[],cancelled=[];
+ const service={
+   list:()=>jobs,forHeaders:()=>jobs,subscribe:()=>()=>{},
+   async snooze(_,due,ready){jobs=[{id:'fresh',due,state:'preparing'}];ready();jobs[0].state='sleeping';},
+   cancelMany(ids,_,check){if(check())cancelled.push(...ids);}
+ };
+ const ui=local.installSnoozeUI(f.win,service);
+ ui.choose([{}]);f.doc.querySelector('.gm-snooze-custom').click();
+ f.doc.querySelector('.gm-snooze-save').click();await new Promise(setImmediate);
+ const undo=notices.at(-1).undo;
+ jobs.push({id:'other',due:jobs[0].due,state:'sleeping'});
+ undo();assert.deepEqual(cancelled,['fresh']);
+ jobs[0].due++;undo();assert.deepEqual(cancelled,['fresh']);ui.close();
+});

@@ -551,3 +551,47 @@ test('navigation verifies the saved row in constant time and recovers after a re
  identity.folderURI='sent';
  assert.equal(scope.messageViewIndex(view,identity,3),-1);
 });
+
+function feedbackFixture(){
+ const local=require('./localization-context.cjs').createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/reading.js'),'utf8'),local);
+ const notices=[],frames=[];
+ local.showConversationActionNotice=(_win,text,undo)=>notices.push({text,undo});
+ const win={document:{getElementById:()=>null},requestAnimationFrame:fn=>frames.push(fn),setTimeout(){},clearTimeout(){}};
+ const folder={URI:'inbox',markMessagesRead(items,value){for(const h of items)h.isRead=value;}};
+ const headers=[false,true].map((isRead,messageKey)=>({folder,isRead,messageKey,messageId:String(messageKey)}));
+ return {local,win,frames,headers,notices};
+}
+test('read undo restores only changed flags and ignores subsequent selection',()=>{
+ const {local,win,frames,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>{headers[0].isRead=true});
+ frames.shift()();assert.equal(notices.length,1);
+ headers[1].isRead=false;notices[0].undo();
+ assert.equal(headers[0].isRead,false);assert.equal(headers[1].isRead,false);
+});
+test('mail feedback refuses stale undo, handles synchronous failures and suppresses obsolete frames',()=>{
+ const {local,win,frames,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>{headers[0].isRead=true});
+ let undos=0,top={};
+ const manager={numberOfUndoItems:1,peekUndoStack:()=>top,undoTransaction(){undos++}};
+ win.msgWindow={transactionManager:manager};
+ local.runWithMailFeedback(win,'cmd_archive',headers,()=>{manager.numberOfUndoItems++;top={}});
+ frames.shift()();assert.equal(notices.length,0);
+ assert.equal(local.confirmMailMove(win,[headers[0]]),false);
+ assert.equal(local.confirmMailMove(win,headers),true);
+ top={};assert.throws(notices[0].undo,/target changed/);assert.equal(undos,0);
+ assert.throws(()=>local.runWithMailFeedback(win,'cmd_deleteMessage',headers,()=>{throw Error('offline')}),/offline/);
+ assert.match(notices.at(-1).text,/Could not/);assert.equal(local.confirmMailMove(win,headers),false);
+});
+
+test('pending read style rolls back on asynchronous rejection without changing the header',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ const attrs=new Map(),row={_gmPreviewIdentity:{folderURI:'inbox',key:0},
+   setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+ win.document.getElementById=()=>({querySelectorAll:()=>[row]});
+ const result=local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>Promise.reject(Error('offline')));
+ assert.equal(attrs.get('data-gm-pending-read'),'true');
+ await assert.rejects(result,/offline/);
+ assert.equal(attrs.size,0);assert.equal(headers[0].isRead,false);
+ assert.match(notices[0].text,/Could not/);
+});

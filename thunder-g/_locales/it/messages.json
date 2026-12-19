@@ -98,6 +98,13 @@
     "message": "Prepara i metadati dopo una breve pausa del puntatore o della tastiera per aprire più velocemente le conversazioni. Richiede una cache di dimensione maggiore di zero. Non carica i corpi dei messaggi e non li segna come letti. Disattivato per impostazione predefinita; applicato immediatamente."
   },
   "drop_files_here": {"message": "Trascina qui i file"},
+  "mail_failed": {"message": "Impossibile completare l’operazione."},
+  "mail_star": {"message": "Stella aggiornata"},
+  "mail_read": {"message": "Segnato come letto"},
+  "mail_unread": {"message": "Segnato come non letto"},
+  "mail_trash": {"message": "Spostato nel cestino"},
+  "mail_moved": {"message": "Messaggi spostati"},
+  "mail_undo_failed": {"message": "Impossibile annullare questa operazione."},
   "conversation_diagnostics": {"message": "Diagnostica delle conversazioni per questa sessione (sperimentale)"},
   "conversation_metrics": {"message": "Riscontri nella cache $1 su $2 ($3%). Indici delle cartelle $4. Ultima visualizzazione iniziale $5 ms. Conversazione risolta in $6 ms."},
   "conversation_cache_scope": {

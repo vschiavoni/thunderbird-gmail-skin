@@ -311,7 +311,12 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     current.remove();
     if(current._snoozeAnchor?.isConnected)current._snoozeAnchor.focus();
   }
-  function showStatus(message,{error=false,pending=false}={},onDismiss=()=>{}){
+  let closeStatus=null;
+  function showStatus(message,{error=false,pending=false,undo=null}={},onDismiss=()=>{}){
+    if(typeof showConversationActionNotice==='function'){
+      closeStatus=showConversationActionNotice(win,gmText(message),undo,gmText('Could not undo this action.'),onDismiss,error);
+      return;
+    }
     if(toastTimer!==null)win.clearTimeout(toastTimer);
     toast?.remove();toast=doc.createElement('div');toast.className='gm-snooze-status';toast.setAttribute('role',error?'alert':'status');
     const text=doc.createElement('span');text.textContent=gmText(message);toast.append(text);
@@ -349,7 +354,12 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
       if(dialog===parent)closeDialog();
       status(pending,{pending:true});
     };
-    try{await callback(ready,()=>accepted||(!closed&&dialog===parent&&parent.isConnected));if(closed)return;ready();status(success);}
+    try{
+      const undo=await callback(ready,()=>accepted||(!closed&&dialog===parent&&parent.isConnected));
+      if(closed)return;
+      ready();
+      status(success,{undo:typeof undo==='function'?undo:null});
+    }
     catch(error){
       if(closed)return;
       if(error.code==='SNOOZE_CANCELLED')return;
@@ -378,7 +388,20 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     const freshHeaders=job&&headers.length?headers.filter(header=>!service.forHeaders?.([header])?.length):headers;
     const apply=(panel,date)=>execute(panel,async(ready,shouldProceed)=>{
       for(const reminder of reminders)await service.reschedule(reminder.id,date.getTime(),freshHeaders.length?undefined:ready,shouldProceed);
-      if(freshHeaders.length)await service.snooze(freshHeaders,date.getTime(),ready,shouldProceed);
+      if(freshHeaders.length){
+        let ids=[];
+        const due=date.getTime();
+        await service.snooze(freshHeaders,due,()=>{
+          ready();
+          // Capture exact durable job IDs before the source headers move.
+          if(!reminders.length && service.cancelMany && service.forHeaders)
+            ids=service.forHeaders(freshHeaders).filter(j=>j.due===due && j.state==='preparing').map(j=>j.id);
+        },shouldProceed);
+        if(ids.length)return ()=>service.cancelMany(ids,undefined,()=>{
+          const jobs=service.list();
+          return ids.every(id=>jobs.some(j=>j.id===id && j.state==='sleeping' && j.due===due));
+        });
+      }
     },{moves:freshHeaders.length>0});
     const fallback=doc.querySelector('.gm-reading-action[title="'+gmText('Snooze until…')+'"]');
     const bounds=(anchor||fallback)?.getBoundingClientRect();
@@ -545,6 +568,7 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
       closed = true;
       doc.removeEventListener('keydown', dismissMenu, true);
       doc.removeEventListener('pointerdown', dismissMenu, true);
+      closeStatus?.();
       folderMode.close();
       unsubscribe();
       closeDialog();

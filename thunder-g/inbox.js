@@ -877,7 +877,11 @@ function runRowAction(win, row, name, expected, reader=null) {
   try {
     const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
     const discarded=!!drafts && gmDiscardDrafts(win,drafts);
-    if (!discarded && win.commandController.isCommandEnabled(name)) win.commandController.doCommand(name);
+    if (!discarded && win.commandController.isCommandEnabled(name)) {
+      const dispatch=()=>win.commandController.doCommand(name);
+      if(typeof runWithMailFeedback==='function')runWithMailFeedback(win,name,Array.from(win.gDBView.getSelectedMsgHdrs?.() || [header]),dispatch);
+      else dispatch();
+    }
   } finally {
     tree._gmSmartActionPending=true;
     if(reader)reader.selectIndices([]);
@@ -2328,6 +2332,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     consecutiveRows.schedule();
     actionTargets.delete(row);
     if ((row.dataset.properties || '').split(' ').includes('dummy')) {
+      row._gmMailFeedback?.cancel();
       row.querySelector('.gm-row-actions')?.remove();
       row.querySelector('.gm-message-snippet')?.remove();
       row.querySelector('.subject-line')?.classList?.remove('gm-has-snippet');
@@ -2343,6 +2348,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     const identity={key:header.messageKey,folderURI:header.folder?.URI};
     const oldIdentity=row._gmPreviewIdentity;
     if(!oldIdentity || oldIdentity.key!==identity.key || oldIdentity.folderURI!==identity.folderURI){
+      row._gmMailFeedback?.cancel();
       row.querySelector('.gm-message-snippet')?.remove();
       line.classList.remove('gm-has-snippet');
     }
