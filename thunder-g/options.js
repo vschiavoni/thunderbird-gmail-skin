@@ -578,7 +578,25 @@ conversationCacheInput.addEventListener('change',async()=>{
 const conversationCacheStatus=document.getElementById('conversation-cache-status');
 const clearConversationCacheButton=document.getElementById('clear-conversation-cache');
 let cacheStatsTimer=null,cacheStatsClosed=false,cacheStatsBusy=false;
+const diagnosticSwitch=document.getElementById('conversation-diagnostics');
+const diagnosticOutput=document.getElementById('conversation-metrics');
+diagnosticSwitch?.addEventListener('change',async()=>{
+ diagnosticSwitch.disabled=true;
+ try{
+   await browser.inlineLabels.setConversationDiagnostics(diagnosticSwitch.checked);
+   showConversationCacheStats(await browser.inlineLabels.getConversationCacheStats());
+ }catch(_){diagnosticSwitch.checked=!diagnosticSwitch.checked;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{diagnosticSwitch.disabled=false;}
+});
 function showConversationCacheStats(stats){
+ if(diagnosticSwitch && diagnosticOutput){
+   diagnosticSwitch.disabled=false;
+   diagnosticSwitch.checked=!!stats.diagnostics;
+   diagnosticOutput.hidden=!stats.diagnostics;
+   const total=stats.hits+stats.misses;
+   diagnosticOutput.textContent=stats.diagnostics ? gmText("Cache hits $1 of $2 ($3%). Folder indexes $4. Last initial render $5 ms. Conversation resolved in $6 ms.",
+     stats.hits,total,Math.round(100*stats.hits/(total||1)),stats.indexedFolders,stats.initialMs,stats.completeMs) : '';
+ }
  conversationCacheStatus.textContent=gmText('$1 cached conversations; $2 lookups in progress.',String(stats.cached),String(stats.pending));
 }
 async function refreshConversationCacheStats(){

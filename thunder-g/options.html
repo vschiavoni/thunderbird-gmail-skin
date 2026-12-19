@@ -271,6 +271,13 @@
             <div class="setting-copy"><p id="conversation-cache-status" role="status"></p><p data-i18n="conversation_cache_scope">Counts cover all open mail views. The size limit applies to each view. Clear cache removes shared conversation lookups; message bodies and open conversations are unaffected.</p></div>
             <button id="clear-conversation-cache" type="button" data-i18n="clear_conversation_cache" disabled>Clear cache</button>
           </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label for="conversation-diagnostics" data-i18n="conversation_diagnostics">Conversation diagnostics for this session (experimental)</label>
+              <p id="conversation-metrics" hidden></p>
+            </div>
+            <input class="switch" id="conversation-diagnostics" type="checkbox" role="switch" disabled>
+          </div>
           <details><summary><span data-i18n="how_conversations_work_b782f81">How conversations work</span></summary><div class="details-content"><p><span data-i18n="messages_are_grouped_using_thunderbird_s_local_index_d236247">Messages are grouped using Thunderbird’s local index, with a folder-thread fallback when indexing is unavailable. Message bodies, attachments, Reply, Forward and Print use Thunderbird’s native viewer and commands.</span></p><p><span data-i18n="changing_readers_returns_to_the_list_the_conversatio_601190b">Changing readers returns to the list. The conversation toolbar acts on messages selected in the list, even when the reader finds additional messages in other folders.</span></p></div></details>
         </section>
 

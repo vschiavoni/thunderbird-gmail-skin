@@ -539,3 +539,15 @@ test('mail undo uses the main-window controller and honors enabled state and lab
  let labels=0;vm.runInContext('globalThis.testLabelUndo=(win,fn)=>conversationActionUndos.set(win,fn);globalThis.clearLabelUndo=win=>conversationActionUndos.delete(win);',scope);
  scope.testLabelUndo(win,()=>{labels++;return true});assert.equal(scope.undoGmailMailAction(win),true);assert.equal(labels,1);assert.equal(calls.length,1,'label undo does not undo an unrelated move');scope.clearLabelUndo(win);
 });
+
+test('navigation verifies the saved row in constant time and recovers after a reorder',()=>{
+ let reads=0;
+ const view={rowCount:35000,getMsgHdrAt(i){reads++;return {messageKey:i,folder:{URI:'inbox'}}}};
+ const identity={key:34999,folderURI:'inbox'};
+ assert.equal(scope.messageViewIndex(view,identity,34999),34999);
+ assert.equal(reads,1);
+ identity.key=3;
+ assert.equal(scope.messageViewIndex(view,identity,34999),3);
+ identity.folderURI='sent';
+ assert.equal(scope.messageViewIndex(view,identity,3),-1);
+});

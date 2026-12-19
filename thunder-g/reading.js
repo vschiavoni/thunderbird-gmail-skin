@@ -423,7 +423,10 @@ function adjacentMessageIndex(view, index, direction) {
 function sameMessage(header, identity) {
   return !!(header && identity && header.messageKey === identity.key && header.folder?.URI === identity.folderURI);
 }
-function messageViewIndex(view, identity) {
+function messageViewIndex(view, identity, hint) {
+  if(Number.isInteger(hint) && hint>=0 && hint<view?.rowCount){
+    try { if(sameMessage(view.getMsgHdrAt(hint),identity))return hint; } catch (_) {}
+  }
   for (let index=0; index < (view?.rowCount || 0); index++) {
     try { if (sameMessage(view.getMsgHdrAt(index), identity)) return index; } catch (_) {}
   }
@@ -1263,7 +1266,7 @@ function installReadingMode(win) {
   navigation.style.marginInlineStart = 'auto';
   toolbar.append(navigation);
   function navigate(direction) {
-    const current = messageViewIndex(win.gDBView, previous?.message);
+    const current = messageViewIndex(win.gDBView, previous?.message, previous?.index);
     if (current < 0) { previousButton.disabled = nextButton.disabled = true; return; }
     const index = adjacentMessageIndex(win.gDBView, current, direction);
     if (index < 0) return;
@@ -1608,14 +1611,11 @@ function installReadingMode(win) {
     openMessage(identity){
       const view=win.gDBView;
       if(closed || !view || !identity?.folderURI || identity.key==null)return false;
-      for(let i=0;i<(view.rowCount || 0);i++){
-        try{
-          if(sameMessage(view.getMsgHdrAt(i),identity)){
-            tree.selectedIndex=i;
-            open({index:i,dataset:{}});
-            return active;
-          }
-        }catch(_){}
+      const index=messageViewIndex(view,identity,previous?.index ?? tree.selectedIndex);
+      if(index>=0){
+        tree.selectedIndex=index;
+        open({index,dataset:{}});
+        return active;
       }
       return false;
     },

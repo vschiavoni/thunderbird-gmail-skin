@@ -1863,3 +1863,70 @@ test('reply footer shadow appears only while its natural bottom is below the vie
     assert.equal(stuck,bottom>600);
   }
 });
+
+test('recent hits refresh expiry and eviction order, with opt-in session diagnostics',async()=>{
+ const s=context(),a=message(1,'one'),b=message(2,'two'),c=message(3,'three');
+ let now=0;
+ const cache=s.createConversationLookupCache(h=>({promise:Promise.resolve({messages:[h]})}),()=>now,2);
+ assert.equal(s.conversationCacheStats().diagnostics,false);
+ s.setConversationDiagnostics(true);
+ await cache.get(a).promise;await cache.get(b).promise;
+ now=299999;assert.ok(cache.get(a).cached);
+ await cache.get(c).promise;
+ now=300001;assert.ok(cache.get(a).cached);
+ assert.equal(cache.get(b).cached,null);
+ const stats=s.conversationCacheStats();
+ assert.equal(stats.hits,2);assert.equal(stats.misses,4);
+ s.setConversationDiagnostics(false);
+ assert.equal(s.conversationCacheStats().hits,0);
+ cache.close();
+});
+
+test('mail events preserve unrelated threads and invalidate physical, reference and subject matches',async()=>{
+ const s=context();let events;
+ const a=message(1,'one'),b=message(2,'two'),reply=message(3,'three','sent');
+ a.mime2DecodedSubject='Alpha';b.mime2DecodedSubject='Beta';reply.mime2DecodedSubject='Different';
+ reply.numReferences=1;reply.getStringReference=()=>'<one>';
+ s.independentConversation=(_,h)=>({promise:Promise.resolve({messages:[h]})});
+ const lease=s.acquireConversationLookups({}, {mfn:{addListener(l){events=l},removeListener(){}}});
+ await lease.get(a).promise;await lease.get(b).promise;
+ events.msgAdded(reply);
+ assert.ok(lease.get(b).cached);assert.equal(lease.get(a).cached,null);
+ await lease.get(a).promise;
+ reply.numReferences=0;reply.mime2DecodedSubject='Re: Alpha';
+ events.msgAdded(reply);
+ assert.equal(lease.get(a).cached,null);assert.ok(lease.get(b).cached);
+ await lease.get(a).promise;
+ events.msgsMoveCopyCompleted(true,[a],{URI:'archive'},[{...a,folder:{URI:'archive'}}]);
+ assert.equal(lease.get(a).cached,null);assert.ok(lease.get(b).cached);
+ events.msgsDeleted([b]);assert.equal(lease.get(b).cached,null);
+ lease.close();
+});
+
+test('incremental summary updates survive a cold scan, key changes, moves and explicit clear',async()=>{
+ const s=context();let scans=0,events;
+ const rows=new Map();
+ const folder={URI:'inbox',get messages(){scans++;return [...rows.values()]},getMsgHdr:k=>rows.get(k)};
+ function add(k){
+   const h={...message(k,String(k)),folder,author:'a@test',recipients:'b@test',mime2DecodedSubject:'Re: Topic'};
+   rows.set(k,h);return h;
+ }
+ for(let k=1;k<=101;k++)add(k);
+ const parser={parseDecodedHeader:email=>[{email}]};
+ s.independentConversation=(_,h,g,f,c,index)=>({promise:index.get(h).then(messages=>({messages}))});
+ const lease=s.acquireConversationLookups({setTimeout},{headerParser:parser,mfn:{addListener(l){events=l},removeListener(){}}});
+ const anchor=rows.get(1);
+ const ids=async()=>Array.from((await lease.get(anchor).promise).messages,h=>h.messageKey);
+ const cold=ids();
+ events.msgsDeleted([rows.get(101)]);
+ events.msgAdded(add(102));
+ const initial=await cold;
+ assert.ok(initial.includes(102));assert.ok(!initial.includes(101));
+ events.msgKeyChanged(102,add(103));
+ const changed=await ids();
+ assert.ok(changed.includes(103));assert.ok(!changed.includes(102));
+ events.msgsMoveCopyCompleted(true,[rows.get(103)],{URI:'archive'},[{...rows.get(103),folder:{URI:'archive'}}]);
+ assert.ok(!(await ids()).includes(103));assert.equal(scans,1);
+ s.clearConversationLookupCaches();await ids();assert.equal(scans,2);
+ lease.close();
+});
