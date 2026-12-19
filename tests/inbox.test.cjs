@@ -1565,3 +1565,28 @@ test('two folded notifications keep their count after individual lookups and sel
     assert.equal(rows[0].badge?.textContent,'2');
   } finally {scope.MailServices=saved;}
 });
+
+test('alternate mailbox reply and older Inbox pair fold immediately before asynchronous lookup',()=>{
+ const folder={URI:'inbox',server:{key:'account'}};
+ const header=(messageKey,author,recipients,parent)=>({messageKey,author,recipients,folder,dateInSeconds:messageKey*100,
+   messageId:'id'+messageKey,mime2DecodedSubject:'Retour',numReferences:parent?1:0,getStringReference:()=>parent});
+ const me='Casey Jones <casey@example.org>',peer='Smith Alex <alex.smith@work.example>';
+ const root=header(1,peer,me),mine=header(2,me,peer,'id1'),last=header(3,'Alex Smith <smith.alex@personal.example>',me,'missing@server.outlook.com');
+ const view={rowCount:2,getMsgHdrAt:i=>[last,root][i],getThreadContainingIndex:i=>({numChildren:i?2:1,getChildHdrAt:n=>i?[root,mine][n]:last})};
+ const rows=[last,root].map((h,index)=>({index,dataset:{},_gmResolvedConversation:[h],removeAttribute(){},hasAttribute:()=>false,toggleAttribute(_,v){this.folded=v;},querySelector:()=>null}));
+ let draw;
+ const win={gDBView:view,requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class{observe(){}disconnect(){}}};
+ const tree={querySelectorAll:()=>rows,addEventListener(){},removeEventListener(){}};
+ const saved=scope.MailServices;
+ const parser={parseEncodedHeader:v=>{const [,name,email]=v.match(/^(.*) <(.*)>$/);return [{name,email}]}};
+ scope.MailServices={headerParser:parser};
+ try{
+   const controller=scope.installConsecutiveInboxRows(win,tree);
+   controller.schedule();draw();
+   assert.equal(rows[0].dataset.gmRunCount,'3');assert.equal(rows[1].folded,true);
+   assert.deepEqual(Array.from(scope.consecutiveConversationRows(view,last,0,parser),h=>h.messageKey),[1,2]);
+   mine.recipients='Another Person <other@example.org>';controller.schedule();draw();
+   assert.equal(rows[1].folded,false);
+   controller.close();
+ }finally{scope.MailServices=saved;}
+});

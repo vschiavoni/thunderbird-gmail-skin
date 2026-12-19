@@ -1982,3 +1982,69 @@ test('progressive cards retain the anchor viewer and keep conversation actions g
  assert.equal(f.browsers[0],original);assert.equal(f.loads.filter(uri=>uri==='mailbox://inbox/1').length,1);
  assert.equal(f.reader.isResolving(),false);f.reader.close();
 });
+
+test('forwarded Outlook reply from a reversed mailbox joins only a corroborated Sent exchange',async()=>{
+ const s=context(),original=message(1,'original','inbox',1),sent=message(2,'sent','sent',250000),last=message(3,'last','inbox',268000);
+ const parser={parseEncodedHeader:value=>value.split(',').map(address=>{
+   const [,name,email]=address.trim().match(/^(.*) <(.*)>$/);
+   return {name,email};
+ })};
+ const folder={URI:'inbox',rootFolder:{URI:'account'},messages:[original,last],msgDatabase:{}};
+ original.folder=last.folder=folder;sent.folder.rootFolder=folder.rootFolder;
+ original.author='Smith Alex <alex.smith@work.example>';
+ original.recipients=last.recipients=sent.author='Casey Jones <casey@example.org>';
+ sent.recipients=original.author;
+ last.author='Alex Smith <smith.alex@personal.example>';
+ original.mime2DecodedSubject='Retour';sent.mime2DecodedSubject=last.mime2DecodedSubject='Re: Retour';
+ sent.numReferences=last.numReferences=1;
+ sent.getStringReference=()=>original.messageId;
+ last.getStringReference=()=>'forwarded@server.prod.outlook.com';
+ const lookup=async(anchor=last,items=[sent])=>{
+   const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+   const result=await s.independentConversation({setTimeout,clearTimeout},anchor,null,[sent.folder],
+     {get:async()=>items.map(header=>({header,ids:s.independentReferenceIds(header)}))},index).promise;
+   return Array.from(result.messages,h=>h.messageId);
+ };
+ assert.deepEqual(await lookup(),['original','sent','last']);
+ assert.deepEqual(await lookup(original),['original','sent','last']);
+ assert.deepEqual(await lookup(last,[]),['last']);
+ assert.deepEqual(await lookup(last,[sent,{...sent,messageId:'another',messageKey:4}]),['last']);
+ folder.msgDatabase.getMsgHdrForMessageID=()=>({messageId:'real-parent'});
+ assert.deepEqual(await lookup(),['last']);delete folder.msgDatabase.getMsgHdrForMessageID;
+ for(const patch of [{author:'Different Name <smith.alex@personal.example>'},{recipients:'Someone Else <other@example.org>'},
+   {dateInSeconds:400000},{ccList:'Another <other@example.org>'},{getStringReference:()=>'unrelated@example.org'}]){
+   const saved={...last};Object.assign(last,patch);
+   assert.deepEqual(await lookup(),['last']);delete last.ccList;Object.assign(last,saved);
+ }
+ const counts=s.createConversationCountCache(()=>({promise:Promise.resolve({messages:[original,sent]})}),()=>{});
+ counts.get(original);await new Promise(setImmediate);
+ assert.equal(counts.invalidateMessages([last])[0],original);
+ counts.close();
+});
+
+test('alternate reply joins a native Inbox pair even without Sent and deduplicates the Sent copy',async()=>{
+ const s=context(),root=message(303564,'root','inbox',100),mine=message(304423,'reply','inbox',256000),latest=message(304415,'latest','inbox',275000);
+ const parser={parseEncodedHeader:value=>{const [,name,email]=value.match(/^(.*) <(.*)>$/);return [{name,email}]}};
+ const folder={URI:'inbox',server:{key:'account'},messages:[root,latest,mine],
+   getMsgHdr(k){return this.messages.find(h=>h.messageKey===k)},
+   msgDatabase:{getThreadContainingMsgHdr(h){
+     const children=h===latest?[latest]:[root,mine];
+     return {numChildren:children.length,getChildHdrAt:i=>children[i]};
+   }}};
+ for(const h of folder.messages){h.folder=folder;h.mime2DecodedSubject='Retour';}
+ root.author=mine.recipients='Smith Alex <alex.smith@work.example>';
+ mine.author=root.recipients=latest.recipients='Casey Jones <casey@example.org>';
+ latest.author='Alex Smith <smith.alex@personal.example>';
+ mine.numReferences=latest.numReferences=1;
+ mine.getStringReference=()=>root.messageId;
+ latest.getStringReference=()=>'forwarded@server.prod.outlook.com';
+ const copy={...mine,folder:{URI:'sent',server:folder.server}};
+ for(const sent of [[],[copy]]){
+   const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+   for(const anchor of [latest,root]){
+     const result=await s.independentConversation({setTimeout,clearTimeout},anchor,null,
+       sent.length?[copy.folder]:[],{get:async()=>sent.map(header=>({header,ids:s.independentReferenceIds(header)}))},index).promise;
+     assert.deepEqual(Array.from(result.messages,h=>h.messageId),['root','reply','latest']);
+   }
+ }
+});

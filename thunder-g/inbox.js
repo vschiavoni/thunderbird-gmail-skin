@@ -277,8 +277,8 @@ function installConsecutiveInboxRows(win,tree){
           for(const member of run){
             const header=view.getMsgHdrAt(member.index);
             const resolved=member._gmResolvedConversation;
-            const messages=resolved?.some(h=>messageId(h)===messageId(header))
-              ? resolved : nativeThreadMessages(view,member.index);
+            const messages=nativeThreadMessages(view,member.index);
+            if(resolved?.some(h=>messageId(h)===messageId(header)))messages.push(...resolved);
             for(const h of messages.length ? messages : [header])ids.add(messageId(h));
           }
           groupedIds.set(row,ids);
@@ -301,6 +301,10 @@ function installConsecutiveInboxRows(win,tree){
           key=consecutiveConversationKey(header,MailServices.headerParser);
         }
       }catch(_){/* A recycled or non-container row may not have a header yet. */}
+      if(key && lastKey && key!==lastKey && run.length===1 && row.index===run[0].index+1 &&
+         adjacentReplyChain(view,run[0].index,row.index,MailServices.headerParser).length){
+        run.push(row);finish();lastKey=null;continue;
+      }
       if(!key || key!==lastKey || row.index!==run.at(-1)?.index+1)finish();
       run.push(row);lastKey=key;
     }

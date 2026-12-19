@@ -351,6 +351,19 @@ function consecutiveConversationKey(header,parser){
   const sender=independentAddressesForRun(header,parser);
   return subject && sender ? JSON.stringify([header.folder.URI,sender,subject]) : null;
 }
+// The visible native thread may already contain the outgoing copy before
+// either the folder index or Sent lookup finishes.
+function adjacentReplyChain(view,i,j,parser){
+  try{
+    const a=view.getMsgHdrAt(i),b=view.getMsgHdrAt(j);
+    if(!a || !b || a.folder?.URI!==b.folder?.URI || replySubject(a)!==replySubject(b))return [];
+    const rootIndex=a.dateInSeconds<b.dateInSeconds?i:j;
+    const thread=view.getThreadContainingIndex?.(rootIndex);
+    if(!thread || thread.numChildren<2 || thread.numChildren>200)return [];
+    const known=Array.from({length:thread.numChildren},(_,n)=>thread.getChildHdrAt(n));
+    return alternateReplyChain(a,[b],[],parser,known);
+  }catch(_){return [];}
+}
 function consecutiveConversationRows(view,anchor,index,parser){
   if(!view || index<0 || index>=view.rowCount || !anchor.folder?.URI)return [];
   function row(i){
@@ -364,7 +377,12 @@ function consecutiveConversationRows(view,anchor,index,parser){
     for(const step of [-1,1]){
       for(let i=index+step;i>=0 && i<view.rowCount;i+=step){
         const next=row(i);
-        if(consecutiveConversationKey(next,parser)!==wanted)break;
+        if(consecutiveConversationKey(next,parser)!==wanted){
+          if(next && i===index+step && !(view.isContainer?.(i) && view.isContainerOpen(i)) && !(view.isContainer?.(index) && view.isContainerOpen(index))){
+            result.push(...adjacentReplyChain(view,index,i,parser).filter(h=>independentMessageKey(h)!==independentMessageKey(anchor)));
+          }
+          break;
+        }
         result.push(next);
       }
     }
@@ -516,6 +534,60 @@ function headerlessSentBridges(header,candidates,folders,parser){
   return result;
 }
 
+// A forwarded copy can get a new Exchange ID. A reversed first.last mailbox
+// is only a candidate, never evidence enough to merge two physical threads.
+function replyMailboxBucket(address){
+  const local=address.split('@')[0];
+  return /^\p{L}{2,}\.\p{L}{2,}$/u.test(local) ? local.split('.').sort().join('.') : address;
+}
+function replySubject(h){
+  return String(h.mime2DecodedSubject ?? h.subject ?? '').replace(/^\s*(?:(?:re|aw)\s*:\s*)+/gi,'').normalize('NFC').trim().toLowerCase();
+}
+function alternateReplyChain(anchor,group,sent,parser,known){
+  const owner=h=>h.folder?.rootFolder?.URI || h.folder?.server?.key;
+  const subject=replySubject(anchor);
+  if(!owner(anchor) || !subject || group.length>20)return [];
+  const mailbox=value=>{
+    const list=independentAddressList(value,parser);
+    return list.length===1 ? list[0].email.toLowerCase() : '';
+  };
+  const name=h=>{
+    const from=independentAddressList(h.author || h.mime2DecodedAuthor,parser);
+    if(from.length!==1)return '';
+    const words=from[0].name.toLowerCase().trim().split(/[ ,]+/).sort().join('.');
+    return words===replyMailboxBucket(from[0].email.toLowerCase()) ? words : '';
+  };
+  const recipient=mailbox(anchor.recipients),identity=name(anchor);
+  if(!recipient || !identity)return [];
+  const matches=new Map();
+  for(const other of group){
+    if(other.folder?.URI!==anchor.folder?.URI || replySubject(other)!==subject || mailbox(other.recipients)!==recipient)continue;
+    const [root,last]=anchor.dateInSeconds<other.dateInSeconds?[anchor,other]:[other,anchor];
+    if(root.numReferences || last.numReferences!==1 || root.ccList || last.ccList ||
+       !(last.dateInSeconds-root.dateInSeconds<=7*86400) || name(other)!==identity)continue;
+    const first=independentAddressesForRun(root,parser),second=independentAddressesForRun(last,parser);
+    if(first===second || first.split('@')[1]===second.split('@')[1] ||
+       first.split('@')[0].split('.').reverse().join('.')!==second.split('@')[0])continue;
+    const parent=String(last.getStringReference(0)).replace(/^<|>$/g,'');
+    if(!/@[^@]+\.outlook\.com$/i.test(parent) || known.some(h=>h.messageId===parent) ||
+       last.folder.msgDatabase?.getMsgHdrForMessageID?.(parent))continue;
+    // An outgoing reply may be filed under the original in Inbox, including
+    // when Sent is unavailable. Prefer the native copy for the same Message-ID.
+    const replies=[...independentFolderThread(root),...known];
+    if(sent.length)replies.push(...independentRelatedSent([root],sent).slice(1));
+    for(const reply of replies){
+      if(owner(reply)!==owner(root) || !reply.numReferences || reply.ccList ||
+         replySubject(reply)!==subject || !(root.dateInSeconds<reply.dateInSeconds &&
+         reply.dateInSeconds<last.dateInSeconds && last.dateInSeconds-reply.dateInSeconds<=86400) ||
+         String(reply.getStringReference(reply.numReferences-1)).replace(/^<|>$/g,'')!==root.messageId ||
+         mailbox(reply.author || reply.mime2DecodedAuthor)!==recipient || mailbox(reply.recipients)!==first)continue;
+      const key=JSON.stringify([root.messageId,reply.messageId || independentMessageKey(reply),last.messageId]);
+      if(!matches.has(key))matches.set(key,[root,reply,last]);
+    }
+  }
+  return matches.size===1 ? matches.values().next().value : [];
+}
+
 // One yielding summary index per folder, shared by visible-row and reader lookups.
 // Missing References must not force a mailbox scan for every visible message.
 function createHeaderlessReplyIndex(win,parser){
@@ -523,8 +595,7 @@ function createHeaderlessReplyIndex(win,parser){
   function key(header){
     const sender=independentAddressesForRun(header,parser);
     const recipients=independentAddressList(header.recipients || '',parser).map(a=>a.email.toLowerCase()).sort();
-    return sender && recipients.length ? JSON.stringify([sender,recipients,
-      String(header.mime2DecodedSubject ?? header.subject ?? '').replace(/^\s*(?:(?:re|aw)\s*:\s*)+/gi,'').normalize('NFC').trim().toLowerCase()]) : null;
+    return sender && recipients.length ? JSON.stringify([replyMailboxBucket(sender),recipients,replySubject(header)]) : null;
   }
   // Keep numeric keys in native folders. Resolve only matching rows on demand.
   function update(state,header,remove=false){
@@ -570,7 +641,7 @@ function createHeaderlessReplyIndex(win,parser){
     },
     size(){return folders.size;},
     drop(uri){folders.delete(uri);},
-    async get(header){
+    async get(header,onAlternates){
       const wanted=key(header);if(!wanted || !header.folder?.URI)return [];
       const folder=header.folder;
       let state=folders.get(folder.URI);
@@ -582,13 +653,17 @@ function createHeaderlessReplyIndex(win,parser){
       }
       await state.ready;
       if(folders.get(folder.URI)!==state)return [];
-      const group=[],date=header.dateInSeconds;
+      const group=[],alternates=[],date=header.dateInSeconds;
+      const sender=independentAddressesForRun(header,parser);
       for(const value of state.groups.get(wanted)?.values() || []){
         try{
           const candidate=state.lookup ? state.lookup(value) : value;
-          if(candidate && (!state.lookup || (candidate.messageKey===value && key(candidate)===wanted)))group.push(candidate);
+          if(!candidate || (state.lookup && (candidate.messageKey!==value || key(candidate)!==wanted)))continue;
+          if(independentAddressesForRun(candidate,parser)===sender)group.push(candidate);
+          else alternates.push(candidate);
         }catch(_){ /* Removed between notification and lookup. */ }
       }
+      if(alternates.length)onAlternates?.((sent,known)=>alternateReplyChain(header,alternates,sent,parser,known));
       // Only repair reply-like exchanges within a month, never all same-subject mail.
       if(!group.some(h=>h.numReferences || (h.flags&0x10) || /^\s*(?:re|aw)\s*:/i.test(h.mime2DecodedSubject || h.subject || '')))return [];
       return group.filter(candidate=>Number.isFinite(date) && Number.isFinite(candidate.dateInSeconds) &&
@@ -603,7 +678,7 @@ function createHeaderlessReplyIndex(win,parser){
 function independentConversation(win, header, gloda, sentFolders=[],sentCache=null,replyIndex=null) {
   const fallback=independentFolderThread(header);
   let finish,timer,settled=false,sentDone=!sentFolders.length,repliesDone=!replyIndex,indexDone=!gloda,indexed=false;
-  let sent=[],indexedMessages=[],revision=0;
+  let sent=[],indexedMessages=[],revision=0,alternateChain=null;
   const collections=[],subscribers=new Set();
   function snapshot(){
     const messages=independentRelatedSent([...fallback,...indexedMessages],sent);
@@ -615,6 +690,9 @@ function independentConversation(win, header, gloda, sentFolders=[],sentCache=nu
       settled=true;if(timer!==undefined)win.clearTimeout(timer);
       collections.length=0;
       subscribers.clear();
+      if(alternateChain && sentDone && repliesDone && indexDone){
+        try{fallback.push(...alternateChain(sent,[...fallback,...indexedMessages]));}catch(_){/* Missing local metadata. */}
+      }
       resolve(snapshot());
     };
     function complete(){
@@ -633,7 +711,7 @@ function independentConversation(win, header, gloda, sentFolders=[],sentCache=nu
       }).catch(()=>{}).then(()=>{sentDone=true;complete();});
     }
     if(!repliesDone){
-      Promise.resolve(replyIndex.get(header)).then(related=>{
+      Promise.resolve(replyIndex.get(header,match=>{alternateChain=match;})).then(related=>{
         if(!settled)fallback.push(...related);
       }).catch(()=>{}).then(()=>{repliesDone=true;complete();});
     }
@@ -2782,6 +2860,13 @@ function installIndependentReader(win) {
 function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=500,ttl=Infinity,background=null){
   const entries=new Map(),queue=[];let running=0,generation=0,closed=false,wake=null;
   const key=header=>header.messageId || JSON.stringify([header.folder?.URI,header.messageKey]);
+  // An alternate-address reply does not share a reference ID with the
+  // existing row. Refresh its count when the other address arrives.
+  function aliasKey(h){
+    const address=String(h.author || h.mime2DecodedAuthor || '').match(/(?:^|<)([\p{L}]+\.[\p{L}]+@[^>\s]+)>?$/u)?.[1];
+    if(!address)return null;
+    return JSON.stringify([h.folder?.URI,replyMailboxBucket(address.toLowerCase()),replySubject(h)]);
+  }
   function discard(id,entry){entry.stale=true;entries.delete(id);entry.cancel?.()}
   function pump(){
     if(closed)return;
@@ -2820,7 +2905,7 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
             const victim=[...entries].find(([,item])=>!item.pending);
             if(victim)discard(...victim);else return undefined;
           }
-          entry={header,count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([header.folder?.URI])};entries.set(id,entry);
+          entry={header,alias:aliasKey(header),count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([header.folder?.URI])};entries.set(id,entry);
         }
         entry.pending=true;entry.generation=generation;queue.push(entry);pump();
       }
@@ -2837,7 +2922,8 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
       if(!headers){this.invalidate();return}
       const changed=Array.from(headers),ids=new Set(changed.flatMap(independentReferenceIds));
       const physical=new Set(changed.map(key)),affected=[];
-      for(const [id,entry] of entries)if(physical.has(id) || [...entry.ids].some(value=>ids.has(value))){affected.push(entry.header);discard(id,entry);}
+      const aliases=new Set(changed.map(aliasKey).filter(Boolean));
+      for(const [id,entry] of entries)if(physical.has(id) || aliases.has(entry.alias) || [...entry.ids].some(value=>ids.has(value))){affected.push(entry.header);discard(id,entry);}
       return affected;
     },
     invalidateFolder(folder){
