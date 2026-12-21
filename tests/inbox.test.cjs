@@ -897,6 +897,37 @@ test('participant summaries hide Thunderbird\'s bare sender text, keep the count
   assert.equal(cell.querySelector('.gm-participants'),list,'unchanged async updates retain participant nodes');
   messages[1].isRead=true;scope.renderConversationParticipants({document:doc},row,messages,options);
   assert.notEqual(cell.querySelector('.gm-participants'),list,'read changes update participant emphasis');
+  // Six read messages, newest first. The returning sender moves to the end.
+  const replies=['Pascal','Queyrut','me','Pascal','me','Queyrut'].map((author,i)=>({
+    author,messageId:'reply'+i,dateInSeconds:6-i,isRead:true
+  }));
+  scope.renderConversationParticipants({document:doc},row,replies,options);
+  assert.equal(cell.querySelector('.gm-participants').textContent,'me, Queyrut, Pascal');
+  assert.equal(cell.querySelector('.gm-participants').title,'me, Queyrut Crooks, Pascal Crooks');
+  const boldNames=()=>Array.from(cell.querySelectorAll('.gm-participant'))
+    .filter(node=>node.attributes.has('data-gm-unread')).map(node=>node.textContent);
+  assert.deepEqual(boldNames(),[]);
+  const thread=['Alice','Bob','Alice','Bob'].map((author,i)=>({
+    author,messageId:'ab'+i,dateInSeconds:i+1,isRead:i<2
+  }));
+  const redraw=()=>scope.renderConversationParticipants({document:doc},row,thread,
+    {...options,isDraft:message=>message.draft});
+  redraw();
+  assert.deepEqual(boldNames(),['Alice','Bob']);
+  thread[3].isRead=true;
+  redraw();
+  assert.deepEqual(boldNames(),['Alice'],'the latest sender has no unread messages');
+  thread[0].isRead=false;
+  thread[2].isRead=true;
+  thread.push({author:'me',messageId:'sent',dateInSeconds:5,isRead:true},
+    {author:'me',messageId:'draft',dateInSeconds:6,isRead:false,draft:true});
+  redraw();
+  assert.deepEqual(boldNames(),['Alice'],'an earlier unread message counts and a draft does not');
+  assert.equal(cell.querySelectorAll('.gm-participant')[3].attributes.get('data-gm-draft'),'true');
+  thread[0].isRead=true;
+  thread[4].isRead=false;
+  redraw();
+  assert.deepEqual(boldNames(),['me']);
   // A recycled row showing a single message gets its plain native text back.
   scope.renderConversationParticipants({document:doc},row,[messages[0]],options);
   assert.equal(cell.childNodes[0].nodeType,3);assert.equal(cell.childNodes[0].textContent,'ncrooks@berkeley.edu');
