@@ -196,6 +196,7 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
     }
     const email=String(address?.email || item.message.author || '').trim().toLowerCase();
     const person=people.get(email) || {email,name:address?.name?.trim() || '',me:isMe(email),unread:false,first:index,last:index};
+    if(index!==person.first && item.unread)person.unreadReply=true;
     person.unread=person.unread || item.unread;person.last=index;
     if(!person.name && address?.name)person.name=address.name.trim();
     people.set(email,person);
@@ -208,7 +209,25 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
   const title=everyone.map(full).join(', ');
   if(everyone.length===1){const [person]=everyone;return {count,title,items:[{label:full(person),unread:person.unread},...draftItems]};}
   const label=person=>person.me?meLabel:gmailParticipantShortName(person.name,person.email);
-  const shown=everyone.length<=3?everyone:[everyone[0],null,...everyone.slice(-2)];
+  let shown=everyone;
+  if(everyone.length>3){
+    // In a shortened list the opening slot represents the original message.
+    // Later unread mail from that author belongs in the reply portion.
+    const opener=people.values().next().value;
+    const first=ordered[opener.first];
+    const replies=everyone.filter(person=>person!==opener || person.last!==person.first)
+      .map(person=>person===opener?{...person,unread:!!person.unreadReply}:person);
+    const unread=replies.filter(person=>person.unread);
+    const tail=replies.slice(-2);
+    shown=[{...opener,unread:first.unread},null];
+    if(opener.unreadReply || unread.length>=2){
+      shown.push(...unread.slice(-2));
+      if(unread.at(-1)!==replies.at(-1))shown.push(null);
+    }else{
+      if(unread.length && !tail.includes(unread[0]))tail[0]=unread[0];
+      shown.push(...tail);
+    }
+  }
   return {count,title,items:[...shown.map(person=>person?{label:label(person),unread:person.unread}:{gap:true}),...draftItems]};
 }
 function clearConversationParticipants(row) {
@@ -265,9 +284,11 @@ function nativeThreadMessages(view,index) {
 function installConsecutiveInboxRows(win,tree,updatePreview=null){
   if(!win.requestAnimationFrame)return {schedule(){},close(){}};
   let frame=null,closed=false;
+  let unreadChanged=false;
   const foldedParticipants=new WeakSet();
   function refresh(){
     frame=null;
+    const refreshUnread=unreadChanged;unreadChanged=false;
     const view=win.gDBView;
     const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
     const groupedIds=new Map(),combined=new Map(),members=new Set();
@@ -354,9 +375,9 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
           renderThreadCount(win,row,summary.count);
         }
         foldedParticipants.add(row);
-      }else if(foldedParticipants.delete(row)){
+      }else if(foldedParticipants.delete(row) || (refreshUnread && !members.has(row))){
         if(view?.getLevel?.(row.index)>0 || (view?.isContainer?.(row.index) && view.isContainerOpen(row.index)))clearConversationParticipants(row);
-        else renderConversationParticipants(win,row,row._gmResolvedConversation || nativeThreadMessages(view,row.index),options);
+        else renderConversationParticipants(win,row,resolvedRows.has(row)?row._gmResolvedConversation:nativeThreadMessages(view,row.index),options);
       }
     }
   }
@@ -367,7 +388,7 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
   const folderFlag=typeof Ci==='undefined'?null:Ci.nsIFolderListener?.intPropertyChanged;
   const session=typeof MailServices==='undefined'?null:MailServices.mailSession;
   const folderListener={onFolderIntPropertyChanged(folder,property,oldValue,newValue){
-    if(property==='TotalUnreadMessages' && oldValue!==newValue)schedule();
+    if(property==='TotalUnreadMessages' && oldValue!==newValue){unreadChanged=true;schedule();}
   }};
   if(folderFlag!=null)session?.AddFolderListener?.(folderListener,folderFlag);
   const events=['viewchange','rowcountchange','gm-page-changed','gm-conversation-resolved','scroll'];

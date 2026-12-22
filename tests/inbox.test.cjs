@@ -874,6 +874,12 @@ test('conversation participants follow Gmail: full name alone, short names, ".."
   const result=summary(long);
   assert.equal(view(result),'Sonia .. me MATHIS');assert.equal(result.count,5);
   assert.equal(result.title,'Sonia Ben Mokhtar, Etienne Riviere, Matthieu Bettinger, me, Mathis Morais');
+  const exchange=[message('sonia'),message('matthieu'),message('etienne'),message('sonia',false),message('me')];
+  assert.equal(view(summary(exchange)),'Sonia .. SONIA ..');
+  exchange[3].isRead=true;
+  assert.equal(view(summary(exchange)),'Sonia .. Sonia me');
+  exchange[0].isRead=false;
+  assert.equal(view(summary(exchange)),'SONIA .. Sonia me');
   // A saved draft appears as a trailing "Draft" marker, never as "me", and still counts.
   const draftFolder={isSpecialFolder:()=>true};
   const withDraft=scope.gmailConversationParticipants([message('bare'),message('me',true,{folder:draftFolder})],{...options,isDraft:m=>!!m.folder?.isSpecialFolder(),draftLabel:'Draft'});
