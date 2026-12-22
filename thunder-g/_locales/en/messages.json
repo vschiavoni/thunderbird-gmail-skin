@@ -2477,9 +2477,6 @@
   "writing_no_suggestions": {
     "message": "No suggestions."
   },
-  "writing_preview_only_check_sends_this_text_to_languagetool": {
-    "message": "Preview only. Check sends this text to LanguageTool."
-  },
   "writing_replace": {
     "message": "Replace"
   },
@@ -2578,5 +2575,17 @@
   },
   "writing_powered_by_languagetool": {
     "message": "Powered by LanguageTool"
+  },
+  "writing_options_menu": {
+    "message": "Writing options"
+  },
+  "writing_consent_heading": {
+    "message": "Check with LanguageTool?"
+  },
+  "writing_first_check_consent": {
+    "message": "LanguageTool receives your text only when you click Check."
+  },
+  "writing_consent_action": {
+    "message": "Send text for checking"
   }
 }

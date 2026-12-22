@@ -2477,9 +2477,6 @@
   "writing_no_suggestions": {
     "message": "Nessun suggerimento."
   },
-  "writing_preview_only_check_sends_this_text_to_languagetool": {
-    "message": "Solo anteprima. Con Controlla invii questo testo a LanguageTool."
-  },
   "writing_replace": {
     "message": "Sostituisci"
   },
@@ -2578,5 +2575,17 @@
   },
   "writing_powered_by_languagetool": {
     "message": "Con tecnologia LanguageTool"
+  },
+  "writing_options_menu": {
+    "message": "Opzioni di scrittura"
+  },
+  "writing_consent_heading": {
+    "message": "Controllare con LanguageTool?"
+  },
+  "writing_first_check_consent": {
+    "message": "LanguageTool riceve il testo solo quando premi Controlla."
+  },
+  "writing_consent_action": {
+    "message": "Invia per il controllo"
   }
 }

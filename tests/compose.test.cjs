@@ -767,7 +767,11 @@ test('inline writing suggestions paint outside the body, accept or dismiss on de
  const native={GetCurrentEditorElement:()=>({contentDocument:content})};const match={offset:0,length:4,message:'Spelling',spelling:true,replacements:['wrong']};let accepted=0,dismissed=0;
  const hook=scope.createInlineLanguageToolSuggestions(doc,native,{content,text:'wron',matches:[match]},{accept(m,r){assert.equal(m,match);assert.equal(r,'wrong');accepted++},dismiss(m){assert.equal(m,match);dismissed++}});
  assert.equal(content.body.childNodes.length,1);assert.equal(created[0].children.length,1);assert.match(created[0].children[0].style.cssText,/%23d93025/);
- content.listeners.get('pointermove')({clientX:25,clientY:30});const popup=created[1];assert.equal(popup.hidden,false);
+ const mark=created[0].children[0];
+ assert.match(mark.style.cssText,/top:20px;.*height:20px/);
+ assert.equal(mark.style.backgroundColor,'rgba(217,48,37,0.075)');
+ content.listeners.get('pointermove')({clientX:25,clientY:30});
+ assert.equal(mark.style.backgroundColor,'rgba(217,48,37,0.15)');const popup=created[1];assert.equal(popup.hidden,false);
  const buttons=popup.children.filter(n=>n.tag==='button');buttons[0].listeners.get('click')();buttons[1].listeners.get('click')();assert.equal(accepted,1);assert.equal(dismissed,1);
  hook.close();assert.ok(created.every(n=>n.removed));assert.equal(content.listeners.size,0);assert.equal(win.listeners.size,0);assert.equal(doc.listeners.size,0);
 });
@@ -777,10 +781,15 @@ test('writing-check setting refreshes open composers immediately and defaults to
  try{scope.setLanguageToolTrialEnabled(true);assert.equal(scope.languageToolTrial,true);scope.setLanguageToolTrialEnabled(false);assert.equal(scope.languageToolTrial,false);assert.equal(refreshes,2);}
  finally{vm.runInContext('languageToolSettingListeners.delete(writingSettingTestRefresh)',scope);delete scope.writingSettingTestRefresh;}
 });
-test('Next suggestion stays beside the writing-check heading and privacy lives only in settings',()=>{
+test('writing toolbar starts compact and opens options without accessing the draft',()=>{
  const nodes=[];const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){const node={tag,style:{},listeners:{},children:[],setAttribute(){},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},addEventListener(type,fn){this.listeners[type]=fn}};nodes.push(node);return node;}};
  const panel=scope.createLanguageToolTrial(doc,()=>assert.fail('no draft access on construction'));
- const heading=nodes.find(n=>n.tag==='summary'),next=nodes.find(n=>n.textContent==='Next suggestion');assert.ok(heading.children.includes(next));assert.equal(next.disabled,true);
+ const menu=nodes.find(n=>n.className==='gm-writing-menu'),next=nodes.find(n=>n.textContent==='Next suggestion');
+ assert.equal(next.hidden,true);assert.equal(menu.hidden,true);assert.equal(next.disabled,true);
+ assert.equal(panel.element.children.some(n=>n.tag==='summary'),false);
+ nodes.find(n=>n.className==='gm-options').listeners.click();
+ assert.equal(menu.hidden,false);
+ assert.deepEqual(menu.children[0].children.map(n=>n.tag),['label','span','p']);
  let prevented=false,stopped=false;next.listeners.click({preventDefault(){prevented=true},stopPropagation(){stopped=true}});assert.equal(prevented,true);assert.equal(stopped,true);
  assert.equal(nodes.some(n=>n.textContent==='Privacy and service'),false);
  const settings=fs.readFileSync(path.join(__dirname,'../thunder-g/options.html'),'utf8');assert.match(settings,/Grammar and spelling check \(experimental\)/);assert.match(settings,/Privacy and service/);assert.match(settings,/Typing never sends requests/);panel.close();
@@ -905,13 +914,14 @@ test('Next visits a wrapped match once and reveals an offscreen suggestion witho
  hook.close();
 });
 
-function writingPanelFixture(){
+function writingPanelFixture(accepted=true){
  const saved=new Map(),nodes=[],events={};
  const catalogs=Object.fromEntries(['en','it'].map(l=>[l,JSON.parse(fs.readFileSync('thunder-g/_locales/'+l+'/messages.json'))]));
  const ctx=require('./localization-context.cjs').createContext({THUNDER_G_CATALOGS:catalogs,
-   Services:{prefs:{getStringPref:(k,d)=>saved.get(k)??d,setStringPref:(k,v)=>saved.set(k,v)}}});
+   Services:{prefs:{getStringPref:(k,d)=>saved.get(k)??d,setStringPref:(k,v)=>saved.set(k,v),
+     getBoolPref:(k,d)=>saved.get(k)??accepted,setBoolPref:(k,v)=>saved.set(k,v)}}});
  vm.runInContext(fs.readFileSync('thunder-g/compose.js','utf8'),ctx);
- const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){
+ const doc={defaultView:{setTimeout,clearTimeout,confirm:()=>assert.fail("unexpected native prompt")},createElement(tag){
    const n={tag,style:{},children:[],listeners:{},setAttribute(){},append(...items){this.children.push(...items)},
      addEventListener(k,f){this.listeners[k]=f}};
    nodes.push(n);return n;
@@ -924,16 +934,16 @@ function writingPanelFixture(){
 }
 
 test('Italian preview is local, rejects stale text and remembers the last language',async()=>{
- const f=writingPanelFixture();f.ctx.gmSetLanguage('it');
+ const f=writingPanelFixture(false);f.ctx.gmSetLanguage('it');
  const panel=f.open(),find=t=>f.nodes.find(n=>n.textContent===t);
  const language=f.nodes.find(n=>n.tag==='select');
  language.value='it';language.listeners.change();
- find('Anteprima testo').listeners.click();
+ await find('Controlla').listeners.click();
  assert.equal(f.nodes.find(n=>n.tag==='pre').textContent,'Ciao\n');
  f.content.body.textContent='new text';
- await find('Controlla').listeners.click();
+ await find('Invia per il controllo').listeners.click();
  assert.equal(f.sends(),0);
- await find('Controlla').listeners.click();assert.equal(f.sends(),1);
+ await find('Controlla').listeners.click();await find('Invia per il controllo').listeners.click();assert.equal(f.sends(),1);
  panel.close();f.open().close();
  assert.equal(f.nodes.filter(n=>n.tag==='select').at(-1).value,'it');
 });
@@ -959,7 +969,7 @@ test('timeout, explicit cancel and editing abort the active request and unlock t
 });
 
 test('preview and posted chunks agree after filtering quotes, signature and Unicode',async()=>{
- const f=writingPanelFixture(),panel=f.open(),parts=[];
+ const f=writingPanelFixture(false),panel=f.open(),parts=[];
  const text='Caffè ☕ + & = 😀\r\n'.repeat(1300);
  f.content.body.textContent='> private\r\n'+text+'-- \r\nsignature';
  f.native.fetch=async(_,opts)=>{
@@ -967,11 +977,11 @@ test('preview and posted chunks agree after filtering quotes, signature and Unic
    parts.push(params.get('text'));
    return {ok:true,json:async()=>({matches:[]})};
  };
- f.nodes.find(n=>n.textContent==='Preview text').listeners.click();
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
  const preview=f.nodes.find(n=>n.tag==='pre').textContent;
  assert.equal(preview,text);
  assert.equal(parts.length,0);
- await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ await f.nodes.find(n=>n.className==='gm-approve').listeners.click();
  assert.ok(parts.length>1);
  assert.equal(parts.join(''),preview);
  panel.close();
@@ -982,10 +992,10 @@ test('S/MIME confirmation is per check and a late encryption change stops later 
  const secure={requireEncryptMessage:true};
  f.native.gMsgCompose.compFields={composeSecure:secure};
  const check=f.nodes.find(n=>n.textContent==='Check').listeners.click;
- let prompts=0;
- f.doc.defaultView.confirm=()=>++prompts===1;
- await check();await check();
- assert.equal(prompts,2);
+ const node=name=>f.nodes.find(n=>n.className===name);
+ await check();await node('gm-approve').listeners.click();
+ await check();assert.equal(node('gm-consent').hidden,false);
+ node('gm-decline').listeners.click();
  assert.equal(f.sends(),1);
  secure.requireEncryptMessage=false;
  f.content.body.textContent='hello '.repeat(5000);
@@ -999,12 +1009,12 @@ test('S/MIME confirmation is per check and a late encryption change stops later 
 });
 
 test('switching editors with identical text invalidates preview and in-flight results',async()=>{
- const f=writingPanelFixture(),panel=f.open();
+ const f=writingPanelFixture(false),panel=f.open();
  const swap=()=>{f.native.GetCurrentEditorElement=()=>({contentDocument:{body:{...f.content.body}}})};
- f.nodes.find(n=>n.textContent==='Preview text').listeners.click();
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
  const original=f.native.GetCurrentEditorElement;
  swap();
- await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ await f.nodes.find(n=>n.className==='gm-approve').listeners.click();
  assert.equal(f.sends(),0);
  f.native.GetCurrentEditorElement=original;
  await assert.rejects(f.ctx.checkLanguageToolText(f.native,async()=>{
@@ -1065,4 +1075,51 @@ test('cancelling a queued check unlocks its panel before another composer gets c
  await button.listeners.click();
  assert.equal(f.sends(),1);
  panel.close();
+});
+
+test('first writing check asks before posting, remembers acceptance and keeps encryption separate',async()=>{
+ const f=writingPanelFixture(false),panel=f.open();
+ const node=name=>f.nodes.find(n=>n.className===name);
+ const run=node('gm-check').listeners.click,accept=node('gm-approve').listeners.click;
+ await run();
+ assert.equal(node('gm-consent-text').textContent,'Ciao\n');
+ node('gm-decline').listeners.click();
+ await accept();
+ assert.equal(node('gm-consent-text').textContent,'');
+ assert.equal(f.events.input,undefined);
+ assert.equal(f.sends(),0);
+ await run();await accept();await run();
+ assert.equal(f.sends(),2);
+ f.native.gSendEncrypted=true;
+ await run();
+ assert.equal(node('gm-consent').hidden,false);assert.equal(f.sends(),2);
+ panel.close();
+});
+
+test('consent cannot transfer to a changed draft or a newly encrypted message',async()=>{
+ for(const change of ['edit','silent','encrypt','close']){
+   const f=writingPanelFixture(false),panel=f.open();
+   const click=name=>f.nodes.find(n=>n.className===name).listeners.click();
+   await click('gm-check');
+   if(change==='edit')f.events.input();
+   if(change==='silent')f.content.body.textContent='Different';
+   if(change==='encrypt')f.native.gSendEncrypted=true;
+   if(change==='close')panel.close();
+   await click('gm-approve');
+   assert.equal(f.sends(),0,change);
+   panel.close();
+ }
+});
+
+test('the language menu closes on entering the nested editor and removes its listeners',()=>{
+ const f=writingPanelFixture(),listeners=new Map();
+ const contentDocument={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
+ f.doc.defaultView.GetCurrentEditorElement=()=>({contentDocument});
+ const panel=f.open(),menu=f.nodes.find(n=>n.className==='gm-writing-menu');
+ const open=f.nodes.find(n=>n.className==='gm-options').listeners.click;
+ for(const type of ['pointerdown','keydown','input']){
+   open();assert.equal(menu.hidden,false);
+   listeners.get(type)();assert.equal(menu.hidden,true);assert.equal(listeners.size,0);
+ }
+ open();panel.close();assert.equal(listeners.size,0);assert.equal(f.sends(),0);
 });

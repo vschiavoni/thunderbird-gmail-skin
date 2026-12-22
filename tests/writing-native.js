@@ -65,7 +65,12 @@ async function runWritingTest(profile) {
     const panel = createLanguageToolTrial(outer, () => native);
     const ui = panel.element;
     outer.body.append(ui);
-    ui.open = true;
+    const options = ui.querySelector('.gm-options');
+    const menu = ui.querySelector('.gm-writing-menu');
+    check(menu.hidden && ui.querySelector('.gm-next').hidden, 'Expected compact toolbar');
+    options.click();
+    check(!menu.hidden, 'Options did not open');
+
     const button = text => Array.from(ui.querySelectorAll('button')).find(b => b.textContent === text);
     const select = ui.querySelector('select');
     select.value = 'it';
@@ -75,22 +80,65 @@ async function runWritingTest(profile) {
       element('div', {id: 'cloudAttachmentListRoot'}, element('a', {}, 'https://example.invalid/private')),
       element('div', {className: 'moz-forward-container'}, 'Forwarded text'),
       element('span', {hidden: true}, 'Hidden'));
-    button('Anteprima testo').click();
+    check(!menu.querySelector('button:not(.gm-consent button)'), 'Unexpected language menu action');
+    button('Controlla').click();
     const preview = ui.querySelector('pre').textContent;
     check(preview === 'Ciao\n' && !requests.length, 'Preview must be filtered and local');
+    check(!ui.querySelector('.gm-consent').hidden && !requests.length, 'Consent before request');
+    ui.querySelector('.gm-decline').click();
+    check(!requests.length && menu.hidden, 'Decline must dismiss without sending');
     button('Controlla').click();
+    ui.querySelector('.gm-approve').click();
     const next = button('Suggerimento successivo');
     await until(() => !next.disabled, 'suggestions');
     check(requests.length === 1 && requests[0].get('language') === 'it' &&
       requests[0].get('text') === preview, 'Posted text must match the preview');
+    check(menu.hidden && !next.hidden && next.getAttribute('data-count') === '1', 'Suggestion badge');
+    const mark = outer.querySelector('.gm-writing-underlines span');
+    check(mark && mark.getBoundingClientRect().height > 3 &&
+      mark.style.backgroundColor.includes('0.075'), 'Expected a translucent full-word mark');
     next.click();
-    await until(() => ui.querySelector('summary span').textContent === '1 di 1', 'Italian counter');
+    await until(() => ui.querySelector('.gm-writing-menu span').textContent === '1 di 1', 'Italian counter');
     panel.close();
     ui.remove();
     check(!outer.querySelector('.gm-writing-suggestion, .gm-writing-underlines'), 'Leaked decorations');
     const reopened = createLanguageToolTrial(outer, () => native);
     check(reopened.element.querySelector('select').value === 'it', 'Language lost on reopen');
     reopened.close();
+
+    // Moving from the first word to its popup crosses the next flagged line.
+    for (const padding of [0, 80]) {
+      body.style.cssText = 'margin:0;line-height:18px;padding-top:' + padding + 'px';
+      body.replaceChildren(element('div', {}, 'forgiv'), element('div', {}, 'ignor'));
+      const snapshot = languageToolSnapshot(doc);
+      const pairs = ['forgiv','ignor'].map((word,i) => ({
+        offset:snapshot.text.indexOf(word),length:word.length,message:word,
+        replacements:[i ? 'ignore' : 'forgive']
+      }));
+      let accepted;
+      const suggestions = createInlineLanguageToolSuggestions(outer,native,
+        {content:doc,text:snapshot.text,matches:pairs},{accept(m,r){accepted=r;}});
+      const popup = outer.querySelector('.gm-writing-suggestion');
+      const rects = pairs.map(m => languageToolTextRange(doc,m.offset,m.length).getBoundingClientRect());
+      const move = (type,y) => doc.dispatchEvent(new frame.contentWindow.MouseEvent(type,
+        {clientX:rects[0].left+6,clientY:y,bubbles:true}));
+      move('pointermove',rects[0].top+5);
+      const first = popup.querySelector('button');
+      check(first?.textContent === 'forgive','First suggestion missing');
+      const bounds = languageToolOuterRect(rects[0],frame.contentWindow,outer.defaultView);
+      const above = popup.getBoundingClientRect().bottom <= bounds.top;
+      check(above === !!padding,'Choose the clear side when there is room');
+      if (!above) {
+        for(let i=0;i<=5;i++)move('pointermove',rects[0].bottom+i);
+        check(popup.querySelector('button')===first,'Popup changed while crossing the gap');
+      }
+      first.click();
+      check(accepted === 'forgive','Wrong correction on stacked lines');
+      move('click',rects[1].top+1);
+      check(popup.querySelector('button')?.textContent === 'ignore','Direct click on second line');
+      suggestions.close();
+    }
+    body.style.cssText = '';
 
     const image = element('img', {alt: 'Attachment'});
     body.replaceChildren('ab', image, 'cd');

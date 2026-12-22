@@ -405,17 +405,19 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
   popup.style.cssText='position:fixed;z-index:2147483001;width:max-content;max-width:300px;align-items:center;flex-wrap:wrap;gap:4px;padding:5px 9px;box-sizing:border-box;border:1px solid light-dark(#dadce0,#5f6368);border-radius:8px;background:light-dark(white,#303134);color:light-dark(#5f6368,#e8eaed);box-shadow:0 2px 6px #0003;font:13px/20px Arial,sans-serif;';popup.hidden=true;popup.style.display='none';
   doc.documentElement.append(overlay,popup);
   let entries=[],targets=[],active=null,raf=null,hideTimer=null,closed=false,nextIndex=0;
-  let pending=null;
+  let pending=null,bridge=null;
   const removers=[];
   const listen=(target,type,fn,options)=>{target.addEventListener(type,fn,options);removers.push(()=>target.removeEventListener(type,fn,options));};
   function cancelHide(){if(hideTimer!==null)win.clearTimeout(hideTimer);hideTimer=null;}
+  // The overlay sits above the editor. Keep the underlying glyphs readable.
+  const tint='rgba(217,48,37,0.075)',activeTint='rgba(217,48,37,0.15)';
   function highlight(match){
-    for(const item of entries)item.line.style.backgroundColor=item.match===match ? 'Highlight' : '';
+    for(const item of entries)item.line.style.backgroundColor=item.match===match ? activeTint : tint;
   }
   function hide(){
     cancelHide();popup.hidden=true;popup.style.display='none';
     if(active)highlight(null);
-    active=null;
+    active=null;bridge=null;
   }
   function laterHide(){cancelHide();hideTimer=win.setTimeout(hide,180);}
   function show(entry,keyboard=false){
@@ -433,8 +435,23 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
     }
     const dismiss=doc.createElement('button');dismiss.type='button';dismiss.textContent='×';dismiss.title=gmText('Dismiss suggestion');dismiss.setAttribute('aria-label',dismiss.title);dismiss.style.cssText=languageToolPopupButtonStyle('display:inline-flex;flex:0 0 16px;width:16px;min-width:16px;max-width:16px;height:16px;min-height:16px;max-height:16px;box-sizing:border-box;align-items:center;justify-content:center;border:1.5px solid #80868b;border-radius:50%;background:transparent;color:#80868b;font:14px/1 Arial,sans-serif;cursor:pointer;padding:0;margin:0 4px;');styleLanguageToolPopupButton(dismiss);dismiss.addEventListener('click',()=>actions.dismiss(entry.match));popup.append(dismiss);
     popup.hidden=false;popup.style.display='flex';const box=popup.getBoundingClientRect(),r=entry.outer;
-    popup.style.left=Math.max(4,Math.min(r.left,win.innerWidth-box.width-8))+'px';
-    popup.style.top=Math.max(4,r.bottom+box.height+8<win.innerHeight?r.bottom+5:r.top-box.height-5)+'px';
+    const left=Math.max(4,Math.min(r.left,win.innerWidth-box.width-8));
+    const gap=5,above=r.top-box.height-gap,below=r.bottom+gap;
+    // Prefer the free side when adjacent lines have suggestions under the popup.
+    const overlaps=(top,bottom)=>entries.some(other=>other!==entry &&
+      other.outer.left<left+box.width && other.outer.right>left &&
+      other.outer.top<bottom && other.outer.bottom>top);
+    const up=above>=4 && (below+box.height>win.innerHeight-4 ||
+      (overlaps(r.bottom,below+box.height) && !overlaps(above,r.top)));
+    const top=Math.max(4,up?above:below);
+    popup.style.left=left+'px';popup.style.top=top+'px';
+    // Keep hover on the originating word while crossing the gap, even if
+    // another underline starts there. Explicit clicks always use the hit word.
+    // Convert once when positioning, keeping pointer movement free of layout reads.
+    const x=pos=>entry.clipped.left+(pos-r.left)*entry.clipped.width/r.width;
+    const y=pos=>entry.clipped.top+(pos-r.top)*entry.clipped.height/r.height;
+    bridge={left:x(left),right:x(left+box.width),top:y(up?top+box.height:r.bottom),
+      bottom:y(up?r.top:top)};
     if(keyboard)popup.querySelector('button')?.focus();
   }
   function paint(){
@@ -453,9 +470,10 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
         if(!clipped.width || !clipped.height)continue;
         let outer;try{outer=languageToolOuterRect(clipped,editorWin,win);}catch(_){continue;}
         const line=doc.createElement('span');
-        entries.push({match,rect,outer,line});
+        entries.push({match,rect,outer,clipped,line});
         const color=match.spelling?'%23d93025':'%231a73e8';
-        line.style.cssText=`position:absolute;left:${outer.left}px;top:${outer.bottom-2}px;width:${outer.width}px;height:3px;background:repeat-x left bottom / 6px 3px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2 Q1.5 0 3 2 T6 2' fill='none' stroke='${color}'/%3E%3C/svg%3E");`;overlay.append(line);
+        line.style.cssText=`position:absolute;left:${outer.left}px;top:${outer.top}px;width:${outer.width}px;height:${outer.height}px;border-radius:2px;background:repeat-x left bottom / 6px 3px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2 Q1.5 0 3 2 T6 2' fill='none' stroke='${color}'/%3E%3C/svg%3E");`;
+        line.style.backgroundColor=tint;overlay.append(line);
       }
     }
     if(pending){
@@ -481,8 +499,34 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
       left:rect.left-editorWin.innerWidth/2,behavior:'instant'});
     schedule();
   }
-  const hit=event=>entries.find(e=>event.clientX>=e.rect.left && event.clientX<=e.rect.right && event.clientY>=e.rect.top-2 && event.clientY<=e.rect.bottom+3);
-  listen(content,'pointermove',event=>{const entry=hit(event);if(entry)show(entry);else laterHide();});
+  function hit(event){
+    const {clientX:x,clientY:y}=event;
+    // Adjacent line boxes can overlap by a fractional pixel. Prefer a direct
+    // hit over the underline tolerance, then the nearer line centre.
+    let best=null,distance=Infinity,direct=false;
+    for(const entry of entries){
+      const r=entry.rect;
+      if(x<r.left || x>r.right || y<r.top-2 || y>r.bottom+3)continue;
+      const delta=y-(r.top+r.bottom)/2;
+      const inside=y>=r.top && y<r.bottom;
+      if(direct && !inside)continue;
+      const score=Math.abs(delta);
+      if((inside && !direct) || score<distance || (score===distance && delta<0)){
+        best=entry;distance=score;direct=inside;
+      }
+    }
+    return best;
+  }
+  listen(content,'pointermove',event=>{
+    if(bridge){
+      const {clientX:x,clientY:y}=event;
+      if(x>=bridge.left && x<=bridge.right && y>=bridge.top-1 && y<=bridge.bottom+1){
+        cancelHide();return;
+      }
+    }
+    const entry=hit(event);
+    if(entry)show(entry);else laterHide();
+  });
   listen(content,'click',event=>{const entry=hit(event);if(entry)show(entry);else hide();});
   listen(content,'pointerleave',laterHide);
   listen(popup,'pointerenter',cancelHide);listen(popup,'pointerleave',laterHide);
@@ -496,16 +540,77 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
   return {next,get count(){return targets.length;},close(){closed=true;hide();if(raf!==null)win.cancelAnimationFrame(raf);resize?.disconnect();for(const remove of removers)remove();overlay.remove();popup.remove();entries=[];}};
 }
 const writingLanguagePref='extensions.thunder-g.writingLanguage';
-function createLanguageToolTrial(doc,getNative){
-  const trial=doc.createElement('details');trial.className='gm-languagetool-trial';
-  trial.style.cssText='flex:none;max-height:300px;overflow:auto;padding:8px 12px;font:13px/1.4 var(--gm-ui-font,sans-serif);background:light-dark(#f1f3f4,#303134);color:light-dark(#202124,#e8eaed);';
+const writingConsentPref='extensions.thunder-g.writingConsent';
+function createLanguageToolTrial(doc,getNative,overlayDoc=doc){
+  const trial=doc.createElement('div');trial.className='gm-languagetool-trial';
+  const style=doc.createElement('style');
+  style.textContent=`
+    .gm-languagetool-trial {
+      --ink:light-dark(#444746,#e3e3e3);--accent:light-dark(#0b57d0,#a8c7fa);
+      --hover:light-dark(#edf2fa,#363b43);--surface:light-dark(white,#292a2d);
+      display:inline-flex!important;align-items:center;position:relative;order:1!important;
+      color:var(--ink);font:14px/20px Arial,sans-serif;
+    }
+    .gm-languagetool-trial [hidden]{display:none!important}
+    .gm-languagetool-trial button {
+      appearance:none!important;border:none!important;box-shadow:none!important;
+      background:transparent!important;color:inherit!important;cursor:pointer;
+      padding:0!important;margin:0!important;min-width:0!important;min-height:0!important;
+      font:inherit!important;border-radius:16px!important;
+    }
+    .gm-languagetool-trial button:hover,.gm-languagetool-trial button[aria-expanded=true]{background:var(--hover)!important}
+    .gm-languagetool-trial button:focus-visible{outline:2px solid var(--accent)!important;outline-offset:-2px}
+    .gm-languagetool-trial > button{width:32px;height:32px;font-size:0!important;position:relative}
+    .gm-languagetool-trial .gm-check::before{content:"ABC";font:600 10px/1 Arial;letter-spacing:-.4px;position:absolute;top:6px;left:6px}
+    .gm-languagetool-trial .gm-check::after{content:"";position:absolute;top:16px;left:11px;width:10px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+    .gm-languagetool-trial .gm-check:hover{color:var(--accent)!important}
+    .gm-languagetool-trial .gm-options{width:18px}
+    .gm-languagetool-trial .gm-options::after{content:"";display:inline-block;border:4px solid transparent;border-top-color:currentColor;transform:translateY(2px)}
+    .gm-languagetool-trial .gm-stop::after{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent)}
+    .gm-languagetool-trial .gm-stop::before{content:"";position:absolute;inset:3px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:gm-check-spin 1s linear infinite}
+    @keyframes gm-check-spin{to{transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce){.gm-languagetool-trial .gm-stop::before{animation:none}}
+    .gm-languagetool-trial .gm-next{position:absolute;top:-7px;left:23px;width:auto;min-width:16px!important;height:16px;background:var(--accent)!important;color:var(--surface)!important;z-index:1}
+    .gm-languagetool-trial .gm-next::after{content:attr(data-count);font:600 11px/16px Arial;padding:0 3px}
+    .gm-writing-menu {
+      position:fixed;z-index:2147483001;margin:0;inset:auto;box-sizing:border-box;
+      width:min(292px,calc(100vw - 16px));overflow:auto;padding:8px 0;
+      border:1px solid light-dark(#e4e7eb,#47494c);border-radius:12px;
+      background:var(--surface);color:var(--ink);box-shadow:0 4px 14px #0002,0 1px 3px #0002;
+      font:14px/20px Arial,sans-serif;text-align:start;
+    }
+    .gm-writing-menu label,.gm-writing-menu button{display:flex;align-items:center;width:100%;box-sizing:border-box;padding:9px 16px!important;border-radius:0!important}
+    .gm-writing-menu label,.gm-writing-menu button{justify-content:flex-start;gap:12px}
+    .gm-writing-menu svg{order:-1;flex:none;width:18px;height:18px}
+    .gm-writing-menu select{appearance:none;font:inherit;color:var(--accent);border:none;background:var(--hover);cursor:pointer;border-radius:6px;padding:4px 20px 4px 8px;margin-inline-start:auto}
+    .gm-writing-menu:has(.gm-consent[hidden]){width:min(248px,calc(100vw - 16px));padding:2px 0}
+    .gm-writing-menu label{position:relative}
+    .gm-writing-menu label::after{content:"";position:absolute;right:24px;border:4px solid transparent;border-top-color:var(--accent);transform:translateY(2px);pointer-events:none}
+    .gm-writing-menu p,.gm-writing-menu pre{margin:4px 16px 8px;font:13px/18px Arial,sans-serif;white-space:normal}
+    .gm-writing-menu pre{background:var(--hover);padding:10px;border-radius:8px}
+    .gm-consent{padding:10px 16px 8px;line-height:20px}
+    .gm-consent strong{display:block;font-size:15px;margin-bottom:8px}
+    .gm-consent summary{cursor:pointer;color:var(--accent);margin:10px 0 14px}
+    .gm-consent pre{margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;user-select:text}
+    .gm-consent > div:last-child{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}
+    .gm-consent button{width:auto;padding:7px 11px!important;border-radius:20px!important;color:var(--accent)!important;font-weight:500!important}
+    .gm-consent .gm-approve,.gm-consent .gm-approve:hover{background:var(--accent)!important;color:var(--surface)!important}
+    .gm-consent .gm-approve:hover{filter:brightness(.92)}
+    .gm-consent .gm-approve:focus-visible{outline-color:var(--surface)!important;outline-offset:-4px}
+    .gm-writing-menu p:empty,.gm-writing-menu span:empty{display:none}
+    .gm-writing-menu span{display:block;margin:4px 16px;color:var(--accent)}
+  `;
   function labelNode(tag,source){
     const node=doc.createElement(tag);
     if(tag==='button')node.type='button';
     gmBindValue(node,'textContent',()=>gmText(source));
     return node;
   }
-  const summary=labelNode('summary','Writing check (experimental)');
+  const menu=doc.createElement('div');menu.className='gm-writing-menu';menu.hidden=true;
+  menu.setAttribute('role','group');
+  gmBindAttribute(menu,'aria-label',()=>gmText('Writing options'));
+  const options=labelNode('button','Writing options');
+  options.setAttribute('aria-expanded','false');
   const label=labelNode('label','Language ');
   const language=doc.createElement('select');
   gmBindAttribute(language,'aria-label',()=>gmText('Writing-check language'));
@@ -517,22 +622,88 @@ function createLanguageToolTrial(doc,getNative){
   language.value=Object.prototype.hasOwnProperty.call(languageToolLanguages,saved)?saved:'fr';
   label.append(language);
   const check=labelNode('button','Check');
-  const preview=labelNode('button','Preview text');
   const cancel=labelNode('button','Cancel check');cancel.hidden=true;
   const status=doc.createElement('p');status.setAttribute('role','status');
   const next=labelNode('button','Next suggestion');next.disabled=true;
-  next.style.cssText='margin-inline-start:12px;font:12px/1.4 Arial,sans-serif;padding:3px 8px;';
-  const counter=doc.createElement('span');counter.style.marginInlineStart='6px';
-  counter.setAttribute('role','status');summary.append(next,counter);
-  const output=doc.createElement('pre');output.hidden=true;
-  output.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:135px;overflow:auto';
+  const counter=doc.createElement('span');counter.setAttribute('role','status');
+  const controls=doc.createElement('div');
+  const consent=doc.createElement('div');consent.className='gm-consent';consent.hidden=true;
+  consent.setAttribute('role','group');
+  gmBindAttribute(consent,'aria-label',()=>gmText('Check with LanguageTool?'));
+  const heading=labelNode('strong','Check with LanguageTool?');
+  const notice=labelNode('div','LanguageTool receives your text only when you click Check.');
+  const warning=labelNode('div','This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?');
+  const details=doc.createElement('details'),sample=doc.createElement('pre');sample.className='gm-consent-text';
+  details.append(labelNode('summary','Preview text'),sample);
+  const actions=doc.createElement('div');
+  const decline=labelNode('button','Cancel'),approve=labelNode('button','Send text for checking');
+  decline.className='gm-decline';approve.className='gm-approve';
+  actions.append(decline,approve);consent.append(heading,notice,warning,details,actions);
+  let pendingConsent=null;
+  function clearConsent(){
+    if(pendingConsent){
+      watched?.removeEventListener?.('input',invalidate,true);watched=null;
+    }
+    pendingConsent=null;sample.textContent='';details.open=false;
+    controls.hidden=false;consent.hidden=true;
+  }
+  decline.addEventListener('click',()=>{showMenu(false);check.focus?.();});
+  approve.addEventListener('click',()=>{
+    if(pendingConsent)return runCheck(pendingConsent);
+  });
+  for(const [node,name,source] of [[check,'check','Check'],[cancel,'stop','Cancel check'],
+      [options,'options','Writing options'],[next,'next','Next suggestion']]){
+    node.className='gm-'+name;
+    gmBindAttribute(node,'aria-label',()=>gmText(source));
+    gmBindValue(node,'title',()=>gmText(source));
+  }
+  next.hidden=true;
+  // Focus and pointer events inside the embedded editor do not bubble to the toolbar.
+  let menuEditor=null;
+  function watchMenuEditor(editor){
+    for(const type of ['pointerdown','keydown','input']){
+      menuEditor?.removeEventListener(type,blur,true);
+      editor?.addEventListener(type,blur,true);
+    }
+    menuEditor=editor;
+  }
+  function showMenu(visible){
+    watchMenuEditor(visible ? doc.defaultView.GetCurrentEditorElement?.()?.contentDocument : null);
+    menu.hidden=!visible;options.setAttribute('aria-expanded',String(visible));
+    if(!visible){clearConsent();return;}
+    const box=trial.getBoundingClientRect?.();
+    if(!box)return;
+    const win=doc.defaultView;
+    const above=box.top>win.innerHeight-box.bottom;
+    menu.style.left=Math.max(8,Math.min(box.left,win.innerWidth-menu.offsetWidth-8))+'px';
+    menu.style.top=above?'auto':(box.bottom+6)+'px';
+    menu.style.bottom=above?(win.innerHeight-box.top+6)+'px':'auto';
+    menu.style.maxHeight=Math.max(0,(above?box.top:win.innerHeight-box.bottom)-14)+'px';
+  }
+  options.addEventListener('click',()=>showMenu(menu.hidden));
+  trial.addEventListener('contextmenu',event=>{
+    if(!menu.hidden)return;
+    event.preventDefault();showMenu(true);
+  });
+  trial.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !menu.hidden){
+      event.preventDefault();event.stopPropagation();showMenu(false);options.focus();
+    }
+  });
+  const outside=event=>{if(!menu.hidden && !trial.contains(event.target))showMenu(false);};
+  const blur=()=>showMenu(false);
+  doc.addEventListener?.('pointerdown',outside,true);
+  doc.addEventListener?.('focusin',outside,true);
+  doc.defaultView.addEventListener?.('blur',blur);
+  doc.defaultView.addEventListener?.('resize',blur);
   let controller=null,closed=false,session=null,timer=null,watched=null,applying=false,inline=null;
   function clearSuggestions(){
-    inline?.close();inline=null;next.disabled=true;counter.textContent='';
+    inline?.close();inline=null;next.hidden=next.disabled=true;counter.textContent='';
   }
   function reset(){
+    clearConsent();
     watched?.removeEventListener?.('input',invalidate,true);watched=null;
-    clearSuggestions();session=null;output.hidden=true;output.textContent='';
+    clearSuggestions();session=null;
   }
   function watch(content){
     watched=content;
@@ -546,7 +717,7 @@ function createLanguageToolTrial(doc,getNative){
   function render(){
     clearSuggestions();
     if(!session?.matches.length)return;
-    inline=createInlineLanguageToolSuggestions(doc,getNative(),session,{
+    inline=createInlineLanguageToolSuggestions(overlayDoc,getNative(),session,{
       position(index,total){counter.textContent=gmText('$1 of $2',index,total);},
       accept(match,replacement){
         try{
@@ -554,7 +725,7 @@ function createLanguageToolTrial(doc,getNative){
           applyLanguageToolCorrection(getNative(),session,match,replacement);
           status.textContent=gmText('Correction applied. Use Cmd+Z / Ctrl+Z in the editor to undo.');
           render();
-        }catch(error){reset();status.textContent=error.message;}
+        }catch(error){reset();status.textContent=error.message;showMenu(true);}
         finally{applying=false;}
       },
       dismiss(match){
@@ -562,26 +733,16 @@ function createLanguageToolTrial(doc,getNative){
         status.textContent=gmText('Suggestion dismissed for this check.');render();
       }
     });
-    next.disabled=!inline.count;
+    next.hidden=next.disabled=!inline.count;
+    next.setAttribute('data-count',String(inline.count));
   }
-  next.addEventListener('click',event=>{event?.preventDefault();event?.stopPropagation();inline?.next();});
+  next.addEventListener('click',event=>{event?.preventDefault();event?.stopPropagation();showMenu(false);inline?.next();});
   cancel.addEventListener('click',()=>controller?.abort());
-  preview.addEventListener('click',()=>{
-    if(controller || closed)return;
-    const visible=!output.hidden;
-    reset();status.textContent='';
-    if(visible)return;
-    try{
-      const content=languageToolDocument(getNative());
-      output.textContent=languageToolSnapshot(content).text;
-      output.hidden=false;watch(content);
-      status.textContent=gmText('Preview only. Check sends this text to LanguageTool.');
-    }catch(error){reset();status.textContent=error.message;}
-  });
-  check.addEventListener('click',async()=>{
+  check.addEventListener('click',()=>runCheck(null));
+  async function runCheck(approval){
     if(controller || closed)return;
     const native=getNative();
-    if(!native){status.textContent=gmText('The composer is closed.');return;}
+    if(!native){status.textContent=gmText('The composer is closed.');showMenu(true);return;}
     let timeout=false;
     const progress=(part,total,phase)=>{
       if(timer!==null)doc.defaultView.clearTimeout(timer);
@@ -590,29 +751,48 @@ function createLanguageToolTrial(doc,getNative){
     };
     try{
       const content=languageToolDocument(native);
-      if(!output.hidden && (content!==watched || languageToolSnapshot(content).text!==output.textContent)){
-        invalidate();return;
+      const encrypted=languageToolSensitive(native);
+      if(approval){
+        if(content!==approval.content || encrypted!==approval.encrypted ||
+           language.value!==approval.language || languageToolSnapshot(content).text!==approval.text){
+          invalidate();showMenu(true);return;
+        }
+        if(!encrypted)prefs.setBoolPref(writingConsentPref,true);
+      }else if(encrypted || (prefs && !prefs.getBoolPref(writingConsentPref,false))){
+        const text=languageToolSnapshot(content).text;
+        reset();
+        if(!text.trim()){
+          status.textContent=gmText('Write some text before clicking Check. No text was sent.');
+          showMenu(true);return;
+        }
+        watch(content);
+        pendingConsent={content,text,encrypted,language:language.value};
+        sample.textContent=text;warning.hidden=!encrypted;notice.hidden=encrypted;
+        controls.hidden=true;consent.hidden=false;showMenu(true);
+        decline.focus?.();return;
       }
-      reset();watch(content);
+      showMenu(false);reset();watch(content);
       controller=new native.AbortController();
-      cancel.hidden=false;check.disabled=language.disabled=preview.disabled=true;
+      check.hidden=true;cancel.hidden=false;check.disabled=language.disabled=true;
       session=await checkLanguageToolText(native,native.fetch.bind(native),controller.signal,language.value,progress,undefined,
-        ()=>doc.defaultView.confirm(gmText('This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?')));
+        ()=>approval?.encrypted===true);
       if(closed || controller.signal.aborted){session=null;return;}
       render();
       status.textContent=!session.matches.length?gmText('No suggestions.'):
         inline.count<session.matches.length?gmText('Suggestions available: $1. Some cross formatting boundaries.',inline.count):
         gmText('Suggestions available: $1. Hover over an underline or use Next suggestion.',inline.count);
+      if(!inline?.count)showMenu(true);
     }catch(error){
-      const edited=!watched;
+      const edited=!!controller && !watched;
       reset();
       if(!closed && !edited)status.textContent=timeout?gmText('Check timed out. Try again.'):
         error.name==='AbortError'?gmText('Check cancelled.'):error.message;
+      if(!closed && !edited && (timeout || error.name!=='AbortError'))showMenu(true);
     }finally{
       if(timer!==null)doc.defaultView.clearTimeout(timer);
-      timer=null;controller=null;cancel.hidden=true;check.disabled=language.disabled=preview.disabled=false;
+      timer=null;controller=null;check.hidden=false;cancel.hidden=true;check.disabled=language.disabled=false;
     }
-  });
+  }
   language.addEventListener('change',()=>{
     if(closed || controller || !Object.prototype.hasOwnProperty.call(languageToolLanguages,language.value))return;
     reset();
@@ -620,9 +800,26 @@ function createLanguageToolTrial(doc,getNative){
     try{prefs?.setStringPref?.(writingLanguagePref,language.value);}
     catch(_){status.textContent=gmText('Language changed for this message only.');}
   });
-  trial.append(summary,label,preview,check,cancel,status,output);
+  function addMenuIcon(node,data){
+    const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+    const path=doc.createElementNS(svg.namespaceURI,'path');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d',data);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+    path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');
+    svg.append(path);node.append(svg);
+  }
+  if(doc.createElementNS){
+    addMenuIcon(label,'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18');
+  }
+  controls.append(label,counter,status);
+  menu.append(controls,consent);
+  trial.append(style,check,cancel,next,options,menu);
   return {element:trial,close(){
-    closed=true;controller?.abort();reset();
+    closed=true;controller?.abort();reset();watchMenuEditor(null);
+    doc.removeEventListener?.('pointerdown',outside,true);
+    doc.removeEventListener?.('focusin',outside,true);
+    doc.defaultView.removeEventListener?.('blur',blur);
+    doc.defaultView.removeEventListener?.('resize',blur);
     if(timer!==null)doc.defaultView.clearTimeout(timer);
   }};
 }
@@ -1870,9 +2067,15 @@ function createInlineCompose(win,hooks={}) {
       minimizeButton.style.order='-1';titleGroup.style.order='-2';close.style.order='2';panel.append(bar);
       writingCheckRefresh=()=>{
         grammarTrial?.close();grammarTrial?.element.remove();grammarTrial=null;
-        if(languageToolTrial){grammarTrial=createLanguageToolTrial(doc,()=>browser?.contentWindow);bar.after(grammarTrial.element);}
+        const nativeDoc=browser?.contentDocument;
+        const footer=nativeDoc?.getElementById('composeToolbar2');
+        if(!languageToolTrial || !footer)return;
+        grammarTrial=createLanguageToolTrial(nativeDoc,()=>browser?.contentWindow,doc);
+        const attach=nativeDoc.getElementById('button-attach');
+        if(attach?.parentNode===footer)attach.after(grammarTrial.element);
+        else footer.append(grammarTrial.element);
       };
-      languageToolSettingListeners.add(writingCheckRefresh);writingCheckRefresh();
+      languageToolSettingListeners.add(writingCheckRefresh);
       if(compactReplyMode){
         floatingRecipients=doc.createElement('button');floatingRecipients.type='button';floatingRecipients.className='gm-floating-recipients';
         floatingRecipients.hidden=true;
@@ -1967,6 +2170,7 @@ function createInlineCompose(win,hooks={}) {
         const subjectInput=frame.contentDocument.getElementById('msgSubject');if(subjectInput)subjectInput.placeholder=gmText("Subject");
         const extra=frame.contentDocument.getElementById('extraAddressRowsArea'),toRow=frame.contentDocument.getElementById('addressRowTo');
         if(extra && toRow)toRow.append(extra);
+        writingCheckRefresh();
         const footer=frame.contentDocument.getElementById('composeToolbar2');
         if(footer){
           const trash=frame.contentDocument.createElement('button');trash.id='gm-discard-draft';trash.type='button';gmBindValue(trash, "title", () => gmText("Discard draft"));gmBindAttribute(trash, 'aria-label', () => gmText("Discard draft"));

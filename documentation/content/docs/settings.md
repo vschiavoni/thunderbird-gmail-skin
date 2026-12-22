@@ -267,13 +267,14 @@ footer actions and the `r`/`a` keyboard shortcuts retain their named behavior.
 
 ### Experimental manual LanguageTool check
 
-Writing → **Grammar and spelling check (experimental)** adds a collapsible
-**Writing check (experimental)** panel to embedded new messages, replies and
-resumed drafts. It is off by default. Enabling or disabling it updates open composers immediately.
+Writing → **Grammar and spelling check (experimental)** adds an **ABC✓** button beside Attach in embedded new messages, replies and
+resumed drafts. Click the arrow beside it or right-click the icon to choose a
+language. Click **ABC✓** to check.
+On the first check, expand **Preview text** in the confirmation menu to review
+what will be shared. Choose **Send text for checking** or **Cancel**. It is off by default. Enabling or disabling it updates open composers immediately.
 Disabling also cancels pending checks and removes underlines and popups.
 Choose French, English (US) or Italian. Thunder-G remembers the last selection
-in this profile. Use **Preview text** to inspect the local plain text before
-clicking **Check**. The preview itself sends nothing. Editing clears the preview.
+in this profile. The preview in the confirmation menu stays local. Editing clears it.
 For encrypted messages or replies to encrypted originals, each check requires
 separate confirmation before sending readable text to LanguageTool.
 
@@ -292,10 +293,10 @@ not initiate a check. There are no background requests, automatic retries or
 text caching. Each request checks a snapshot of the current body. If you edit
 it before results arrive, they are discarded; later edits clear suggestions.
 
-Suggestions appear as red spelling and blue grammar underlines directly in the
-embedded editor. Hover over or click an underlined word to open its correction
+Flagged text has a faint red background with red spelling or blue grammar
+underlines in the embedded editor. These marks stay out of the email. Hover over or click an underlined word to open its correction
 popup. Choose a replacement to accept it, or × to dismiss it for this check.
-Use **Next suggestion** beside the heading to navigate by keyboard. The editor
+Use the numbered **Next suggestion** badge on the toolbar to navigate by keyboard. The editor
 scrolls to the current match and shows its position. Press Escape to
 close the popup. Decorations live outside the email markup.
 Corrections use Thunderbird's native undo transaction.
@@ -305,7 +306,7 @@ and formatting. Apply these changes manually.
 
 Longer authored text is split into UTF-8-safe parts of at most 18 KB, preferably
 at whitespace. Parts are checked sequentially, with suggestion offsets mapped
-back to the editor. Progress shows the current part; **Cancel check** stops
+back to the editor. Progress shows the current part; the square **Cancel check** button stops
 remaining work. Shared request and byte budgets may pause a large check until
 service capacity is available. Each network request times out after 15 seconds.
 Closing the composer or disabling the setting cancels the check. Editing during
