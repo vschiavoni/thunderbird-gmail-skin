@@ -32,10 +32,21 @@ function conversationDateText(date,locale,now=new Date()) {
   return age?`${base} (${age})`:base;
 }
 
-function independentAddressList(value,parser){
+function independentAddressList(value,parser,emailsOnly=false){
   if(!value)return [];
-  try{return Array.from(parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value))).map(item=>({name:item.name || item.email || '',email:item.email || ''}));}
-  catch(_){return [{name:String(value),email:''}];}
+  try{
+    const parsed=parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value));
+    // The index only needs mailboxes. Avoid copying native arrays, allocating
+    // display names and mapping the same list a second time for each header.
+    if(emailsOnly && parsed.length===1 && parsed[0])return [(parsed[0].email || '').toLowerCase()];
+    const items=Array.isArray(parsed) ? parsed : Array.from(parsed);
+    const addresses=[];
+    for(const item of items){
+      const email=item.email || '';
+      addresses.push(emailsOnly ? email.toLowerCase() : {name:item.name || email,email});
+    }
+    return addresses;
+  }catch(_){return emailsOnly ? [''] : [{name:String(value),email:''}];}
 }
 function independentUniqueAddresses(value,parser){
   const seen=new Set();
@@ -389,9 +400,12 @@ function consecutiveConversationRows(view,anchor,index,parser){
     return result;
   }catch(_){return [];}
 }
+function independentSingleMailbox(value,parser){
+  const addresses=independentAddressList(value,parser,true);
+  return addresses.length===1 && addresses[0].includes('@') ? addresses[0] : '';
+}
 function independentAddressesForRun(header,parser){
-  const addresses=independentAddressList(header.author || header.mime2DecodedAuthor,parser);
-  return addresses.length===1 && addresses[0].email.includes('@') ? addresses[0].email.toLowerCase() : '';
+  return independentSingleMailbox(header.author || header.mime2DecodedAuthor,parser);
 }
 
 function independentFolderThread(header) {
@@ -720,20 +734,37 @@ async function clearAllConversationCaches(){
 // Missing References must not force a mailbox scan for every visible message.
 function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentRepliesEnabled() && conversationCacheSize>0 ? getReplyDiskStore() : null){
   let folders=new Map(),generation=0;
-  function key(header){
-    const sender=independentAddressesForRun(header,parser);
-    const recipients=independentAddressList(header.recipients || '',parser).map(a=>a.email.toLowerCase()).sort();
-    return sender && recipients.length ? JSON.stringify([replyMailboxBucket(sender),recipients,replySubject(header)]) : null;
+  // Reuse parsed addresses only within a scan. Live lookups always recheck
+  // current headers, and a folder with unique senders cannot grow this memo.
+  function key(header,memo){
+    const from=header.author || header.mime2DecodedAuthor;
+    let bucket=memo?.senders.get(from);
+    if(bucket===undefined){
+      const sender=independentSingleMailbox(from,parser);
+      if(!sender)return null;
+      bucket=replyMailboxBucket(sender);
+      if(memo && memo.senders.size<256)memo.senders.set(from,bucket);
+    }
+    const to=header.recipients || '';
+    let recipients=memo?.recipients.get(to);
+    if(!recipients){
+      recipients=independentAddressList(to,parser,true);
+      if(recipients.length>1)recipients.sort();
+      if(!recipients.length)return null;
+      if(memo && memo.recipients.size<256)memo.recipients.set(to,recipients);
+    }
+    return JSON.stringify([bucket,recipients,replySubject(header)]);
   }
   // Keep numeric keys in native folders. Resolve only matching rows on demand.
-  function update(state,header,remove=false){
+  function update(state,header,remove=false,memo=null){
     const id=header.messageKey;
     if(id==null)throw new Error('Missing message key');
     const old=state.keys.get(id);
     if(old!==undefined){
-      const group=state.groups.get(old);
-      group.delete(id);
-      if(!group.size)state.groups.delete(old);
+      const group=old.members;
+      if(Array.isArray(group))group.splice(group.indexOf(id),1);
+      else group.delete(id);
+      if((group.length ?? group.size)===0)state.groups.delete(old.name);
       state.keys.delete(id);
     }
     state.signatures?.delete(id);
@@ -746,19 +777,28 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(hit && hit[0]===signature){
         name=hit[1];replyIndexHits++;
       }else{
-        const live=key(header);
+        const live=key(header,memo);
         if(!live)return;
         name=replyFingerprint(live);
         state.dirty=true;
       }
       state.signatures.set(id,signature);
     }else{
-      name=key(header);
+      name=key(header,memo);
       if(!name)return;
     }
-    if(!state.groups.has(name))state.groups.set(name,new Map());
-    state.groups.get(name).set(id,state.lookup ? id : header);
-    state.keys.set(id,name);
+    // Small native groups need only a few keys. Promote larger groups to
+    // keep deletions bounded even for a mailbox full of identical subjects.
+    let group=state.groups.get(name);
+    if(!group){
+      group={name,members:state.lookup ? [id] : new Map().set(id,header)};
+      state.groups.set(name,group);
+    }else if(Array.isArray(group.members)){
+      // Allocate a pair directly, without spare capacity for future pushes.
+      group.members=group.members.length===1 ? [group.members[0],id] : new Set([...group.members,id]);
+    }else if(state.lookup)group.members.add(id);
+    else group.members.set(id,header);
+    state.keys.set(id,group);
   }
   function persist(uri,state){
     if(!state.disk || state.timer!=null || state.keys.size>50000)return;
@@ -768,7 +808,7 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       try{
         for(const [id,bucket] of state.keys){
           if(folders.get(uri)!==state || version!==state.version)return;
-          rows.push(id,state.signatures.get(id),bucket);
+          rows.push(id,state.signatures.get(id),bucket.name);
           if(rows.length%6000===0)await new Promise(resolve=>win.setTimeout(resolve,0));
         }
         if(folders.get(uri)===state && version===state.version)await state.disk.write(uri,rows);
@@ -790,11 +830,12 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(folders.get(folder.URI)!==state)return;
       // Warm rows only need a fingerprint check. Keep a time budget even
       // when a folder or machine is slower than expected.
+      const memo={senders:new Map(),recipients:new Map()};
       const batch=state.saved?.size ? 500 : 100;
       sliceStart=Date.now();
       for(const candidate of folder.messages){
         if(state.generation!==generation || folders.get(folder.URI)!==state)return;
-        update(state,candidate);
+        update(state,candidate,false,memo);
         if(++visited%batch===0 || Date.now()-sliceStart>=4){
           await new Promise(resolve=>win.setTimeout(resolve,0));
           sliceStart=Date.now();
@@ -839,7 +880,7 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(folders.get(folder.URI)!==state)return [];
       const group=[],alternates=[],date=header.dateInSeconds;
       const sender=independentAddressesForRun(header,parser);
-      for(const value of state.groups.get(state.disk?replyFingerprint(wanted):wanted)?.values() || []){
+      for(const value of state.groups.get(state.disk?replyFingerprint(wanted):wanted)?.members.values() || []){
         try{
           const candidate=state.lookup ? state.lookup(value) : value;
           if(!candidate || (state.lookup && (candidate.messageKey!==value || key(candidate)!==wanted)))continue;

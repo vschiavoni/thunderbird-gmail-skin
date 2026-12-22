@@ -2058,14 +2058,14 @@ test('persistent reply hints skip parsing unchanged headers but verify changed a
  const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
  const folder={URI:'secret-inbox',messages:[],getMsgHdr(i){return this.messages.find(h=>h.messageKey===i)}};
  for(let i=0;i<1000;i++){
-   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user@example.org';h.recipients='me@example.org';
+   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user'+(i<3?0:i)+'@example.org';h.recipients='me'+(i<3?0:i)+'@example.org';
    h.mime2DecodedSubject='Re: secret '+(i<2?0:i);folder.messages.push(h);
  }
  const anchor=folder.messages[0];
  const make=store=>s.createHeaderlessReplyIndex(win,parser,()=>store);
  let store=s.createReplyDiskStore(io,'cache'),index=make(store);
  assert.equal((await index.get(anchor)).length,2);
- assert.ok(parses>=2000);await timers.shift()();index.close();
+ assert.ok(parses>=1996,'cold scan parses distinct addresses');await timers.shift()();index.close();
  assert.doesNotMatch(JSON.stringify(files.get('cache')),/secret|example/);
  store=s.createReplyDiskStore(io,'cache');index=make(store);parses=0;
  folder.messages[2].mime2DecodedSubject=anchor.mime2DecodedSubject;
@@ -2126,4 +2126,60 @@ test('zero cache size stops writes from already built reply indexes',async()=>{
  await timers.shift()();
  assert.deepEqual(writes,[]);
  lookup.close();
+});
+
+test('reply index reuses repeated addresses during a scan but validates live headers',async()=>{
+ const s=context(),rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ let parses=0;
+ const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
+ for(let i=0;i<1000;i++)rows.push({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',
+   mime2DecodedSubject:'Re: topic '+Math.floor(i/2)});
+ const index=s.createHeaderlessReplyIndex({setTimeout:setImmediate},parser);
+ const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+ assert.deepEqual(await ids(),[0,1]);
+ assert.ok(parses<20,'the scan should reuse both sender and recipient parsing');
+ rows[1].recipients='other@test';
+ assert.deepEqual(await ids(),[0],'a reused key must be checked against its current recipients');
+ index.close();
+});
+
+test('reply index keeps order through group growth, deletion, key reuse and empty groups',async()=>{
+ for(const native of [true,false]){
+   const s=context(),rows=[],folder={URI:'inbox',messages:rows};
+   if(native)folder.getMsgHdr=k=>rows[k];
+   const index=s.createHeaderlessReplyIndex({setTimeout},{parseDecodedHeader:email=>[{email}]});
+   const make=i=>({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',mime2DecodedSubject:'Re: A'});
+   const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+   rows.push(make(0));
+   assert.deepEqual(await ids(),[0]);
+   for(let i=1;i<=2;i++){rows[i]=make(i);index.change(rows[i]);}
+   assert.deepEqual(await ids(),[0,1,2]);
+   rows[1].mime2DecodedSubject='Re: B';index.change(rows[1]);
+   assert.deepEqual(await ids(),[0,2]);
+   for(const row of rows)index.change(row,true);
+   assert.deepEqual(await ids(),[]);
+   index.change(rows[2]);index.change(rows[0]);
+   assert.deepEqual(await ids(),[2,0]);
+   index.change(rows[2],true);
+   assert.deepEqual(await ids(),[0]);
+   index.close();
+ }
+});
+
+test('address-only parsing handles native lists, multiple recipients and invalid senders',async()=>{
+ const s=context(),parser={parseEncodedHeader(value){
+   if(value==='invalid')throw Error('bad header');
+   return new Set(value.split(',').map(email=>({name:'Display',email})));
+ }};
+ const rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ for(const [author,recipients] of [['A@test','B@test,C@test'],['a@test','c@test,b@test'],
+   ['a@test','b@test'],['invalid','b@test,c@test'],['a@test,d@test','b@test,c@test']]){
+   const i=rows.length;
+   rows.push({...message(i,String(i)),folder,author,recipients,mime2DecodedSubject:'Re: A'});
+ }
+ const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+ assert.deepEqual(Array.from(await index.get(rows[0]),h=>h.messageKey),[0,1]);
+ assert.equal(s.independentAddressList('A@test',parser)[0].name,'Display');
+ assert.equal(s.independentAddressList('invalid',parser)[0].name,'invalid');
+ index.close();
 });
