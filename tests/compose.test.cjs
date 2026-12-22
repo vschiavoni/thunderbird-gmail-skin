@@ -767,7 +767,11 @@ test('inline writing suggestions paint outside the body, accept or dismiss on de
  const native={GetCurrentEditorElement:()=>({contentDocument:content})};const match={offset:0,length:4,message:'Spelling',spelling:true,replacements:['wrong']};let accepted=0,dismissed=0;
  const hook=scope.createInlineLanguageToolSuggestions(doc,native,{content,text:'wron',matches:[match]},{accept(m,r){assert.equal(m,match);assert.equal(r,'wrong');accepted++},dismiss(m){assert.equal(m,match);dismissed++}});
  assert.equal(content.body.childNodes.length,1);assert.equal(created[0].children.length,1);assert.match(created[0].children[0].style.cssText,/%23d93025/);
- content.listeners.get('pointermove')({clientX:25,clientY:30});const popup=created[1];assert.equal(popup.hidden,false);
+ const mark=created[0].children[0];
+ assert.match(mark.style.cssText,/top:20px;.*height:20px/);
+ assert.equal(mark.style.backgroundColor,'rgba(217,48,37,0.075)');
+ content.listeners.get('pointermove')({clientX:25,clientY:30});
+ assert.equal(mark.style.backgroundColor,'rgba(217,48,37,0.15)');const popup=created[1];assert.equal(popup.hidden,false);
  const buttons=popup.children.filter(n=>n.tag==='button');buttons[0].listeners.get('click')();buttons[1].listeners.get('click')();assert.equal(accepted,1);assert.equal(dismissed,1);
  hook.close();assert.ok(created.every(n=>n.removed));assert.equal(content.listeners.size,0);assert.equal(win.listeners.size,0);assert.equal(doc.listeners.size,0);
 });
@@ -777,10 +781,15 @@ test('writing-check setting refreshes open composers immediately and defaults to
  try{scope.setLanguageToolTrialEnabled(true);assert.equal(scope.languageToolTrial,true);scope.setLanguageToolTrialEnabled(false);assert.equal(scope.languageToolTrial,false);assert.equal(refreshes,2);}
  finally{vm.runInContext('languageToolSettingListeners.delete(writingSettingTestRefresh)',scope);delete scope.writingSettingTestRefresh;}
 });
-test('Next suggestion stays beside the writing-check heading and privacy lives only in settings',()=>{
+test('writing toolbar starts compact and opens options without accessing the draft',()=>{
  const nodes=[];const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){const node={tag,style:{},listeners:{},children:[],setAttribute(){},append(...children){this.children.push(...children)},replaceChildren(){this.children=[]},addEventListener(type,fn){this.listeners[type]=fn}};nodes.push(node);return node;}};
  const panel=scope.createLanguageToolTrial(doc,()=>assert.fail('no draft access on construction'));
- const heading=nodes.find(n=>n.tag==='summary'),next=nodes.find(n=>n.textContent==='Next suggestion');assert.ok(heading.children.includes(next));assert.equal(next.disabled,true);
+ const menu=nodes.find(n=>n.className==='gm-writing-menu'),next=nodes.find(n=>n.textContent==='Next suggestion');
+ assert.equal(next.hidden,true);assert.equal(menu.hidden,true);assert.equal(next.disabled,true);
+ assert.equal(panel.element.children.some(n=>n.tag==='summary'),false);
+ nodes.find(n=>n.className==='gm-options').listeners.click();
+ assert.equal(menu.hidden,false);
+ assert.deepEqual(menu.children[0].children.map(n=>n.tag),['label','span','p']);
  let prevented=false,stopped=false;next.listeners.click({preventDefault(){prevented=true},stopPropagation(){stopped=true}});assert.equal(prevented,true);assert.equal(stopped,true);
  assert.equal(nodes.some(n=>n.textContent==='Privacy and service'),false);
  const settings=fs.readFileSync(path.join(__dirname,'../thunder-g/options.html'),'utf8');assert.match(settings,/Grammar and spelling check \(experimental\)/);assert.match(settings,/Privacy and service/);assert.match(settings,/Typing never sends requests/);panel.close();
@@ -814,4 +823,303 @@ test('multipart public API budget waits before exceeding the shared byte allowan
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/compose.js'),'utf8'),isolated);
  for(let i=0;i<5;i++)await isolated.reserveLanguageToolRequest('x'.repeat(18000));assert.equal(waited,61000);
  const abort=new AbortController();abort.abort();await assert.rejects(isolated.reserveLanguageToolRequest('test',abort.signal),error=>error.name==='AbortError');
+});
+
+test('writing POST excludes forwarded headers, Filelink links, hidden nodes and plain signatures',async()=>{
+ const text=textContent=>({nodeType:3,textContent});
+ const block=props=>({nodeType:1,localName:'div',childNodes:[text('PRIVATE')],...props});
+ const body={childNodes:[text('Hello'),block({id:'cloudAttachmentListRoot'}),
+   block({classList:{contains:k=>k==='moz-forward-container'}}),block({hidden:true}),
+   block({style:{display:'none'}}),block({style:{visibility:'hidden'}}),
+   text('Answer\r\n-- \r\nPRIVATE')]};
+ const native={GetCurrentEditorElement:()=>({contentDocument:content}),gMsgCompose:{editor:{}}},content={body};
+ let sent;
+ await scope.checkLanguageToolText(native,async(_,o)=>{
+   sent=new URLSearchParams(o.body).get('text');return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,async()=>{});
+ assert.equal(sent,'Hello\nAnswer\r\n');
+});
+
+test('encrypted checks require fresh consent and recheck protection after waiting',async()=>{
+ const content={body:{textContent:'Text'}};
+ const native={gSendEncrypted:true,gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content})};
+ let calls=0;
+ const check=(consent,reserve=async()=>{})=>scope.checkLanguageToolText(native,async()=>{
+   calls++;return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,reserve,consent);
+ await assert.rejects(check(),/confirmation/);
+ await check(()=>true);
+ await assert.rejects(check(()=>false),/confirmation/);
+ native.gSendEncrypted=false;
+ await assert.rejects(check(()=>true,async()=>{native.gSendEncrypted=true}),/confirmation/);
+ native.gSendEncrypted=false;native.gIsRelatedToEncryptedOriginal=true;
+ await assert.rejects(check(),/confirmation/);
+ assert.equal(calls,1);
+});
+
+test('writing corrections cannot remove an inline image, link or formatted text run',()=>{
+ const text=textContent=>({nodeType:3,textContent});
+ for(const tag of ['img','a','strong','br']){
+   const left=text('ab'),right=text('cd');
+   const middle={nodeType:1,localName:tag,childNodes:tag==='a'||tag==='strong'?[right]:[]};
+   const content={body:{childNodes:[left,middle,...(middle.childNodes.length?[]:[right])]},
+     createRange(){return {setStart(){},setEnd(){}}}};
+   const value=scope.languageToolSnapshot(content).text;
+   const match={offset:0,length:value.length,replacements:['fixed']};
+   const native={gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content}),
+     GetCurrentEditor:()=>assert.fail('must reject before touching selection')};
+   assert.throws(()=>scope.applyLanguageToolCorrection(native,{content,text:value,matches:[match]},match,'fixed'),/boundary/);
+   assert.ok(scope.languageToolTextRange(content,value.length-2,2));
+ }
+});
+
+test('painting 50 matches takes one scan and does not split emoji',()=>{
+ let scans=0;
+ const value='😀 '+('word '.repeat(50));
+ const text={nodeType:3,get textContent(){scans++;return value}};
+ const target={addEventListener(){},removeEventListener(){}};
+ const win={...target,innerWidth:600,innerHeight:400};
+ const content={...target,defaultView:win,body:{childNodes:[text]},createRange:()=>({
+   setStart(){},setEnd(){},getClientRects:()=>[],cloneContents(){},toString:()=> 'word'
+ })};
+ const doc={...target,defaultView:win,documentElement:{append(){}},
+   createElement:()=>({...target,style:{},setAttribute(){},replaceChildren(){},remove(){}})};
+ const matches=Array.from({length:50},(_,i)=>({offset:3+i*5,length:4}));
+ const hook=scope.createInlineLanguageToolSuggestions(doc,{GetCurrentEditorElement:()=>({contentDocument:content})},{matches,content,text:value},{});
+ assert.equal(scans,1);
+ hook.close();
+ assert.throws(()=>scope.languageToolTextRange(content,0,1),/boundary/);
+ assert.throws(()=>scope.languageToolTextRange(content,1,1),/boundary/);
+ assert.ok(scope.languageToolTextRange(content,0,2));
+});
+
+test('Next visits a wrapped match once and reveals an offscreen suggestion without editing',()=>{
+ let y=0,paint;
+ const target={addEventListener(){},removeEventListener(){}};
+ const win={...target,innerWidth:500,innerHeight:100,requestAnimationFrame(fn){paint=fn;return 1},
+   scrollBy(delta){y+=delta.top},clearTimeout(){},cancelAnimationFrame(){}};
+ const rect=top=>({top:top-y,bottom:top+10-y,left:10,right:50,width:40,height:10});
+ const content={...target,defaultView:win,body:{textContent:'word last'},createRange:()=>({
+   setStart(n,i){this.i=i},setEnd(){},getClientRects(){return this.i?[rect(500)]:[rect(0),rect(10)]}
+ })};
+ const doc={...target,defaultView:win,documentElement:{append(){}},createElement:()=>({...target,style:{},
+   setAttribute(){},append(){},replaceChildren(){},getBoundingClientRect:()=>({width:100,height:50}),
+   querySelector(){return null},remove(){}})};
+ const positions=[],matches=[0,5].map(offset=>({offset,length:4,replacements:[]}));
+ const hook=scope.createInlineLanguageToolSuggestions(doc,{GetCurrentEditorElement:()=>({contentDocument:content})},
+   {matches,content,text:'word last'},{position:(i,n)=>positions.push([i,n])});
+ hook.next();hook.next();assert.ok(y>0);paint();
+ assert.deepEqual(positions,[[1,2],[2,2]]);
+ assert.equal(content.body.textContent,'word last');
+ hook.close();
+});
+
+function writingPanelFixture(accepted=true){
+ const saved=new Map(),nodes=[],events={};
+ const catalogs=Object.fromEntries(['en','it'].map(l=>[l,JSON.parse(fs.readFileSync('thunder-g/_locales/'+l+'/messages.json'))]));
+ const ctx=require('./localization-context.cjs').createContext({THUNDER_G_CATALOGS:catalogs,
+   Services:{prefs:{getStringPref:(k,d)=>saved.get(k)??d,setStringPref:(k,v)=>saved.set(k,v),
+     getBoolPref:(k,d)=>saved.get(k)??accepted,setBoolPref:(k,v)=>saved.set(k,v)}}});
+ vm.runInContext(fs.readFileSync('thunder-g/compose.js','utf8'),ctx);
+ const doc={defaultView:{setTimeout,clearTimeout,confirm:()=>assert.fail("unexpected native prompt")},createElement(tag){
+   const n={tag,style:{},children:[],listeners:{},setAttribute(){},append(...items){this.children.push(...items)},
+     addEventListener(k,f){this.listeners[k]=f}};
+   nodes.push(n);return n;
+ }};
+ let sends=0;
+ const content={body:{textContent:'Ciao\n> Private'},addEventListener(k,f){events[k]=f},removeEventListener(k){delete events[k]}};
+ const native={gMsgCompose:{editor:{}},AbortController,GetCurrentEditorElement:()=>({contentDocument:content}),
+   fetch:async()=>{sends++;return {ok:true,json:async()=>({matches:[]})}}};
+ return {ctx,nodes,events,doc,content,native,open:()=>ctx.createLanguageToolTrial(doc,()=>native),sends:()=>sends};
+}
+
+test('Italian preview is local, rejects stale text and remembers the last language',async()=>{
+ const f=writingPanelFixture(false);f.ctx.gmSetLanguage('it');
+ const panel=f.open(),find=t=>f.nodes.find(n=>n.textContent===t);
+ const language=f.nodes.find(n=>n.tag==='select');
+ language.value='it';language.listeners.change();
+ await find('Controlla').listeners.click();
+ assert.equal(f.nodes.find(n=>n.tag==='pre').textContent,'Ciao\n');
+ f.content.body.textContent='new text';
+ await find('Invia per il controllo').listeners.click();
+ assert.equal(f.sends(),0);
+ await find('Controlla').listeners.click();await find('Invia per il controllo').listeners.click();assert.equal(f.sends(),1);
+ panel.close();f.open().close();
+ assert.equal(f.nodes.filter(n=>n.tag==='select').at(-1).value,'it');
+});
+
+test('timeout, explicit cancel and editing abort the active request and unlock the panel',async()=>{
+ for(const cause of ['timeout','cancel','edit']){
+   const f=writingPanelFixture();let timer,signal;
+   f.doc.defaultView.setTimeout=(fn,ms)=>{assert.equal(ms,15000);timer=fn;return 1};
+   f.native.fetch=(_,options)=>new Promise((resolve,reject)=>{
+     signal=options.signal;
+     signal.addEventListener('abort',()=>reject(Object.assign(Error('aborted'),{name:'AbortError'})));
+   });
+   const panel=f.open(),button=f.nodes.find(n=>n.textContent==='Check');
+   const pending=button.listeners.click();await new Promise(setImmediate);
+   if(cause==='edit')f.events.input();
+   else if(cause==='cancel')f.nodes.find(n=>n.textContent==='Cancel check').listeners.click();
+   else timer();
+   await pending;
+   assert.equal(signal.aborted,true);assert.equal(button.disabled,false);
+   assert.match(f.nodes.find(n=>n.tag==='p').textContent,({timeout:/timed out/,cancel:/cancelled/,edit:/text changed/})[cause]);
+   panel.close();
+ }
+});
+
+test('preview and posted chunks agree after filtering quotes, signature and Unicode',async()=>{
+ const f=writingPanelFixture(false),panel=f.open(),parts=[];
+ const text='Caffè ☕ + & = 😀\r\n'.repeat(1300);
+ f.content.body.textContent='> private\r\n'+text+'-- \r\nsignature';
+ f.native.fetch=async(_,opts)=>{
+   const params=new URLSearchParams(opts.body);
+   parts.push(params.get('text'));
+   return {ok:true,json:async()=>({matches:[]})};
+ };
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ const preview=f.nodes.find(n=>n.tag==='pre').textContent;
+ assert.equal(preview,text);
+ assert.equal(parts.length,0);
+ await f.nodes.find(n=>n.className==='gm-approve').listeners.click();
+ assert.ok(parts.length>1);
+ assert.equal(parts.join(''),preview);
+ panel.close();
+});
+
+test('S/MIME confirmation is per check and a late encryption change stops later chunks',async()=>{
+ const f=writingPanelFixture(),panel=f.open();
+ const secure={requireEncryptMessage:true};
+ f.native.gMsgCompose.compFields={composeSecure:secure};
+ const check=f.nodes.find(n=>n.textContent==='Check').listeners.click;
+ const node=name=>f.nodes.find(n=>n.className===name);
+ await check();await node('gm-approve').listeners.click();
+ await check();assert.equal(node('gm-consent').hidden,false);
+ node('gm-decline').listeners.click();
+ assert.equal(f.sends(),1);
+ secure.requireEncryptMessage=false;
+ f.content.body.textContent='hello '.repeat(5000);
+ let requests=0;
+ await assert.rejects(f.ctx.checkLanguageToolText(f.native,async()=>{
+   requests++;
+   return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,async()=>{if(requests)secure.requireEncryptMessage=true}),/confirmation/);
+ assert.equal(requests,1);
+ panel.close();
+});
+
+test('switching editors with identical text invalidates preview and in-flight results',async()=>{
+ const f=writingPanelFixture(false),panel=f.open();
+ const swap=()=>{f.native.GetCurrentEditorElement=()=>({contentDocument:{body:{...f.content.body}}})};
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ const original=f.native.GetCurrentEditorElement;
+ swap();
+ await f.nodes.find(n=>n.className==='gm-approve').listeners.click();
+ assert.equal(f.sends(),0);
+ f.native.GetCurrentEditorElement=original;
+ await assert.rejects(f.ctx.checkLanguageToolText(f.native,async()=>{
+   swap();return {ok:true,json:async()=>({matches:[]})};
+ }),/changed/);
+ panel.close();
+});
+
+test('corrections drop overlapping suggestions and shift later offsets by UTF-16 length',()=>{
+ const body={textContent:'a bad end'};
+ const content={body,createRange:()=>({setStart(){},setEnd(){}})};
+ let depth=0;
+ const editor={selection:{removeAllRanges(){},addRange(){}},beginTransaction(){depth++},endTransaction(){depth--},
+   insertText(value){body.textContent=body.textContent.replace('bad',value)}};
+ const native={gMsgCompose:{editor},GetCurrentEditor:()=>editor,
+   GetCurrentEditorElement:()=>({contentDocument:content,contentWindow:{focus(){}}})};
+ const match={offset:2,length:3,replacements:['good😀']},later={offset:6,length:3,replacements:['last']};
+ const first={offset:0,length:1};
+ const session={content,text:body.textContent,matches:[first,match,{offset:4,length:3},later]};
+ scope.applyLanguageToolCorrection(native,session,match,'good😀');
+ assert.deepEqual(session.matches,[first,later]);
+ assert.equal(later.offset,body.textContent.indexOf('end'));
+ assert.equal(depth,0);
+ editor.insertText=()=>{};
+ assert.throws(()=>scope.applyLanguageToolCorrection(native,session,later,'last'),/editor changed/);
+ assert.equal(session.matches.length,0);
+ assert.equal(depth,0);
+});
+
+test('cancelling a queued check unlocks its panel before another composer gets capacity',async()=>{
+ const f=writingPanelFixture(),panel=f.open();
+ let now=0,release;
+ f.ctx.Date={now:()=>now};
+ f.ctx.setTimeout=(fn,ms)=>{release=()=>{now+=ms;fn()};return 1};
+ f.ctx.clearTimeout=()=>{};
+ const reserve=f.ctx.reserveLanguageToolRequest;
+ for(let i=0;i<4;i++)await reserve('x'.repeat(18000));
+ const order=[];
+ const first=reserve('first').then(()=>order.push('first'));
+ await new Promise(setImmediate);
+ assert.equal(typeof release,'function');
+ const button=f.nodes.find(n=>n.textContent==='Check');
+ const pending=button.listeners.click();
+ const last=reserve('last').then(()=>order.push('last'));
+ assert.equal(button.disabled,true);
+ f.nodes.find(n=>n.textContent==='Cancel check').listeners.click();
+ await new Promise(setImmediate);
+ assert.equal(button.disabled,false,'cancel must unlock before the quota timer fires');
+ assert.match(f.nodes.find(n=>n.tag==='p').textContent,/cancelled/);
+ assert.equal(now,0);
+ assert.deepEqual(order,[]);
+ release();
+ await Promise.all([first,pending,last]);
+ assert.equal(now,61000);
+ assert.deepEqual(order,['first','last']);
+ assert.equal(f.sends(),0);
+ assert.equal(vm.runInContext('languageToolRequestTimes.length',f.ctx),2);
+ await button.listeners.click();
+ assert.equal(f.sends(),1);
+ panel.close();
+});
+
+test('first writing check asks before posting, remembers acceptance and keeps encryption separate',async()=>{
+ const f=writingPanelFixture(false),panel=f.open();
+ const node=name=>f.nodes.find(n=>n.className===name);
+ const run=node('gm-check').listeners.click,accept=node('gm-approve').listeners.click;
+ await run();
+ assert.equal(node('gm-consent-text').textContent,'Ciao\n');
+ node('gm-decline').listeners.click();
+ await accept();
+ assert.equal(node('gm-consent-text').textContent,'');
+ assert.equal(f.events.input,undefined);
+ assert.equal(f.sends(),0);
+ await run();await accept();await run();
+ assert.equal(f.sends(),2);
+ f.native.gSendEncrypted=true;
+ await run();
+ assert.equal(node('gm-consent').hidden,false);assert.equal(f.sends(),2);
+ panel.close();
+});
+
+test('consent cannot transfer to a changed draft or a newly encrypted message',async()=>{
+ for(const change of ['edit','silent','encrypt','close']){
+   const f=writingPanelFixture(false),panel=f.open();
+   const click=name=>f.nodes.find(n=>n.className===name).listeners.click();
+   await click('gm-check');
+   if(change==='edit')f.events.input();
+   if(change==='silent')f.content.body.textContent='Different';
+   if(change==='encrypt')f.native.gSendEncrypted=true;
+   if(change==='close')panel.close();
+   await click('gm-approve');
+   assert.equal(f.sends(),0,change);
+   panel.close();
+ }
+});
+
+test('the language menu closes on entering the nested editor and removes its listeners',()=>{
+ const f=writingPanelFixture(),listeners=new Map();
+ const contentDocument={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
+ f.doc.defaultView.GetCurrentEditorElement=()=>({contentDocument});
+ const panel=f.open(),menu=f.nodes.find(n=>n.className==='gm-writing-menu');
+ const open=f.nodes.find(n=>n.className==='gm-options').listeners.click;
+ for(const type of ['pointerdown','keydown','input']){
+   open();assert.equal(menu.hidden,false);
+   listeners.get(type)();assert.equal(menu.hidden,true);assert.equal(listeners.size,0);
+ }
+ open();panel.close();assert.equal(listeners.size,0);assert.equal(f.sends(),0);
 });
