@@ -70,3 +70,77 @@ test('re-entering an already open unified folder never closes its active databas
   }
   assert.equal(wraps,20);
 });
+
+test('Snoozed integrates into each account in All Folders mode and expands in Unified Folders for 2+ accounts',()=>{
+  function node(){
+    return {
+      children:[],attrs:{},events:{},classList:{items:new Set(),add(c){this.items.add(c);},remove(c){this.items.delete(c);},contains(c){return this.items.has(c);}},
+      get nextElementSibling(){const i=this.parentNode?.children.indexOf(this)??-1;return i>=0?(this.parentNode.children[i+1]||null):null;},
+      get lastElementChild(){return this.children.at(-1)||null;},
+      append(x){x.remove?.();x.parentNode=this;this.children.push(x);},
+      insertBefore(x,ref){x.remove?.();x.parentNode=this;const i=this.children.indexOf(ref);if(i>=0)this.children.splice(i,0,x);else this.children.push(x);},
+      setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},
+      toggleAttribute(k,on){if(on)this.attrs[k]='';else delete this.attrs[k];},
+      addEventListener(k,v){this.events[k]=v;},removeEventListener(k){delete this.events[k];},
+      remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(c=>c!==this);this.parentNode=null;},
+      querySelector(){return node();}
+    };
+  }
+  const serverA={key:'s1',prettyName:'Alice',rootFolder:{URI:'imap://a',containsChildNamed:n=>n==='Thunder-G Snoozed',getChildNamed:()=>({URI:'imap://a/Thunder-G Snoozed'})}};
+  const serverB={key:'s2',prettyName:'Bob',rootFolder:{URI:'imap://b',containsChildNamed:n=>n==='Thunder-G Snoozed',getChildNamed:()=>({URI:'imap://b/Thunder-G Snoozed'})}};
+  const listA=node();listA.append(Object.assign(node(),{uri:'imap://a/INBOX'}));listA.append(Object.assign(node(),{uri:'imap://a/Drafts'}));
+  const rawA=Object.assign(node(),{uri:'imap://a/Thunder-G Snoozed',modeName:'all'});listA.append(rawA);
+  const listB=node();listB.append(Object.assign(node(),{uri:'imap://b/INBOX'}));listB.append(Object.assign(node(),{uri:'imap://b/Drafts'}));
+  const rawB=Object.assign(node(),{uri:'imap://b/Thunder-G Snoozed',modeName:'all'});listB.append(rawB);
+  const allList=node();
+  allList.append(Object.assign(node(),{uri:'imap://a',_folder:{server:serverA},childList:listA}));
+  allList.append(Object.assign(node(),{uri:'imap://b',_folder:{server:serverB},childList:listB}));
+  const smartList=node();smartList.append(Object.assign(node(),{uri:'mailbox://smart/Inbox'}));smartList.append(Object.assign(node(),{uri:'mailbox://smart/Drafts'}));
+
+  const menu=node(),tree=node(),head=node(),separator=node();
+  tree.querySelectorAll=()=>[...smartList.children,...listA.children,...listB.children];
+  const doc={head,createElement:node,createXULElement:node,getElementById:id=>({folderTree:tree,folderModesContextMenuPopup:menu,separatorAfterFolderModes:separator}[id])};
+  let active=['smart','all'];
+  const pane={
+    _modes:{
+      smart:{active:true,containerList:smartList,_folderTypes:[{type:'inbox',folderURI:'mailbox://smart/Inbox'}]},
+      all:{active:true,containerList:allList},
+    },
+    get activeModes(){return [...active];},
+    set activeModes(values){
+      active=values;const mode=this._modes.gmSnoozed;
+      if(values.includes('gmSnoozed')){if(!mode.active){mode.container=node();mode.containerHeader={querySelector:()=>node()};mode.containerList=node();mode.init();}mode.active=true;}
+      else mode.active=false;
+    },
+    _createFolderRow:(modeName,folder,style)=>Object.assign(node(),{uri:folder.URI,modeName,style,childList:node()}),
+    updateContextCheckedFolderMode(){},
+  };
+  const scope=vm.createContext({gmText:t=>t,console});
+  vm.runInContext(fs.readFileSync('thunder-g/snooze-ui.js','utf8'),scope);
+  const jobs=[{server:serverA},{server:serverA},{server:serverB}];
+  const ctrl=scope.installSnoozedFolderMode({document:doc,folderPane:pane},
+    {unifiedFolder:()=>({URI:'mailbox://smart/Snoozed'}),list:()=>jobs,subscribe:()=>()=>{}},
+    {accounts:{allServers:[serverA,serverB]}},
+    {getBoolPref:()=>true,setBoolPref(){}}
+  );
+
+  // Each account in All Folders gets its own Snoozed row after Inbox with per-account count.
+  assert.deepEqual(listA.children.map(c=>c.uri),['imap://a/INBOX','imap://a/Thunder-G Snoozed','imap://a/Drafts','imap://a/Thunder-G Snoozed']);
+  const snoozedA=listA.children[1];
+  assert.equal(snoozedA.classList.contains('gm-unified-snoozed-row'),true);
+  assert.equal(snoozedA.totalCount,2);
+  assert.equal('data-gm-snooze-storage' in snoozedA.attrs,false);
+  assert.equal('data-gm-snooze-storage' in rawA.attrs,true);
+
+  const snoozedB=listB.children[1];
+  assert.equal(snoozedB.totalCount,1);
+  assert.equal('data-gm-snooze-storage' in rawB.attrs,true);
+
+  // Unified Snoozed in smart mode has total count 3 and expands to Alice (2) and Bob (1).
+  const smartSnoozed=smartList.children[1];
+  assert.equal(smartSnoozed.uri,'mailbox://smart/Snoozed');
+  assert.equal(smartSnoozed.totalCount,3);
+  assert.equal(smartSnoozed.classList.contains('collapsed'),true);
+  assert.deepEqual(smartSnoozed.childList.children.map(c=>[c.name,c.totalCount]),[['Alice',2],['Bob',1]]);
+  ctrl.close();
+});

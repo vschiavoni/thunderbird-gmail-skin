@@ -2571,5 +2571,20 @@
   },
   "emails_selected_count": {
     "message": "$1 emails selected"
+  },
+  "all_mail": {
+    "message": "All Mail"
+  },
+  "starred": {
+    "message": "Starred"
+  },
+  "open_inbox": {
+    "message": "Open Inbox"
+  },
+  "open_folder": {
+    "message": "Open $1"
+  },
+  "shortcut_folders_all_mail": {
+    "message": "Inbox / Sent / Drafts / All Mail"
   }
 }

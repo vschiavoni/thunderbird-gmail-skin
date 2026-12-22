@@ -324,6 +324,23 @@ test('Gmail folder icons default on, follow live local preference changes, and c
  ctrl.close();
  assert.deepEqual(rows.map(r=>r.dataset.gmFolderType),[undefined,undefined,undefined,undefined,undefined,undefined]);
  assert.equal(rows[3].name,'Deleted Messages');
+
+ // Verify single-mailbox All Folders rows are ordered like Gmail.
+ const orderRows=[
+  makeRow('imap://a/Archive',0x4000),
+  makeRow('imap://a/Trash',0x0100,{name:'Deleted Messages'}),
+  makeRow('imap://a/Later',0),
+  makeRow('imap://a/Sent',0x0200),
+  makeRow('imap://a/Spam',0x40000000),
+  makeRow('imap://a/Drafts',0x0400,{total:1}),
+  makeRow('imap://a/INBOX',0x1000),
+ ];
+ const folderList={children:orderRows,insertBefore(node,ref){const from=this.children.indexOf(node);if(from>=0)this.children.splice(from,1);const to=ref?this.children.indexOf(ref):this.children.length;this.children.splice(to>=0?to:this.children.length,0,node);}};
+ const accountRow={classList:{contains:()=>false,remove(){}},childList:folderList};
+ const orderTree={querySelectorAll:sel=>sel.includes('gm-folder-type')?orderRows.filter(r=>r.dataset.gmFolderType):orderRows};
+ const orderCtrl=apiScope.installGmailFolderIcons({document:{getElementById:id=>id==='folderTree'?orderTree:null},folderPane:{_modes:{all:{containerList:{children:[accountRow]}}}}},{});
+ assert.deepEqual(folderList.children.map(r=>r.uri),['imap://a/INBOX','imap://a/Drafts','imap://a/Sent','imap://a/Archive','imap://a/Spam','imap://a/Trash','imap://a/Later']);
+ orderCtrl.close();
 });
 
 test('New-message symbol defaults off and follow live local preference changes',async()=>{
