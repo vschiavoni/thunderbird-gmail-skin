@@ -833,7 +833,8 @@ function installIndependentMessageActions(frame,header,isCurrent,runCommand){
   }
   if(popup && doc.createXULElement){
     const before=popup.firstChild;
-    for(const [label,command] of [['Reply','cmd_replySender'],['Reply all','cmd_replyall'],['Forward','cmd_forwardInline']]){
+    for(const [label,command] of [['Reply','cmd_replySender'],['Reply all','cmd_replyall'],['Forward','cmd_forwardInline'],
+      ['Mark as unread from here','markUnreadFromHere']]){
       const item=doc.createXULElement('menuitem');
       item.id='gm-message-'+command;gmBindAction(item,'label',gmText(label),true);
       bind(item,command);popup.insertBefore(item,before);items.push(item);
@@ -961,7 +962,7 @@ function observeReaderFooter(win, host, conversation, actions) {
   return observer;
 }
 
-function installIndependentReader(win) {
+function installIndependentReader(win, returnToList) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
   let warm=null,warmTimer=null,openedKey=null,openedFocus=false,openedRun=null;
@@ -1314,7 +1315,28 @@ function installIndependentReader(win) {
       gmBindValue(status,'title',()=>gmText('Waiting for the saved Sent copy before applying labels.'));
     }
   }
+  async function markUnreadFromHere(target) {
+    const token=ticket;
+    try {
+      // The local cards can be interactive before Sent and related roots arrive.
+      if(resolving)await query.promise;
+      if(closed || token!==ticket || host.hidden)return;
+      const key=independentMessageKey(target);
+      const start=currentHeaders.findIndex(header=>independentMessageKey(header)===key);
+      if(start<0)return;
+      // currentHeaders is chronological and includes collapsed cards without frames.
+      stopConversationReadTimers(frames);
+      runConversationContextAction(win,'cmd_markAsUnread',currentHeaders.slice(start));
+      returnToList();
+    } catch(error) {
+      if(closed || token!==ticket || host.hidden)return;
+      console.error(error);
+      status.hidden=false;
+      gmBindValue(status,'textContent',()=>gmText('Could not mark messages as unread. Try again.'));
+    }
+  }
   function runCommand(command,target=actionHeader) {
+    if(command==='markUnreadFromHere')return markUnreadFromHere(target);
     if(typeof inlineReplyEnabled!=='undefined' && inlineReplyEnabled && ['cmd_replySender','cmd_replyall','cmd_forwardInline'].includes(command)) {
       let composer=inlineComposeControllers.get(win);
       if(!composer){composer=createInlineComposeDeck(win);inlineComposeControllers.set(win,composer);}
@@ -1539,7 +1561,10 @@ function installIndependentReader(win) {
       if(bytes>2*1024*1024)return false;
       const card=messageCards.get(header),body=card?.children[1];
       if(body?.getAttribute('data-gm-loading')==='')return false;
-      if(card?.getAttribute('data-expanded')!==null && card?.getAttribute('data-expanded')!==undefined && !frames.has(independentMessageKey(header)))return false;
+      // A completed read can leave earlier cards expanded. Reusing that layout
+      // would reopen them even though only the newest reply should be open.
+      if(card?.getAttribute('data-expanded')!=null &&
+         (header!==actionHeader || !frames.has(independentMessageKey(header))))return false;
     }
     return warmSignature()!==null;}catch(_){return false;}
   }

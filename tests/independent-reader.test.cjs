@@ -82,7 +82,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
     MutationObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;mutations.push(this)}observe(){}disconnect(){this.disconnected=true}},
     requestAnimationFrame(fn){animationFrames.set(++seq,fn);return seq},cancelAnimationFrame:id=>animationFrames.delete(id),
     setTimeout(fn){timers.set(++seq,fn);return seq},clearTimeout:id=>timers.delete(id)};
-  const reader=scope.installIndependentReader(win),anchor=message(1,'a');anchor.tagged=tagged;
+  const reader=scope.installIndependentReader(win,()=>reader.hide(false)),anchor=message(1,'a');anchor.tagged=tagged;
   const prepare=header=>{header.folder.getUriForMsg=h=>`mailbox://${h.folder.URI}/${h.messageKey}`;return header};prepare(anchor);
   const conversation=layout.children[0].shadow.children[1],cards=conversation.children.find(node=>node.className==='cards'),actions=conversation.children.find(node=>node.className==='actions');
   const flush=()=>{const pending=[...animationFrames.values()];animationFrames.clear();for(const fn of pending)fn()};
@@ -1664,7 +1664,7 @@ test('message actions popup escapes hidden toolbar and restores its original pos
  const controller=scope.installIndependentMessageActions({contentDocument:doc},{},()=>true,()=>{});
  assert.notEqual(popup.parentNode,hiddenToolbar);
  assert.equal(popup.parentNode.parentNode,root,'popup stays in the native message document outside the hidden toolbar');
- assert.equal(popup.children.length,5,'reply actions augment the original native menu');
+ assert.equal(popup.children.length,6,'message actions augment the original native menu');
  controller.close();
  assert.equal(popup.parentNode,hiddenToolbar);assert.deepEqual(hiddenToolbar.children,[popup,next]);
  assert.deepEqual(popup.children,[nativeEntry]);assert.equal(root.children.length,0);assert.equal(hidden,1);
@@ -1862,4 +1862,67 @@ test('reply footer shadow appears only while its natural bottom is below the vie
     notify([{rootBounds:{bottom:600},boundingClientRect:{bottom}}]);
     assert.equal(stuck,bottom>600);
   }
+});
+
+test('mark unread from a card persists the chronological suffix across folders and leaves the reader',async()=>{
+  for(const [start,prior] of [[4,[]],[2,[]],[1,[]],[4,[2]]]){
+    const f=readerFixture();
+    for(const file of ['reading','context-menu','inbox']){
+      vm.runInContext(fs.readFileSync('thunder-g/'+file+'.js','utf8'),f.scope);
+    }
+    const messages=[f.anchor,...[2,3,4].map(i=>f.prepare(message(i,'id'+i,i===3?'sent':'inbox')))];
+    const writes=[];
+    for(const header of messages){
+      header.isRead=!prior.includes(header.messageKey);
+      header.folder.markMessagesRead=(batch,read)=>{
+        for(const item of batch){
+          assert.equal(item.folder,header.folder);
+          writes.push(item.messageKey);
+          item.isRead=read;
+        }
+      };
+    }
+    const reverse=messages.slice().reverse();
+    const thread={numChildren:4,getChildHdrAt:i=>reverse[i]};
+    f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>thread};
+    await f.reader.open(f.anchor);
+    const card=f.cards.children[start-1];
+    if(prior.length){f.loaded();f.flush();}
+    if(start!==4)card.children[0].children[0].emit('click',{});
+    const browser=f.browsers.at(-1);
+    f.loaded(browser);
+    let cancelled=false;
+    browser.contentWindow.ClearPendingReadTimer=()=>{cancelled=true};
+    const item=browser.messageMenu.children.find(node=>node.id==='gm-message-markUnreadFromHere');
+    assert.equal(item.getAttribute('label'),'Mark as unread from here');
+    item.emit('command',{preventDefault(){},stopImmediatePropagation(){}});
+    assert.deepEqual(writes,[1,2,3,4].slice(start-1));
+    assert.ok(cancelled);
+    assert.equal(f.layout.classList.contains('gm-independent-open'),false);
+    assert.deepEqual(messages.filter(h=>!h.isRead).map(h=>h.messageKey),[...prior,...writes]);
+    const view={getThreadContainingIndex:()=>thread};
+    assert.equal(f.scope.threadPreviewHeader(view,0,f.anchor),messages[(prior[0] || start)-1]);
+    f.reader.close();
+  }
+});
+
+test('immediate reopen after reading the last two replies shows only the newest card',async()=>{
+  const f=readerFixture();
+  const messages=[f.anchor,f.prepare(message(2,'penultimate')),f.prepare(message(3,'latest'))];
+  messages.forEach((header,i)=>header.isRead=i===0);
+  f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>messages[i]})};
+  const expanded=()=>f.cards.children.map(card=>!card.children[1].hidden);
+  await f.reader.open(f.anchor);
+  assert.deepEqual(expanded(),[false,true,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[1]);
+  for(const header of messages.slice(1)){
+    f.loaded();f.flush();
+    assert.equal(f.loads.at(-1),'mailbox://inbox/'+header.messageKey);
+    header.isRead=true; // Thunderbird marks each displayed message read.
+  }
+  f.reader.hide(false);
+  await f.reader.open(f.anchor); // Before deferred cleanup or cache expiry.
+  assert.deepEqual(expanded(),[false,false,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[2]);
+  f.reader.close();
 });

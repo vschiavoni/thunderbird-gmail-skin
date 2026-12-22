@@ -1170,6 +1170,14 @@
     "message": "Mark as read",
     "description": "Mark as read"
   },
+  "mark_unread_from_here": {
+    "message": "Mark as unread from here",
+    "description": "Mark as unread from here"
+  },
+  "mark_unread_failed": {
+    "message": "Could not mark messages as unread. Try again.",
+    "description": "Could not mark messages as unread. Try again."
+  },
   "mark_as_unread_5eeffe7": {
     "message": "Mark as unread",
     "description": "Mark as unread"

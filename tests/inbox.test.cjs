@@ -98,7 +98,17 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   const win={document:doc,quickFilterBar:{filterer:{visible:false},_showFilterBar(value){visibility.push(value)}},
     customElements:{whenDefined:async()=>{},get:()=>Row},gViewWrapper:{showThreaded:true,showGroupedBySort:false},gDBView:{rowCount:3,getLevel:index=>index===1?1:0,isContainer:index=>index===0,isContainerOpen:()=>true,getMsgHdrAt:()=>({isRead:read,getStringProperty:()=>preview})},
     addEventListener(){},removeEventListener(){}};
+  const originalQueue=scope.createPreviewQueue;
+  let delayed;
+  scope.createPreviewQueue=win=>{
+    const queue=originalQueue(win);
+    return {...queue,get(header,current,ready,...args){
+      if(header.messageKey===2 && !delayed){delayed={current,ready};return '';}
+      return queue.get(header,current,ready,...args);
+    }};
+  };
   const controller=scope.installInboxControls(win);await Promise.resolve();
+  scope.createPreviewQueue=originalQueue;
   assert.equal(Row.ROW_HEIGHT,28,'row geometry includes the added vertical space');
   assert.equal(row.line.children.length,1);
   assert.equal(row.line.children[0].children[2].title,'Mark conversation as read');
@@ -118,6 +128,26 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   assert.equal(row.line.children[0].textContent,'- Text <b>only</b>','preview is literal text, not HTML');
   preview='';row.fillRow();
   assert.equal(row.line.children.length,1,'recycled row clears the preceding message preview');
+  const replies=[2,3].map(messageKey=>({messageKey,isRead:false,dateInSeconds:messageKey,getStringProperty:()=> 'reply '+messageKey}));
+  win.gDBView.isContainerOpen=()=>false;
+  win.gDBView.getThreadContainingIndex=()=>({numChildren:2,getChildHdrAt:i=>replies[i]});
+  row.fillRow();
+  assert.equal(delayed.current(),true);
+  replies[0].isRead=true;
+  row.fillRow();
+  assert.equal(delayed.current(),false);
+  delayed.ready();
+  assert.equal(row.line.children[0].textContent,'- reply 3','a late result cannot replace the new first unread on the same row');
+  assert.equal(actions.children[2].title,'Mark conversation as read','read root with an unread reply');
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsRead');
+  replies[1].isRead=true;
+  row.fillRow();
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsUnread','same preview, last reply now read');
+  replies[1].isRead=false;
+  win.gDBView.isContainerOpen=()=>true;
+  row.fillRow();
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsUnread','expanded parent keeps its own action');
+  delete win.gDBView.getThreadContainingIndex;
   row.index=1;row.fillRow();assert.equal(row.dataset.gmThreadGuide,'end');
   row.index=2;row.fillRow();assert.equal(row.dataset.gmThreadGuide,undefined,'recycling cannot connect an unrelated message');
   row.index=0;row.fillRow();controller.setThreadGuides(false);assert.equal(row.dataset.gmThreadGuide,undefined);
@@ -844,6 +874,12 @@ test('conversation participants follow Gmail: full name alone, short names, ".."
   const result=summary(long);
   assert.equal(view(result),'Sonia .. me MATHIS');assert.equal(result.count,5);
   assert.equal(result.title,'Sonia Ben Mokhtar, Etienne Riviere, Matthieu Bettinger, me, Mathis Morais');
+  const exchange=[message('sonia'),message('matthieu'),message('etienne'),message('sonia',false),message('me')];
+  assert.equal(view(summary(exchange)),'Sonia .. SONIA ..');
+  exchange[3].isRead=true;
+  assert.equal(view(summary(exchange)),'Sonia .. Sonia me');
+  exchange[0].isRead=false;
+  assert.equal(view(summary(exchange)),'SONIA .. Sonia me');
   // A saved draft appears as a trailing "Draft" marker, never as "me", and still counts.
   const draftFolder={isSpecialFolder:()=>true};
   const withDraft=scope.gmailConversationParticipants([message('bare'),message('me',true,{folder:draftFolder})],{...options,isDraft:m=>!!m.folder?.isSpecialFolder(),draftLabel:'Draft'});
@@ -1582,12 +1618,20 @@ test('two folded notifications keep their count after individual lookups and sel
   const saved=scope.MailServices;
   scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
   try {
-    const controller=scope.installConsecutiveInboxRows(win,tree);
+    let preview;
+    headers[0].isRead=true;
+    headers[1].isRead=false;
+    const controller=scope.installConsecutiveInboxRows(win,tree,(row,related)=>{
+      if(row===rows[0])preview=scope.threadPreviewHeader(win.gDBView,row.index,headers[0],related);
+    });
     controller.schedule();draw();
     assert.equal(rows[0].badge.textContent,'2');
+    assert.equal(preview,headers[1],'the visible snippet comes from the hidden unread root');
+    headers[1].isRead=true;
     rows.forEach((row,i)=>{row._gmResolvedConversation=[headers[i]];});
     controller.schedule();draw();
     assert.equal(rows[1].folded,true);
+    assert.equal(preview,headers[0],'all-read restores the original row preview');
     assert.equal(rows[0].badge?.textContent,'2');
     scope.renderThreadCount(win,rows[0],1);
     assert.equal(rows[0].badge?.textContent,'2');
@@ -1595,4 +1639,41 @@ test('two folded notifications keep their count after individual lookups and sel
     controller.schedule();draw();
     assert.equal(rows[0].badge?.textContent,'2');
   } finally {scope.MailServices=saved;}
+});
+
+test('folded preview follows the earliest unread across roots and restores the native fallback',()=>{
+  const messages=[1,2,3,4].map(dateInSeconds=>({dateInSeconds,isRead:dateInSeconds===1}));
+  const [root,second,third,last]=messages;
+  const native=[root,last,third];
+  const view={getThreadContainingIndex:()=>({numChildren:native.length,getChildHdrAt:i=>native[i]})};
+  const preview=()=>scope.threadPreviewHeader(view,0,root,[second,{dateInSeconds:5,isRead:true}]);
+  assert.equal(preview(),second);
+  second.isRead=true;
+  assert.equal(preview(),third);
+  third.isRead=last.isRead=true;
+  assert.equal(preview(),last);
+});
+
+test('inbox envelope marks every native and folded reply read without touching another selection',()=>{
+  const local=require('./localization-context.cjs').createContext({MailServices:{}});
+  for(const file of ['reading','context-menu','inbox']){
+    vm.runInContext(fs.readFileSync('thunder-g/'+file+'.js','utf8'),local);
+  }
+  const writes=[];
+  const folder=URI=>({URI,markMessagesRead(batch,read){
+    assert.equal(read,true);
+    for(const h of batch){assert.equal(h.folder,this);writes.push(h.messageKey);h.isRead=read;}
+  }});
+  const inbox=folder('inbox'),sent=folder('sent');
+  const [root,reply,otherRoot,last,unrelated]=[1,2,3,4,5].map(messageKey=>({
+    messageKey,isRead:messageKey===1,folder:messageKey===3?sent:inbox
+  }));
+  const tree={selectedIndices:[4]};
+  const view={getMsgHdrAt:()=>root,getThreadContainingIndex:()=>({numChildren:3,getChildHdrAt:i=>[root,reply,last][i]})};
+  const win={document:{getElementById:()=>tree},gDBView:view};
+  local.runRowAction(win,{index:0,dataset:{}},'cmd_markAsRead',{key:1,folderURI:'inbox',related:[root,otherRoot,last]});
+  assert.deepEqual(writes.sort(),[1,2,3,4]);
+  assert.ok([root,reply,otherRoot,last].every(h=>h.isRead));
+  assert.equal(unrelated.isRead,false);
+  assert.equal(tree.selectedIndices.length,0);
 });
