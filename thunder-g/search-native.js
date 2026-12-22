@@ -410,20 +410,22 @@ function createRecentSearchPages(mail,flags,now=Date.now){
       if(!watching)return create(events);
       const cached=pages.get(text);
       if(cached && cached.until>now()){
+        let items;
         try{
-          const items=cached.rows.map(({folder,key,id})=>{
+          items=cached.rows.map(({folder,key,id})=>{
             const lookup=folder.getMsgHdr || folder.GetMessageHeader;
             const header=lookup.call(folder,key);
             if(!header || header.messageId!==id || header.messageKey!==key)throw Error('Changed result');
             return {folderMessage:header};
           });
-          const replay={listener:events};
-          Promise.resolve().then(()=>{
-            replay.listener?.onItemsAdded(items);
-            replay.listener?.onQueryCompleted();
-          });
-          return replay;
         }catch(_){pages.delete(text);}
+        // The indexed view supports synchronous completion. Deliver validated
+        // headers before a folder notification can invalidate this page.
+        if(items){
+          events.onItemsAdded(items);
+          events.onQueryCompleted();
+          return null;
+        }
       }
       pages.delete(text);
       const ticket=revision,rows=[];

@@ -422,10 +422,10 @@ async function resolveSelectedConversations(win,selected,anchor=null){
     const results=await Promise.all(seeds.map(async h=>{
       const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
       const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
-      const result=await lookup.get(h).promise;
+      const result=await lookup.get(h,{requireComplete:true}).promise;
       return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
     })),messages=new Map();
-    for(const result of results)for(const h of result)messages.set(h.messageId || independentMessageKey(h),h);
+    for(const result of results)for(const h of result)messages.set(independentMessageKey(h),h);
     return [...messages.values()];
   }finally{lookup.close();}
 }
@@ -952,9 +952,11 @@ function conversationDependencies(messages){
 }
 function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=300000){
   const entries=new Map();let closed=false;
-  function clear(){for(const entry of entries.values())entry.job.cancel?.();entries.clear();}
+  // Evicting an archive lookup must not resolve it with a partial thread.
+  function cancelUnused(entry){if(!entry.requireComplete)entry.job.cancel?.();}
+  function clear(){for(const entry of entries.values())cancelUnused(entry);entries.clear();}
   return {
-    get(header,context){
+    get(header,context,{requireComplete=false}={}){
       const key=JSON.stringify([independentMessageKey(header),context]);
       let entry=entries.get(key);
       if(entry && entry.expires<=now()){entries.delete(key);entry=null;}
@@ -967,7 +969,7 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
       if(!entry){
         if(limit===0 && !closed)return {...resolve(header),cached:null};
         if(closed)return {promise:Promise.resolve({messages:[header],indexed:false}),cancel(){}};
-        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);victim.job.cancel?.();}
+        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);cancelUnused(victim);}
         const job=resolve(header),item={job,result:null,expires:Infinity};entry=item;entries.set(key,item);
         item.promise=job.promise.then(result=>{
           if(entries.get(key)===item && result.messages.length<=200){
@@ -978,6 +980,7 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
           return result;
         },error=>{if(entries.get(key)===item)entries.delete(key);throw error;});
       }
+      if(requireComplete)entry.requireComplete=true;
       // Results are caller-owned: the reader enriches its array after resolving.
       const copy=result=>({...result,messages:result.messages.slice()});
       return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),
@@ -1008,8 +1011,13 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
 var sharedConversationLookups=new WeakMap();
 var conversationCacheSize=200,activeConversationCaches=new Set();
 function setConversationCacheSize(value){
+  const previous=conversationCacheSize;
   conversationCacheSize=Number.isInteger(value) && value>=0 && value<=1000?value:200;
-  for(const cache of activeConversationCaches)cache.setLimit(conversationCacheSize);
+  for(const cache of activeConversationCaches){
+    cache.setLimit(conversationCacheSize);
+    // Rebuild with the current disk policy, discarding queued snapshots.
+    if((previous===0)!==(conversationCacheSize===0))cache.resetReplyIndex?.();
+  }
 }
 function conversationCacheStats(){
   let cached=0,pending=0;
@@ -1036,6 +1044,7 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     const invalidate=()=>{cache.invalidate();sent.invalidate?.();replies.invalidate();};
     cache.clearAll=invalidate;
     cache.indexSize=()=>replies.size();
+    cache.resetReplyIndex=()=>replies.invalidate();
     function changed(removed=[],added=[],destination=null){
       try{
         const gone=Array.from(removed),incoming=Array.from(added),all=[...gone,...incoming];
@@ -1099,8 +1108,8 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     getSentCandidates(folders) {
       return state.sent.get(folders);
     },
-    get(header) {
-      return state.cache.get(header, win.gFolder?.URI || '');
+    get(header,options) {
+      return state.cache.get(header, win.gFolder?.URI || '',options);
     },
     close() {
       if (released) return;

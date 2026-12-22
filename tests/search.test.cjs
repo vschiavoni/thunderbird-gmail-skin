@@ -287,3 +287,16 @@ test('recent search pages expire and reject changed keys and notifications durin
  pending.onQueryCompleted();listener.msgsDeleted();request();assert.equal(calls,5);
  pages.close();
 });
+
+test('recent search cannot replay a deleted header after folder invalidation',async()=>{
+ let listener,deleted=false,stale=false;
+ const pages=scope.createRecentSearchPages({mfn:{addListener:l=>listener=l,removeListener(){}}},{msgsDeleted:1});
+ const folder={getMsgHdr:()=>h},h={folder,messageId:'a',messageKey:1};
+ const request=()=>pages.page('query',{onItemsAdded(){stale=deleted},onQueryCompleted(){}},
+   events=>{events.onItemsAdded([{folderMessage:h}]);events.onQueryCompleted()});
+ request();request();
+ deleted=true;listener.msgsDeleted([h]);
+ await Promise.resolve();
+ assert.equal(stale,false);
+ pages.close();
+});

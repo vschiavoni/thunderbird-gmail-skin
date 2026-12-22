@@ -282,19 +282,31 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
 function archiveInboxSelection(win,selected,opened=null,anchor=null){
   const inbox=h=>h.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false);
   if(!selected.some(inbox))return false;
+  const selection=selected.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
   const resolved=opened?.length ? opened : resolveSelectedConversations(win,selected,anchor);
   return Promise.resolve(resolved).then(messages=>{
     if(win.closed)return;
     // Retain explicit selections, but don't move Sent or Archive copies
     // discovered only through conversation expansion.
-    const targets=new Map(selected.map(h=>[mailActionKey(h),h]));
+    const targets=new Map(selection.map(item=>[item.key,item]));
     for(const h of conversationPhysicalMessages(messages,[])){
-      if(inbox(h))targets.set(mailActionKey(h),h);
+      if(!inbox(h))continue;
+      const key=mailActionKey(h);
+      if(!targets.has(key))targets.set(key,{h,key,id:h.messageId});
     }
-    const headers=[...targets.values()];
+    // A folder sync can delete or reassign a key while we resolve threads.
+    // Validate the whole batch before handing any messages to the archiver.
+    const headers=Array.from(targets.values(),({h,key,id})=>{
+      const folder=h.folder;
+      const lookup=folder?.getMsgHdr || folder?.GetMessageHeader;
+      const live=lookup ? lookup.call(folder,h.messageKey) : h;
+      if(!live?.folder || mailActionKey(live)!==key || live.messageId!==id)
+        throw new Error(gmText('Could not complete the mail action.'));
+      return live;
+    });
     return runWithMailFeedback(win,'cmd_archive',headers,()=>archiveHeaders(win,headers));
   }).catch(error=>{
-    if(!win.closed)showConversationActionNotice(win,String(error));
+    if(!win.closed)showConversationActionNotice(win,String(error),null,'',null,true);
   });
 }
 
@@ -409,7 +421,8 @@ function runWithMailFeedback(win,name,headers,dispatch){
 function confirmMailMove(win,messages){
   const action=pendingMailActions.get(win);
   if(!action || !messages?.length || messages.length!==action.targets.size ||
-     !messages.every(h=>h?.folder && action.targets.has(mailActionKey(h))))return false;
+     !messages.every(h=>h?.folder && action.targets.has(mailActionKey(h))) ||
+     new Set(messages.map(mailActionKey)).size!==action.targets.size)return false;
   const {name,before}=action;
   if(!['cmd_archive','cmd_deleteMessage','cmd_moveMessage'].includes(name))return false;
   action.close();

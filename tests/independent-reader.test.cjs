@@ -2092,3 +2092,38 @@ test('interface zoom does not inflate message heights twice',async()=>{
  const frame=f.browsers[0];frame.pane.fullZoom=2;f.loaded(frame);
  assert.equal(frame.style.blockSize,'1316px');f.reader.close();
 });
+
+test('bulk archive waits for evicted lookups and preserves matching IDs across accounts',async()=>{
+ const s=context({MailServices:{headerParser:null}});
+ s.setConversationCacheSize(1);
+ const selected=[message(1,'a','account-a'),message(2,'b','account-b')];
+ const replies=selected.map(h=>message(3,'shared',h.folder.URI));
+ const finish=[];
+ s.independentConversation=(win,h)=>{
+   let resolve;
+   const promise=new Promise(done=>resolve=done);
+   finish.push(()=>resolve({messages:[h,replies[selected.indexOf(h)]]}));
+   return {promise,cancel:()=>resolve({messages:[h]})};
+ };
+ const pending=s.resolveSelectedConversations({},selected);
+ finish.forEach(done=>done());
+ const messages=await pending;
+ assert.deepEqual(Array.from(messages,h=>h.folder.URI+'#'+h.messageKey).sort(),
+   ['account-a#1','account-a#3','account-b#2','account-b#3']);
+});
+
+test('zero cache size stops writes from already built reply indexes',async()=>{
+ const s=context({MailServices:{headerParser:{parseDecodedHeader:email=>[{email}]}}});
+ const timers=[],writes=[];
+ s.persistentRepliesEnabled=()=>true;
+ s.getReplyDiskStore=()=>({read:async()=>new Map(),write:async uri=>writes.push(uri)});
+ const h=message(1,'one');h.author='a@example.org';h.recipients='b@example.org';
+ h.folder.messages=[h];h.folder.getMsgHdr=()=>h;
+ const lookup=s.acquireConversationLookups({setTimeout(fn,ms){if(ms===0)return setImmediate(fn);timers.push(fn)}});
+ await lookup.get(h).promise;
+ assert.equal(timers.length,1);
+ s.setConversationCacheSize(0);
+ await timers.shift()();
+ assert.deepEqual(writes,[]);
+ lookup.close();
+});
