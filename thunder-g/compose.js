@@ -251,12 +251,22 @@ function reserveLanguageToolRequest(text,signal){
   });
   languageToolRequestQueue=job.catch(()=>{});return job;
 }
-async function checkLanguageToolText(native,request,signal,language='fr',progress=()=>{},reserve=reserveLanguageToolRequest){
+function languageToolSensitive(native){
+  return !!(native.gSendEncrypted || native.gIsRelatedToEncryptedOriginal ||
+    native.gMsgCompose?.compFields?.composeSecure?.requireEncryptMessage);
+}
+async function checkLanguageToolText(native,request,signal,language='fr',progress=()=>{},reserve=reserveLanguageToolRequest,consent=null){
   languageToolLanguage(language);
   const content=languageToolDocument(native),text=languageToolSnapshot(content).text;
   if(!text.trim())throw Error('Write some text before clicking Check. No text was sent.');
+  const approved=languageToolSensitive(native) && consent?.(text)===true;
   const chunks=languageToolChunks(text),matches=[];
-  const current=()=>{if(signal?.aborted)throw Object.assign(Error('Cancelled'),{name:'AbortError'});if(languageToolDocument(native)!==content || languageToolSnapshot(content).text!==text)throw Error('The text changed while checking. Results were discarded.');};
+  const current=()=>{
+    if(signal?.aborted)throw Object.assign(Error('Cancelled'),{name:'AbortError'});
+    if(languageToolSensitive(native) && !approved)throw Error(gmText('Check stopped. Sending unencrypted text requires confirmation.'));
+    if(languageToolDocument(native)!==content || languageToolSnapshot(content).text!==text)
+      throw Error('The text changed while checking. Results were discarded.');
+  };
   for(let i=0;i<chunks.length;i++){
     const chunk=chunks[i];current();progress(i+1,chunks.length,'waiting');await reserve(chunk.text,signal);current();progress(i+1,chunks.length,'checking');
     const response=await request('https://api.languagetool.org/v2/check',{
@@ -272,6 +282,17 @@ async function checkLanguageToolText(native,request,signal,language='fr',progres
   }
   return {content,text,matches};
 }
+// Thunderbird inserts Filelink download URLs and forwarded headers into the body.
+function languageToolExcluded(node,tag){
+  if(['script','style','blockquote','template','noscript'].includes(tag) ||
+     ['cloudAttachmentListRoot','cloudAttachmentList','cloudAttachmentListHeader'].includes(node.id) ||
+     ['moz-signature','moz-cite-prefix','moz-quote-pre','moz-forward-container','moz-email-headers-table','cloudAttachmentItem']
+       .some(name=>node.classList?.contains(name)) ||
+     node.hidden || node.getAttribute?.('aria-hidden')==='true' || node.getAttribute?.('type')==='cite')return true;
+  const style=node.ownerDocument?.defaultView?.getComputedStyle?.(node) || node.style;
+  return style?.display==='none' || ['hidden','collapse'].includes(style?.visibility) ||
+    style?.contentVisibility==='hidden' || style?.opacity==='0';
+}
 // Keep line breaks and an offset map back to the rich-text editor.
 function languageToolSnapshot(content){
   let text='';const spans=[];
@@ -280,7 +301,7 @@ function languageToolSnapshot(content){
     if(node.nodeType===3){const start=text.length;text+=node.textContent;spans.push({node,start,end:text.length});return;}
     if(node.nodeType!==1)return;
     const tag=node.localName?.toLowerCase();
-    if(['script','style','blockquote'].includes(tag) || node.classList?.contains('moz-signature') || node.classList?.contains('moz-cite-prefix') || node.classList?.contains('moz-quote-pre') || node.getAttribute?.('type')==='cite'){newline();return;}
+    if(languageToolExcluded(node,tag)){newline();return;}
     if(tag==='br'){text+='\n';return;}
     const block=['div','p','blockquote','li','tr','h1','h2','h3','pre'].includes(tag);
     if(block)newline();for(const child of node.childNodes || [])visit(child);if(block)newline();
@@ -291,8 +312,8 @@ function languageToolSnapshot(content){
   const raw=text,rawSpans=spans;let filtered='',spanIndex=0;const kept=[];let stopped=false;
   for(const line of raw.matchAll(/[^\n]*(?:\n|$)/g)){
     if(!line[0])continue;
-    const value=line[0].replace(/\n$/,'');
-    if(/^-- ?$/.test(value) || /^-{2,}\s*(?:Original Message|Forwarded message|Message d'origine|Messaggio originale)/i.test(value)){stopped=true;}
+    const value=line[0].replace(/\r?\n$/,'');
+    if(/^\s*--[ \t]*$/.test(value) || /^\s*-{2,}\s*(?:Original Message|Forwarded message|Message d'origine|Messaggio originale|Messaggio inoltrato|Message transféré)/i.test(value)){stopped=true;}
     if(stopped || /^\s*>/.test(value) || /^(?:On .+wrote:|Le .+(?:écrit|ecrit)\s*:|Il .+scritto\s*:|Am .+schrieb.+:)\s*$/i.test(value))continue;
     const start=line.index,end=start+line[0].length,base=filtered.length;filtered+=line[0];
     while(spanIndex<rawSpans.length && rawSpans[spanIndex].end<=start)spanIndex++;
@@ -305,8 +326,15 @@ function languageToolTextRange(content,offset,length){
   const first=spans.find(s=>offset>=s.start && offset<s.end);
   const last=spans.find(s=>offset+length>s.start && offset+length<=s.end);
   if(!first || !last)throw Error('This suggestion crosses an unsupported text boundary.');
-  const range=content.createRange();range.setStart(first.node,(first.nodeOffset || 0)+offset-first.start);range.setEnd(last.node,(last.nodeOffset || 0)+offset+length-last.start);
-  if(typeof range.cloneContents==='function' && range.toString().replace(/\s/g,'')!==languageToolSnapshot(content).text.slice(offset,offset+length).replace(/\s/g,''))throw Error('This suggestion crosses excluded quoted text.');
+  // A DOM range spanning separate text runs can include an image, a link,
+  // a quote or formatting that Range.toString() silently omits.
+  const firstOffset=(first.nodeOffset || 0)+offset-first.start;
+  const lastOffset=(last.nodeOffset || 0)+offset+length-last.start;
+  if(first.node!==last.node || lastOffset-firstOffset!==length)
+    throw Error(gmText('This suggestion crosses a formatting boundary. Edit it manually.'));
+  const range=content.createRange();
+  range.setStart(first.node,firstOffset);
+  range.setEnd(last.node,lastOffset);
   return range;
 }
 function applyLanguageToolCorrection(native,session,match,replacement){
@@ -319,7 +347,13 @@ function applyLanguageToolCorrection(native,session,match,replacement){
   editor.selection.removeAllRanges();editor.selection.addRange(range);
   editor.beginTransaction();try{editor.insertText(replacement);}finally{editor.endTransaction();}
   const oldEnd=match.offset+match.length,delta=replacement.length-match.length;
+  // Some native editor transactions normalize whitespace or split text runs.
+  // Never shift pending suggestions against text we only expected to insert.
   session.text=session.text.slice(0,match.offset)+replacement+session.text.slice(oldEnd);
+  if(languageToolSnapshot(content).text!==session.text){
+    session.matches=[];
+    throw Error(gmText('The editor changed the text. Check again or use Undo in the editor.'));
+  }
   session.matches=session.matches.filter(m=>m!==match && (m.offset+m.length<=match.offset || m.offset>=oldEnd));
   for(const m of session.matches)if(m.offset>=oldEnd)m.offset+=delta;
 }
@@ -433,7 +467,8 @@ function createLanguageToolTrial(doc,getNative){
     if(controller || closed)return;
     const native=getNative();if(!native){status.textContent='The composer is closed.';return;}controller=new native.AbortController();cancel.hidden=false;check.disabled=true;language.disabled=true;next.disabled=true;unwatch();inline?.close();inline=null;session=null;results.replaceChildren();status.textContent='Checking in '+languageToolLanguage(language.value).name+'…';
     const progress=(part,total,phase)=>{if(timer!==null)doc.defaultView.clearTimeout(timer);timer=phase==='checking'?doc.defaultView.setTimeout(()=>controller?.abort(),15000):null;status.textContent=(phase==='waiting'?'Preparing':'Checking')+' part '+part+' of '+total+(phase==='waiting'?' (waiting for service capacity)…':'…');};
-    try{session=await checkLanguageToolText(native,native.fetch.bind(native),controller.signal,language.value,progress);if(closed)return;watched=session.content;watched.addEventListener('input',invalidate,true);status.textContent=session.matches.length+' suggestion'+(session.matches.length===1?'':'s')+'. Hover over an underlined word to correct or dismiss it.';render();}
+    try{session=await checkLanguageToolText(native,native.fetch.bind(native),controller.signal,language.value,progress,undefined,
+        ()=>doc.defaultView.confirm(gmText('This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?')));if(closed)return;watched=session.content;watched.addEventListener('input',invalidate,true);status.textContent=session.matches.length+' suggestion'+(session.matches.length===1?'':'s')+'. Hover over an underlined word to correct or dismiss it.';render();}
     catch(error){if(!closed)status.textContent=error.name==='AbortError'?'Check cancelled or timed out.':error.message;}
     finally{doc.defaultView.clearTimeout(timer);timer=null;controller=null;cancel.hidden=true;check.disabled=false;language.disabled=false;}
   });

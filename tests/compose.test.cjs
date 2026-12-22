@@ -815,3 +815,51 @@ test('multipart public API budget waits before exceeding the shared byte allowan
  for(let i=0;i<5;i++)await isolated.reserveLanguageToolRequest('x'.repeat(18000));assert.equal(waited,61000);
  const abort=new AbortController();abort.abort();await assert.rejects(isolated.reserveLanguageToolRequest('test',abort.signal),error=>error.name==='AbortError');
 });
+
+test('writing POST excludes forwarded headers, Filelink links, hidden nodes and plain signatures',async()=>{
+ const text=textContent=>({nodeType:3,textContent});
+ const block=props=>({nodeType:1,localName:'div',childNodes:[text('PRIVATE')],...props});
+ const body={childNodes:[text('Hello'),block({id:'cloudAttachmentListRoot'}),
+   block({classList:{contains:k=>k==='moz-forward-container'}}),block({hidden:true}),
+   block({style:{display:'none'}}),block({style:{visibility:'hidden'}}),
+   text('Answer\r\n-- \r\nPRIVATE')]};
+ const native={GetCurrentEditorElement:()=>({contentDocument:content}),gMsgCompose:{editor:{}}},content={body};
+ let sent;
+ await scope.checkLanguageToolText(native,async(_,o)=>{
+   sent=new URLSearchParams(o.body).get('text');return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,async()=>{});
+ assert.equal(sent,'Hello\nAnswer\r\n');
+});
+
+test('encrypted checks require fresh consent and recheck protection after waiting',async()=>{
+ const content={body:{textContent:'Text'}};
+ const native={gSendEncrypted:true,gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content})};
+ let calls=0;
+ const check=(consent,reserve=async()=>{})=>scope.checkLanguageToolText(native,async()=>{
+   calls++;return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,reserve,consent);
+ await assert.rejects(check(),/confirmation/);
+ await check(()=>true);
+ await assert.rejects(check(()=>false),/confirmation/);
+ native.gSendEncrypted=false;
+ await assert.rejects(check(()=>true,async()=>{native.gSendEncrypted=true}),/confirmation/);
+ native.gSendEncrypted=false;native.gIsRelatedToEncryptedOriginal=true;
+ await assert.rejects(check(),/confirmation/);
+ assert.equal(calls,1);
+});
+
+test('writing corrections cannot remove an inline image, link or formatted text run',()=>{
+ const text=textContent=>({nodeType:3,textContent});
+ for(const tag of ['img','a','strong','br']){
+   const left=text('ab'),right=text('cd');
+   const middle={nodeType:1,localName:tag,childNodes:tag==='a'||tag==='strong'?[right]:[]};
+   const content={body:{childNodes:[left,middle,...(middle.childNodes.length?[]:[right])]},
+     createRange(){return {setStart(){},setEnd(){}}}};
+   const value=scope.languageToolSnapshot(content).text;
+   const match={offset:0,length:value.length,replacements:['fixed']};
+   const native={gMsgCompose:{editor:{}},GetCurrentEditorElement:()=>({contentDocument:content}),
+     GetCurrentEditor:()=>assert.fail('must reject before touching selection')};
+   assert.throws(()=>scope.applyLanguageToolCorrection(native,{content,text:value,matches:[match]},match,'fixed'),/boundary/);
+   assert.ok(scope.languageToolTextRange(content,value.length-2,2));
+ }
+});
