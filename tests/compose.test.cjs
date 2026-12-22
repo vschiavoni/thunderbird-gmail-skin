@@ -863,3 +863,44 @@ test('writing corrections cannot remove an inline image, link or formatted text 
    assert.ok(scope.languageToolTextRange(content,value.length-2,2));
  }
 });
+
+test('painting 50 matches takes one scan and does not split emoji',()=>{
+ let scans=0;
+ const value='😀 '+('word '.repeat(50));
+ const text={nodeType:3,get textContent(){scans++;return value}};
+ const target={addEventListener(){},removeEventListener(){}};
+ const win={...target,innerWidth:600,innerHeight:400};
+ const content={...target,defaultView:win,body:{childNodes:[text]},createRange:()=>({
+   setStart(){},setEnd(){},getClientRects:()=>[],cloneContents(){},toString:()=> 'word'
+ })};
+ const doc={...target,defaultView:win,documentElement:{append(){}},
+   createElement:()=>({...target,style:{},setAttribute(){},replaceChildren(){},remove(){}})};
+ const matches=Array.from({length:50},(_,i)=>({offset:3+i*5,length:4}));
+ const hook=scope.createInlineLanguageToolSuggestions(doc,{GetCurrentEditorElement:()=>({contentDocument:content})},{matches,content,text:value},{});
+ assert.equal(scans,1);
+ hook.close();
+ assert.throws(()=>scope.languageToolTextRange(content,0,1),/boundary/);
+ assert.throws(()=>scope.languageToolTextRange(content,1,1),/boundary/);
+ assert.ok(scope.languageToolTextRange(content,0,2));
+});
+
+test('Next visits a wrapped match once and reveals an offscreen suggestion without editing',()=>{
+ let y=0,paint;
+ const target={addEventListener(){},removeEventListener(){}};
+ const win={...target,innerWidth:500,innerHeight:100,requestAnimationFrame(fn){paint=fn;return 1},
+   scrollBy(delta){y+=delta.top},clearTimeout(){},cancelAnimationFrame(){}};
+ const rect=top=>({top:top-y,bottom:top+10-y,left:10,right:50,width:40,height:10});
+ const content={...target,defaultView:win,body:{textContent:'word last'},createRange:()=>({
+   setStart(n,i){this.i=i},setEnd(){},getClientRects(){return this.i?[rect(500)]:[rect(0),rect(10)]}
+ })};
+ const doc={...target,defaultView:win,documentElement:{append(){}},createElement:()=>({...target,style:{},
+   setAttribute(){},append(){},replaceChildren(){},getBoundingClientRect:()=>({width:100,height:50}),
+   querySelector(){return null},remove(){}})};
+ const positions=[],matches=[0,5].map(offset=>({offset,length:4,replacements:[]}));
+ const hook=scope.createInlineLanguageToolSuggestions(doc,{GetCurrentEditorElement:()=>({contentDocument:content})},
+   {matches,content,text:'word last'},{position:(i,n)=>positions.push([i,n])});
+ hook.next();hook.next();assert.ok(y>0);paint();
+ assert.deepEqual(positions,[[1,2],[2,2]]);
+ assert.equal(content.body.textContent,'word last');
+ hook.close();
+});
