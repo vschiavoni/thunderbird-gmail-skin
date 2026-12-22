@@ -1622,7 +1622,7 @@ function installReadingMode(win) {
     // A single click must both reveal the pane and display the selected mail.
     // Do not rely only on a splitter expansion event to refresh the reader.
     if (useIndependent) {
-      independent ||= installIndependentReader(win);
+      independent ||= installIndependentReader(win,leave);
       const identity = previous.message;
       independent.open(header,inlineDraft).catch(() => {
         if (!active || !sameMessage(header,previous?.message) || !sameMessage(header,identity)) return;
