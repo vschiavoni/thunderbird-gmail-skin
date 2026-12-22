@@ -907,6 +907,10 @@ function createPreviewQueue(win) {
   };
 }
 
+function inboxRowIsConversation(view,index) {
+  return !(view.getLevel?.(index)>0 || (view.isContainer?.(index) && view.isContainerOpen?.(index)));
+}
+
 function runRowAction(win, row, name, expected, reader=null) {
   if (!row || row.index < 0 || (row.dataset.properties || '').split(' ').includes('dummy')) return;
   let header;
@@ -917,8 +921,17 @@ function runRowAction(win, row, name, expected, reader=null) {
   const tree=win.document.getElementById('threadTree');
   tree._gmSmartActionPending=false;
   tree.setAttribute?.('data-gm-smart-action-done','');
-  tree.selectedIndex = row.index;
   try {
+    if(name==='cmd_markAsRead' && inboxRowIsConversation(win.gDBView,row.index)){
+      // Native selection may contain only the already-read root. Use the same
+      // native children and folded roots that contributed to the snippet.
+      const messages=[header,...nativeThreadMessages(win.gDBView,row.index),...(expected?.related || [])];
+      if(messages.length>1){
+        runConversationContextAction(win,name,messages);
+        return;
+      }
+    }
+    tree.selectedIndex = row.index;
     const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
     const discarded=!!drafts && gmDiscardDrafts(win,drafts);
     if (!discarded && win.commandController.isCommandEnabled(name)) win.commandController.doCommand(name);
@@ -2422,6 +2435,10 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     function updatePreview(related){
       if(!isCurrent())return;
       const next=threadPreviewHeader(view,index,header,related);
+      identity.related=related;
+      // The preview is the earliest unread, or a read message if none remain.
+      // The last reply can change status without changing the preview key.
+      renderActions(line,inboxRowIsConversation(view,index) ? next.isRead : header.isRead);
       if(previewHeader && next.messageKey===previewHeader.messageKey && next.folder?.URI===previewHeader.folder?.URI)return;
       previewHeader=next;
       // A delayed MIME lookup must still own both the row and its snippet.
@@ -2433,8 +2450,10 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     }
     previewUpdates.set(row,updatePreview);
     updatePreview();
+  }
+  function renderActions(line,isRead){
     let actions=line.querySelector('.gm-row-actions');
-    const readState=String(!!header.isRead);
+    const readState=String(!!isRead);
     if(actions?.dataset.gmReadState===readState)return;
     actions ||= doc.createElement('div');
     actions.className = 'gm-row-actions';
@@ -2442,9 +2461,9 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     const commands = [
       [gmText("Archive conversation"), 'cmd_archive', 'M4 8h16v13H4z M3 3h18v5H3z M9 12h6'],
       [gmText("Delete conversation"), 'cmd_deleteMessage', 'M5 6h14 M9 6V3h6v3 M7 6l1 15h8l1-15'],
-      [header.isRead ? gmText("Mark conversation as unread") : gmText("Mark conversation as read"),
-        header.isRead ? 'cmd_markAsUnread' : 'cmd_markAsRead',
-        header.isRead ? MATERIAL_MARK_EMAIL_UNREAD : 'M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z M3 9l9 6 9-6']
+      [isRead ? gmText("Mark conversation as unread") : gmText("Mark conversation as read"),
+        isRead ? 'cmd_markAsUnread' : 'cmd_markAsRead',
+        isRead ? MATERIAL_MARK_EMAIL_UNREAD : 'M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z M3 9l9 6 9-6']
     ];
     for (const [index,[label, command, path]] of commands.entries()) {
       let button=actions.children[index];

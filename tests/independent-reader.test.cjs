@@ -1905,3 +1905,24 @@ test('mark unread from a card persists the chronological suffix across folders a
     f.reader.close();
   }
 });
+
+test('immediate reopen after reading the last two replies shows only the newest card',async()=>{
+  const f=readerFixture();
+  const messages=[f.anchor,f.prepare(message(2,'penultimate')),f.prepare(message(3,'latest'))];
+  messages.forEach((header,i)=>header.isRead=i===0);
+  f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>messages[i]})};
+  const expanded=()=>f.cards.children.map(card=>!card.children[1].hidden);
+  await f.reader.open(f.anchor);
+  assert.deepEqual(expanded(),[false,true,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[1]);
+  for(const header of messages.slice(1)){
+    f.loaded();f.flush();
+    assert.equal(f.loads.at(-1),'mailbox://inbox/'+header.messageKey);
+    header.isRead=true; // Thunderbird marks each displayed message read.
+  }
+  f.reader.hide(false);
+  await f.reader.open(f.anchor); // Before deferred cleanup or cache expiry.
+  assert.deepEqual(expanded(),[false,false,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[2]);
+  f.reader.close();
+});

@@ -129,6 +129,7 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   preview='';row.fillRow();
   assert.equal(row.line.children.length,1,'recycled row clears the preceding message preview');
   const replies=[2,3].map(messageKey=>({messageKey,isRead:false,dateInSeconds:messageKey,getStringProperty:()=> 'reply '+messageKey}));
+  win.gDBView.isContainerOpen=()=>false;
   win.gDBView.getThreadContainingIndex=()=>({numChildren:2,getChildHdrAt:i=>replies[i]});
   row.fillRow();
   assert.equal(delayed.current(),true);
@@ -137,6 +138,15 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   assert.equal(delayed.current(),false);
   delayed.ready();
   assert.equal(row.line.children[0].textContent,'- reply 3','a late result cannot replace the new first unread on the same row');
+  assert.equal(actions.children[2].title,'Mark conversation as read','read root with an unread reply');
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsRead');
+  replies[1].isRead=true;
+  row.fillRow();
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsUnread','same preview, last reply now read');
+  replies[1].isRead=false;
+  win.gDBView.isContainerOpen=()=>true;
+  row.fillRow();
+  assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsUnread','expanded parent keeps its own action');
   delete win.gDBView.getThreadContainingIndex;
   row.index=1;row.fillRow();assert.equal(row.dataset.gmThreadGuide,'end');
   row.index=2;row.fillRow();assert.equal(row.dataset.gmThreadGuide,undefined,'recycling cannot connect an unrelated message');
@@ -1636,4 +1646,28 @@ test('folded preview follows the earliest unread across roots and restores the n
   assert.equal(preview(),third);
   third.isRead=last.isRead=true;
   assert.equal(preview(),last);
+});
+
+test('inbox envelope marks every native and folded reply read without touching another selection',()=>{
+  const local=require('./localization-context.cjs').createContext({MailServices:{}});
+  for(const file of ['reading','context-menu','inbox']){
+    vm.runInContext(fs.readFileSync('thunder-g/'+file+'.js','utf8'),local);
+  }
+  const writes=[];
+  const folder=URI=>({URI,markMessagesRead(batch,read){
+    assert.equal(read,true);
+    for(const h of batch){assert.equal(h.folder,this);writes.push(h.messageKey);h.isRead=read;}
+  }});
+  const inbox=folder('inbox'),sent=folder('sent');
+  const [root,reply,otherRoot,last,unrelated]=[1,2,3,4,5].map(messageKey=>({
+    messageKey,isRead:messageKey===1,folder:messageKey===3?sent:inbox
+  }));
+  const tree={selectedIndices:[4]};
+  const view={getMsgHdrAt:()=>root,getThreadContainingIndex:()=>({numChildren:3,getChildHdrAt:i=>[root,reply,last][i]})};
+  const win={document:{getElementById:()=>tree},gDBView:view};
+  local.runRowAction(win,{index:0,dataset:{}},'cmd_markAsRead',{key:1,folderURI:'inbox',related:[root,otherRoot,last]});
+  assert.deepEqual(writes.sort(),[1,2,3,4]);
+  assert.ok([root,reply,otherRoot,last].every(h=>h.isRead));
+  assert.equal(unrelated.isRead,false);
+  assert.equal(tree.selectedIndices.length,0);
 });

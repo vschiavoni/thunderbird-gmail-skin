@@ -1561,7 +1561,10 @@ function installIndependentReader(win, returnToList) {
       if(bytes>2*1024*1024)return false;
       const card=messageCards.get(header),body=card?.children[1];
       if(body?.getAttribute('data-gm-loading')==='')return false;
-      if(card?.getAttribute('data-expanded')!==null && card?.getAttribute('data-expanded')!==undefined && !frames.has(independentMessageKey(header)))return false;
+      // A completed read can leave earlier cards expanded. Reusing that layout
+      // would reopen them even though only the newest reply should be open.
+      if(card?.getAttribute('data-expanded')!=null &&
+         (header!==actionHeader || !frames.has(independentMessageKey(header))))return false;
     }
     return warmSignature()!==null;}catch(_){return false;}
   }
