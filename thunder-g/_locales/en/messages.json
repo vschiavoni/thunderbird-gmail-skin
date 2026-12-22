@@ -2431,5 +2431,152 @@
   },
   "mouse_navigation_history_help": {
     "message": "Use your mouse Back and Forward buttons to step through open messages, inbox pages, label views, and folders (up to 50 steps per tab)."
+  },
+  "writing_1_of_2": {
+    "message": "$1 of $2"
+  },
+  "writing_remove": {
+    "message": "(remove)"
+  },
+  "writing_check_cancelled": {
+    "message": "Check cancelled."
+  },
+  "writing_check_stopped_sending_unencrypted_text_requires_conf": {
+    "message": "Check stopped. Sending unencrypted text requires confirmation."
+  },
+  "writing_check_timed_out_try_again": {
+    "message": "Check timed out. Try again."
+  },
+  "writing_checking_part_1_of_2": {
+    "message": "Checking part $1 of $2…"
+  },
+  "writing_choose_french_english_or_italian_from_the_language_l": {
+    "message": "Choose French, English or Italian from the language list."
+  },
+  "writing_correction_applied_use_cmd_z_ctrl_z_in_the_editor_to": {
+    "message": "Correction applied. Use Cmd+Z / Ctrl+Z in the editor to undo."
+  },
+  "writing_dismiss_suggestion": {
+    "message": "Dismiss suggestion"
+  },
+  "writing_language_changed_for_this_message_only": {
+    "message": "Language changed for this message only."
+  },
+  "writing_language_changed_click_check_to_check_your_text_in_t": {
+    "message": "Language changed. Click Check to check your text in this language. No request was sent."
+  },
+  "writing_languagetool_rate_limit_reached_try_again_later": {
+    "message": "LanguageTool rate limit reached. Try again later."
+  },
+  "writing_languagetool_request_failed_1": {
+    "message": "LanguageTool request failed ($1)."
+  },
+  "writing_languagetool_returned_an_invalid_response": {
+    "message": "LanguageTool returned an invalid response."
+  },
+  "writing_no_suggestions": {
+    "message": "No suggestions."
+  },
+  "writing_preview_only_check_sends_this_text_to_languagetool": {
+    "message": "Preview only. Check sends this text to LanguageTool."
+  },
+  "writing_replace": {
+    "message": "Replace"
+  },
+  "writing_suggestion": {
+    "message": "Suggestion"
+  },
+  "writing_suggestion_dismissed_for_this_check": {
+    "message": "Suggestion dismissed for this check."
+  },
+  "writing_suggestions_available_1_hover_over_an_underline_or_u": {
+    "message": "Suggestions available: $1. Hover over an underline or use Next suggestion."
+  },
+  "writing_suggestions_available_1_some_cross_formatting_bounda": {
+    "message": "Suggestions available: $1. Some cross formatting boundaries."
+  },
+  "writing_the_composer_is_closed": {
+    "message": "The composer is closed."
+  },
+  "writing_the_editor_changed_the_text_check_again_or_use_undo_": {
+    "message": "The editor changed the text. Check again or use Undo in the editor."
+  },
+  "writing_the_editor_is_not_ready": {
+    "message": "The editor is not ready."
+  },
+  "writing_the_text_cannot_be_split_into_request_sized_parts": {
+    "message": "The text cannot be split into request-sized parts."
+  },
+  "writing_the_text_changed_while_checking_results_were_discard": {
+    "message": "The text changed while checking. Results were discarded."
+  },
+  "writing_the_text_changed_click_check_again_for_fresh_suggest": {
+    "message": "The text changed. Click Check again for fresh suggestions."
+  },
+  "writing_this_conversation_uses_encryption_send_the_text_in_p": {
+    "message": "This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?"
+  },
+  "writing_this_suggestion_crosses_a_formatting_boundary_edit_i": {
+    "message": "This suggestion crosses a formatting boundary. Edit it manually."
+  },
+  "writing_this_suggestion_crosses_an_unsupported_text_boundary": {
+    "message": "This suggestion crosses an unsupported text boundary."
+  },
+  "writing_waiting_for_service_capacity_1_of_2": {
+    "message": "Waiting for service capacity ($1 of $2)…"
+  },
+  "writing_write_some_text_before_clicking_check_no_text_was_se": {
+    "message": "Write some text before clicking Check. No text was sent."
+  },
+  "writing_writing_suggestion": {
+    "message": "Writing suggestion"
+  },
+  "writing_writing_check_language": {
+    "message": "Writing-check language"
+  },
+  "writing_writing_check_experimental": {
+    "message": "Writing check (experimental)"
+  },
+  "writing_language": {
+    "message": "Language "
+  },
+  "writing_french": {
+    "message": "French"
+  },
+  "writing_english_us": {
+    "message": "English (US)"
+  },
+  "writing_italian": {
+    "message": "Italian"
+  },
+  "writing_check": {
+    "message": "Check"
+  },
+  "writing_cancel_check": {
+    "message": "Cancel check"
+  },
+  "writing_next_suggestion": {
+    "message": "Next suggestion"
+  },
+  "writing_preview_text": {
+    "message": "Preview text"
+  },
+  "writing_grammar_and_spelling_check_experimental": {
+    "message": "Grammar and spelling check (experimental)"
+  },
+  "writing_enable_the_writing_checker_in_embedded_composers_off": {
+    "message": "Enable the writing checker in embedded composers. Off by default. Changes apply immediately. Checking remains manual: click Check to send text and show inline suggestions."
+  },
+  "writing_privacy_and_service": {
+    "message": "Privacy and service"
+  },
+  "writing_check_sends_text_to_languagetool_api_languagetool_or": {
+    "message": "Check sends text to LanguageTool (api.languagetool.org). Recognized quotes, signatures and Filelink blocks are excluded. Subject, recipient and attachment fields are not read. Preview the text for sensitive information in the body. Typing never sends requests. Long texts are split into multiple requests."
+  },
+  "writing_languagetool_privacy_policy": {
+    "message": "LanguageTool privacy policy"
+  },
+  "writing_powered_by_languagetool": {
+    "message": "Powered by LanguageTool"
   }
 }

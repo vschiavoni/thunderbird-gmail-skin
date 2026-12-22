@@ -271,12 +271,15 @@ Writing → **Grammar and spelling check (experimental)** adds a collapsible
 **Writing check (experimental)** panel to embedded new messages, replies and
 resumed drafts. It is off by default. Enabling or disabling it updates open composers immediately.
 Disabling also cancels pending checks and removes underlines and popups.
-Choose French, English (US) or Italian,
-then click **Check**.
+Choose French, English (US) or Italian. Thunder-G remembers the last selection
+in this profile. Use **Preview text** to inspect the local plain text before
+clicking **Check**. The preview itself sends nothing. Editing clears the preview.
+For encrypted messages or replies to encrypted originals, each check requires
+separate confirmation before sending readable text to LanguageTool.
 
 Only clicking Check sends your authored text to `https://api.languagetool.org/v2/check`.
 Recognized quoted history and signatures are excluded: native quote/signature
-elements, quoted `>` lines, reply-attribution lines, and standard `-- ` signature
+elements, recognized forwarded headers, hidden content, Filelink blocks, quoted `>` lines, reply-attribution lines, and standard `-- ` signature
 separators. Text within a quoted block is excluded, including any answers typed
 inside that block. Unmarked pasted history or signatures cannot always be
 distinguished from authored text. Subject, recipients, attachments,
@@ -292,13 +295,13 @@ it before results arrive, they are discarded; later edits clear suggestions.
 Suggestions appear as red spelling and blue grammar underlines directly in the
 embedded editor. Hover over or click an underlined word to open its correction
 popup. Choose a replacement to accept it, or × to dismiss it for this check.
-Use **Next suggestion**, beside the Writing check heading, to open suggestions
-with the keyboard, and Escape to
+Use **Next suggestion** beside the heading to navigate by keyboard. The editor
+scrolls to the current match and shows its position. Press Escape to
 close the popup. Decorations live outside the email markup.
 Corrections use Thunderbird's native undo transaction.
 Focus the editor and press Cmd+Z / Ctrl+Z to undo. Click Check again for fresh
-suggestions after other edits. Some suggestions crossing layout boundaries may
-not support replacement in this experimental version.
+suggestions after other edits. Corrections spanning separate text nodes are skipped to protect images, links
+and formatting. Apply these changes manually.
 
 Longer authored text is split into UTF-8-safe parts of at most 18 KB, preferably
 at whitespace. Parts are checked sequentially, with suggestion offsets mapped
@@ -310,7 +313,6 @@ a check discards results and stops further parts. Splitting may reduce grammar
 context at part boundaries.
 Underlines appear only after an explicit check; typing never sends requests.
 
-The **Privacy and service** note is in the Writing settings, rather than in the
-composer. Checking remains manual: the public LanguageTool API does not allow
+The **Privacy and service** note is in the Writing settings. The public LanguageTool API does not allow
 automatic requests. Automatic checking would require a local server or an
 Enterprise endpoint.

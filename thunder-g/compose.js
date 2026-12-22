@@ -211,13 +211,13 @@ function setLanguageToolTrialEnabled(enabled){
 }
 const languageToolLanguages=Object.freeze({fr:{name:'French'},'en-US':{name:'English (US)'},it:{name:'Italian'}});
 function languageToolLanguage(language){
-  if(!Object.prototype.hasOwnProperty.call(languageToolLanguages,language))throw Error('Choose French, English or Italian from the language list.');
+  if(!Object.prototype.hasOwnProperty.call(languageToolLanguages,language))throw Error(gmText('Choose French, English or Italian from the language list.'));
   return languageToolLanguages[language];
 }
 // Manual-only: the caller runs this after the user clicks Check.
 function languageToolDocument(native){
   const content=native?.GetCurrentEditorElement?.()?.contentDocument;
-  if(!content?.body || !native?.gMsgCompose?.editor)throw Error('The editor is not ready.');
+  if(!content?.body || !native?.gMsgCompose?.editor)throw Error(gmText('The editor is not ready.'));
   return content;
 }
 function languageToolChunks(text,maxBytes=18000){
@@ -225,7 +225,7 @@ function languageToolChunks(text,maxBytes=18000){
   while(start<text.length){
     let end=start,bytes=0,boundary=start;
     while(end<text.length){const cp=text.codePointAt(end),size=cp>0xffff?4:cp>0x7ff?3:cp>0x7f?2:1;if(bytes+size>maxBytes)break;bytes+=size;end+=cp>0xffff?2:1;if(/\s/.test(text[end-1]))boundary=end;}
-    if(end===start)throw Error('The text cannot be split into request-sized parts.');
+    if(end===start)throw Error(gmText('The text cannot be split into request-sized parts.'));
     if(end<text.length && boundary>start+(end-start)/2)end=boundary;
     chunks.push({offset:start,text:text.slice(start,end)});start=end;
   }
@@ -249,7 +249,16 @@ function reserveLanguageToolRequest(text,signal){
       await languageToolWait(Math.max(1,languageToolRequestTimes[0].time+61000-now),signal);
     }
   });
-  languageToolRequestQueue=job.catch(()=>{});return job;
+  // Keep the queue ordered even if a waiting composer cancels. Its panel can
+  // return immediately. The aborted job will skip quota when it reaches the front.
+  languageToolRequestQueue=job.catch(()=>{});
+  if(!signal)return job;
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(Object.assign(Error('Cancelled'),{name:'AbortError'}));
+    if(signal.aborted){abort();return;}
+    signal.addEventListener('abort',abort,{once:true});
+    job.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
 }
 function languageToolSensitive(native){
   return !!(native.gSendEncrypted || native.gIsRelatedToEncryptedOriginal ||
@@ -258,14 +267,14 @@ function languageToolSensitive(native){
 async function checkLanguageToolText(native,request,signal,language='fr',progress=()=>{},reserve=reserveLanguageToolRequest,consent=null){
   languageToolLanguage(language);
   const content=languageToolDocument(native),text=languageToolSnapshot(content).text;
-  if(!text.trim())throw Error('Write some text before clicking Check. No text was sent.');
+  if(!text.trim())throw Error(gmText('Write some text before clicking Check. No text was sent.'));
   const approved=languageToolSensitive(native) && consent?.(text)===true;
   const chunks=languageToolChunks(text),matches=[];
   const current=()=>{
     if(signal?.aborted)throw Object.assign(Error('Cancelled'),{name:'AbortError'});
     if(languageToolSensitive(native) && !approved)throw Error(gmText('Check stopped. Sending unencrypted text requires confirmation.'));
     if(languageToolDocument(native)!==content || languageToolSnapshot(content).text!==text)
-      throw Error('The text changed while checking. Results were discarded.');
+      throw Error(gmText('The text changed while checking. Results were discarded.'));
   };
   for(let i=0;i<chunks.length;i++){
     const chunk=chunks[i];current();progress(i+1,chunks.length,'waiting');await reserve(chunk.text,signal);current();progress(i+1,chunks.length,'checking');
@@ -273,10 +282,10 @@ async function checkLanguageToolText(native,request,signal,language='fr',progres
       method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal,
       headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'language='+encodeURIComponent(language)+'&text='+encodeURIComponent(chunk.text)
     });
-    if(!response.ok)throw Error(response.status===429?'LanguageTool rate limit reached. Try again later.':'LanguageTool request failed ('+response.status+').');
-    const data=await response.json();current();if(!Array.isArray(data.matches))throw Error('LanguageTool returned an invalid response.');
+    if(!response.ok)throw Error(response.status===429?gmText('LanguageTool rate limit reached. Try again later.'):gmText('LanguageTool request failed ($1).',response.status));
+    const data=await response.json();current();if(!Array.isArray(data.matches))throw Error(gmText('LanguageTool returned an invalid response.'));
     for(const m of data.matches.slice(0,50))if(m && Number.isInteger(m.offset) && Number.isInteger(m.length) && m.offset>=0 && m.length>0 && m.offset+m.length<=chunk.text.length)matches.push({
-      offset:chunk.offset+m.offset,length:m.length,message:String(m.message || 'Suggestion').slice(0,1000),spelling:m.rule?.issueType==='misspelling',
+      offset:chunk.offset+m.offset,length:m.length,message:String(m.message || gmText('Suggestion')).slice(0,1000),spelling:m.rule?.issueType==='misspelling',
       replacements:(Array.isArray(m.replacements)?m.replacements:[]).map(r=>r?.value).filter(v=>typeof v==='string' && v.length<=200).slice(0,6)
     });
   }
@@ -392,7 +401,7 @@ function styleLanguageToolPopupButton(button){
 function createInlineLanguageToolSuggestions(doc,native,session,actions){
   const content=session.content,editorWin=content.defaultView,win=doc.defaultView;
   const overlay=doc.createElement('div');overlay.className='gm-writing-underlines';overlay.setAttribute('aria-hidden','true');overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden;';
-  const popup=doc.createElement('div');popup.className='gm-writing-suggestion';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Writing suggestion');
+  const popup=doc.createElement('div');popup.className='gm-writing-suggestion';popup.setAttribute('role','dialog');popup.setAttribute('aria-label',gmText('Writing suggestion'));
   popup.style.cssText='position:fixed;z-index:2147483001;width:max-content;max-width:300px;align-items:center;flex-wrap:wrap;gap:4px;padding:5px 9px;box-sizing:border-box;border:1px solid light-dark(#dadce0,#5f6368);border-radius:8px;background:light-dark(white,#303134);color:light-dark(#5f6368,#e8eaed);box-shadow:0 2px 6px #0003;font:13px/20px Arial,sans-serif;';popup.hidden=true;popup.style.display='none';
   doc.documentElement.append(overlay,popup);
   let entries=[],targets=[],active=null,raf=null,hideTimer=null,closed=false,nextIndex=0;
@@ -415,14 +424,14 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
     const index=targets.findIndex(t=>t.match===entry.match);
     nextIndex=index+1;
     actions.position?.(index+1,targets.length);
-    popup.title=entry.match.message;popup.setAttribute('aria-label','Writing suggestion: '+entry.match.message);
+    popup.title=entry.match.message;popup.setAttribute('aria-label',gmText('Writing suggestion')+' — '+entry.match.message);
     for(const replacement of entry.match.replacements){
-      const accept=doc.createElement('button');accept.type='button';accept.textContent=replacement || '(remove)';accept.setAttribute('aria-label','Replace '+session.text.slice(entry.match.offset,entry.match.offset+entry.match.length)+' with '+(replacement || 'nothing'));
+      const accept=doc.createElement('button');accept.type='button';accept.textContent=replacement || gmText('(remove)');accept.setAttribute('aria-label',gmText('Replace')+' '+session.text.slice(entry.match.offset,entry.match.offset+entry.match.length)+' → '+(replacement || gmText('(remove)')));
       accept.style.cssText=languageToolPopupButtonStyle('display:block;flex:0 1 auto;width:auto;min-width:0;max-width:100%;height:auto;min-height:0;margin:0;padding:5px 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:600 13px/20px Arial,sans-serif;white-space:normal;overflow-wrap:anywhere;cursor:pointer;');
       styleLanguageToolPopupButton(accept);
       accept.addEventListener('click',()=>actions.accept(entry.match,replacement));popup.append(accept);
     }
-    const dismiss=doc.createElement('button');dismiss.type='button';dismiss.textContent='×';dismiss.title='Dismiss suggestion';dismiss.setAttribute('aria-label','Dismiss suggestion');dismiss.style.cssText=languageToolPopupButtonStyle('display:inline-flex;flex:0 0 16px;width:16px;min-width:16px;max-width:16px;height:16px;min-height:16px;max-height:16px;box-sizing:border-box;align-items:center;justify-content:center;border:1.5px solid #80868b;border-radius:50%;background:transparent;color:#80868b;font:14px/1 Arial,sans-serif;cursor:pointer;padding:0;margin:0 4px;');styleLanguageToolPopupButton(dismiss);dismiss.addEventListener('click',()=>actions.dismiss(entry.match));popup.append(dismiss);
+    const dismiss=doc.createElement('button');dismiss.type='button';dismiss.textContent='×';dismiss.title=gmText('Dismiss suggestion');dismiss.setAttribute('aria-label',dismiss.title);dismiss.style.cssText=languageToolPopupButtonStyle('display:inline-flex;flex:0 0 16px;width:16px;min-width:16px;max-width:16px;height:16px;min-height:16px;max-height:16px;box-sizing:border-box;align-items:center;justify-content:center;border:1.5px solid #80868b;border-radius:50%;background:transparent;color:#80868b;font:14px/1 Arial,sans-serif;cursor:pointer;padding:0;margin:0 4px;');styleLanguageToolPopupButton(dismiss);dismiss.addEventListener('click',()=>actions.dismiss(entry.match));popup.append(dismiss);
     popup.hidden=false;popup.style.display='flex';const box=popup.getBoundingClientRect(),r=entry.outer;
     popup.style.left=Math.max(4,Math.min(r.left,win.innerWidth-box.width-8))+'px';
     popup.style.top=Math.max(4,r.bottom+box.height+8<win.innerHeight?r.bottom+5:r.top-box.height-5)+'px';
@@ -486,49 +495,136 @@ function createInlineLanguageToolSuggestions(doc,native,session,actions){
   paint();
   return {next,get count(){return targets.length;},close(){closed=true;hide();if(raf!==null)win.cancelAnimationFrame(raf);resize?.disconnect();for(const remove of removers)remove();overlay.remove();popup.remove();entries=[];}};
 }
+const writingLanguagePref='extensions.thunder-g.writingLanguage';
 function createLanguageToolTrial(doc,getNative){
   const trial=doc.createElement('details');trial.className='gm-languagetool-trial';
   trial.style.cssText='flex:none;max-height:300px;overflow:auto;padding:8px 12px;font:13px/1.4 var(--gm-ui-font,sans-serif);background:light-dark(#f1f3f4,#303134);color:light-dark(#202124,#e8eaed);';
-  const summary=doc.createElement('summary');summary.textContent='Writing check (experimental)';
-  const label=doc.createElement('label');label.textContent='Language: ';
-  const language=doc.createElement('select');language.setAttribute('aria-label','Writing-check language');
-  for(const [code,sample] of Object.entries(languageToolLanguages)){
-    const option=doc.createElement('option');option.value=code;option.textContent=sample.name;language.append(option);
+  function labelNode(tag,source){
+    const node=doc.createElement(tag);
+    if(tag==='button')node.type='button';
+    gmBindValue(node,'textContent',()=>gmText(source));
+    return node;
   }
-  language.value='fr';label.append(language);
-  const check=doc.createElement('button');check.type='button';check.textContent='Check';
-  const cancel=doc.createElement('button');cancel.type='button';cancel.textContent='Cancel check';cancel.hidden=true;
+  const summary=labelNode('summary','Writing check (experimental)');
+  const label=labelNode('label','Language ');
+  const language=doc.createElement('select');
+  gmBindAttribute(language,'aria-label',()=>gmText('Writing-check language'));
+  for(const [code,sample] of Object.entries(languageToolLanguages)){
+    const option=labelNode('option',sample.name);option.value=code;language.append(option);
+  }
+  const prefs=typeof Services==='undefined'?null:Services.prefs;
+  const saved=prefs?.getStringPref?.(writingLanguagePref,'fr');
+  language.value=Object.prototype.hasOwnProperty.call(languageToolLanguages,saved)?saved:'fr';
+  label.append(language);
+  const check=labelNode('button','Check');
+  const preview=labelNode('button','Preview text');
+  const cancel=labelNode('button','Cancel check');cancel.hidden=true;
   const status=doc.createElement('p');status.setAttribute('role','status');
-  const next=doc.createElement('button');next.type='button';next.textContent='Next suggestion';next.disabled=true;next.style.cssText='margin-inline-start:12px;font:12px/1.4 Arial,sans-serif;padding:3px 8px;';
-  const counter=doc.createElement('span');
-  counter.setAttribute('role','status');
-  summary.append(next,counter);
-  const results=doc.createElement('div');let controller=null,closed=false,session=null,timer=null,watched=null,applying=false,inline=null;
-  const invalidate=()=>{if(applying || !session)return;inline?.close();inline=null;session=null;next.disabled=true;results.replaceChildren();counter.textContent='';status.textContent='The text changed. Click Check again for fresh suggestions. Nothing is sent automatically.';};
-  const unwatch=()=>{watched?.removeEventListener('input',invalidate,true);watched=null;};
-  const render=()=>{
-    inline?.close();inline=null;next.disabled=true;results.replaceChildren();counter.textContent='';if(!session)return;
+  const next=labelNode('button','Next suggestion');next.disabled=true;
+  next.style.cssText='margin-inline-start:12px;font:12px/1.4 Arial,sans-serif;padding:3px 8px;';
+  const counter=doc.createElement('span');counter.style.marginInlineStart='6px';
+  counter.setAttribute('role','status');summary.append(next,counter);
+  const output=doc.createElement('pre');output.hidden=true;
+  output.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:135px;overflow:auto';
+  let controller=null,closed=false,session=null,timer=null,watched=null,applying=false,inline=null;
+  function clearSuggestions(){
+    inline?.close();inline=null;next.disabled=true;counter.textContent='';
+  }
+  function reset(){
+    watched?.removeEventListener?.('input',invalidate,true);watched=null;
+    clearSuggestions();session=null;output.hidden=true;output.textContent='';
+  }
+  function watch(content){
+    watched=content;
+    watched.addEventListener?.('input',invalidate,true);
+  }
+  function invalidate(){
+    if(applying)return;
+    controller?.abort();reset();
+    status.textContent=gmText('The text changed. Click Check again for fresh suggestions.');
+  }
+  function render(){
+    clearSuggestions();
+    if(!session?.matches.length)return;
     inline=createInlineLanguageToolSuggestions(doc,getNative(),session,{
       position(index,total){counter.textContent=gmText('$1 of $2',index,total);},
-      accept(match,replacement){try{applying=true;applyLanguageToolCorrection(getNative(),session,match,replacement);status.textContent='Correction applied. Use Cmd+Z / Ctrl+Z in the editor to undo.';render();}catch(error){inline?.close();inline=null;session=null;results.replaceChildren();counter.textContent='';status.textContent=error.message;}finally{applying=false;}},
-      dismiss(match){session.matches=session.matches.filter(m=>m!==match);status.textContent='Suggestion dismissed for this check.';render();}
+      accept(match,replacement){
+        try{
+          applying=true;
+          applyLanguageToolCorrection(getNative(),session,match,replacement);
+          status.textContent=gmText('Correction applied. Use Cmd+Z / Ctrl+Z in the editor to undo.');
+          render();
+        }catch(error){reset();status.textContent=error.message;}
+        finally{applying=false;}
+      },
+      dismiss(match){
+        session.matches=session.matches.filter(m=>m!==match);
+        status.textContent=gmText('Suggestion dismissed for this check.');render();
+      }
     });
     next.disabled=!inline.count;
-  };
+  }
   next.addEventListener('click',event=>{event?.preventDefault();event?.stopPropagation();inline?.next();});
   cancel.addEventListener('click',()=>controller?.abort());
+  preview.addEventListener('click',()=>{
+    if(controller || closed)return;
+    const visible=!output.hidden;
+    reset();status.textContent='';
+    if(visible)return;
+    try{
+      const content=languageToolDocument(getNative());
+      output.textContent=languageToolSnapshot(content).text;
+      output.hidden=false;watch(content);
+      status.textContent=gmText('Preview only. Check sends this text to LanguageTool.');
+    }catch(error){reset();status.textContent=error.message;}
+  });
   check.addEventListener('click',async()=>{
     if(controller || closed)return;
-    const native=getNative();if(!native){status.textContent='The composer is closed.';return;}controller=new native.AbortController();cancel.hidden=false;check.disabled=true;language.disabled=true;next.disabled=true;unwatch();inline?.close();inline=null;session=null;results.replaceChildren();counter.textContent='';status.textContent='Checking in '+languageToolLanguage(language.value).name+'…';
-    const progress=(part,total,phase)=>{if(timer!==null)doc.defaultView.clearTimeout(timer);timer=phase==='checking'?doc.defaultView.setTimeout(()=>controller?.abort(),15000):null;status.textContent=(phase==='waiting'?'Preparing':'Checking')+' part '+part+' of '+total+(phase==='waiting'?' (waiting for service capacity)…':'…');};
-    try{session=await checkLanguageToolText(native,native.fetch.bind(native),controller.signal,language.value,progress,undefined,
-        ()=>doc.defaultView.confirm(gmText('This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?')));if(closed)return;watched=session.content;watched.addEventListener('input',invalidate,true);status.textContent=session.matches.length+' suggestion'+(session.matches.length===1?'':'s')+'. Hover over an underlined word to correct or dismiss it.';render();}
-    catch(error){if(!closed)status.textContent=error.name==='AbortError'?'Check cancelled or timed out.':error.message;}
-    finally{doc.defaultView.clearTimeout(timer);timer=null;controller=null;cancel.hidden=true;check.disabled=false;language.disabled=false;}
+    const native=getNative();
+    if(!native){status.textContent=gmText('The composer is closed.');return;}
+    let timeout=false;
+    const progress=(part,total,phase)=>{
+      if(timer!==null)doc.defaultView.clearTimeout(timer);
+      timer=phase==='checking'?doc.defaultView.setTimeout(()=>{timeout=true;controller?.abort();},15000):null;
+      status.textContent=phase==='waiting'?gmText('Waiting for service capacity ($1 of $2)…',part,total):gmText('Checking part $1 of $2…',part,total);
+    };
+    try{
+      const content=languageToolDocument(native);
+      if(!output.hidden && (content!==watched || languageToolSnapshot(content).text!==output.textContent)){
+        invalidate();return;
+      }
+      reset();watch(content);
+      controller=new native.AbortController();
+      cancel.hidden=false;check.disabled=language.disabled=preview.disabled=true;
+      session=await checkLanguageToolText(native,native.fetch.bind(native),controller.signal,language.value,progress,undefined,
+        ()=>doc.defaultView.confirm(gmText('This conversation uses encryption. Send the text in plain form to LanguageTool for this check only?')));
+      if(closed || controller.signal.aborted){session=null;return;}
+      render();
+      status.textContent=!session.matches.length?gmText('No suggestions.'):
+        inline.count<session.matches.length?gmText('Suggestions available: $1. Some cross formatting boundaries.',inline.count):
+        gmText('Suggestions available: $1. Hover over an underline or use Next suggestion.',inline.count);
+    }catch(error){
+      const edited=!watched;
+      reset();
+      if(!closed && !edited)status.textContent=timeout?gmText('Check timed out. Try again.'):
+        error.name==='AbortError'?gmText('Check cancelled.'):error.message;
+    }finally{
+      if(timer!==null)doc.defaultView.clearTimeout(timer);
+      timer=null;controller=null;cancel.hidden=true;check.disabled=language.disabled=preview.disabled=false;
+    }
   });
-  language.addEventListener('change',()=>{next.disabled=true;unwatch();inline?.close();inline=null;session=null;results.replaceChildren();counter.textContent='';status.textContent='Language changed. Click Check to check your text in this language. No request was sent.';});
-  trial.append(summary,label,check,cancel,status,results);
-  return {element:trial,close(){closed=true;unwatch();inline?.close();inline=null;controller?.abort();if(timer!==null)doc.defaultView.clearTimeout(timer);session=null;}};
+  language.addEventListener('change',()=>{
+    if(closed || controller || !Object.prototype.hasOwnProperty.call(languageToolLanguages,language.value))return;
+    reset();
+    status.textContent=gmText('Language changed. Click Check to check your text in this language. No request was sent.');
+    try{prefs?.setStringPref?.(writingLanguagePref,language.value);}
+    catch(_){status.textContent=gmText('Language changed for this message only.');}
+  });
+  trial.append(summary,label,preview,check,cancel,status,output);
+  return {element:trial,close(){
+    closed=true;controller?.abort();reset();
+    if(timer!==null)doc.defaultView.clearTimeout(timer);
+  }};
 }
 
 async function embeddedLanguageToolStatus(native,lookup=null){

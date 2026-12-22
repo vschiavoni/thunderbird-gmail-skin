@@ -904,3 +904,165 @@ test('Next visits a wrapped match once and reveals an offscreen suggestion witho
  assert.equal(content.body.textContent,'word last');
  hook.close();
 });
+
+function writingPanelFixture(){
+ const saved=new Map(),nodes=[],events={};
+ const catalogs=Object.fromEntries(['en','it'].map(l=>[l,JSON.parse(fs.readFileSync('thunder-g/_locales/'+l+'/messages.json'))]));
+ const ctx=require('./localization-context.cjs').createContext({THUNDER_G_CATALOGS:catalogs,
+   Services:{prefs:{getStringPref:(k,d)=>saved.get(k)??d,setStringPref:(k,v)=>saved.set(k,v)}}});
+ vm.runInContext(fs.readFileSync('thunder-g/compose.js','utf8'),ctx);
+ const doc={defaultView:{setTimeout,clearTimeout},createElement(tag){
+   const n={tag,style:{},children:[],listeners:{},setAttribute(){},append(...items){this.children.push(...items)},
+     addEventListener(k,f){this.listeners[k]=f}};
+   nodes.push(n);return n;
+ }};
+ let sends=0;
+ const content={body:{textContent:'Ciao\n> Private'},addEventListener(k,f){events[k]=f},removeEventListener(k){delete events[k]}};
+ const native={gMsgCompose:{editor:{}},AbortController,GetCurrentEditorElement:()=>({contentDocument:content}),
+   fetch:async()=>{sends++;return {ok:true,json:async()=>({matches:[]})}}};
+ return {ctx,nodes,events,doc,content,native,open:()=>ctx.createLanguageToolTrial(doc,()=>native),sends:()=>sends};
+}
+
+test('Italian preview is local, rejects stale text and remembers the last language',async()=>{
+ const f=writingPanelFixture();f.ctx.gmSetLanguage('it');
+ const panel=f.open(),find=t=>f.nodes.find(n=>n.textContent===t);
+ const language=f.nodes.find(n=>n.tag==='select');
+ language.value='it';language.listeners.change();
+ find('Anteprima testo').listeners.click();
+ assert.equal(f.nodes.find(n=>n.tag==='pre').textContent,'Ciao\n');
+ f.content.body.textContent='new text';
+ await find('Controlla').listeners.click();
+ assert.equal(f.sends(),0);
+ await find('Controlla').listeners.click();assert.equal(f.sends(),1);
+ panel.close();f.open().close();
+ assert.equal(f.nodes.filter(n=>n.tag==='select').at(-1).value,'it');
+});
+
+test('timeout, explicit cancel and editing abort the active request and unlock the panel',async()=>{
+ for(const cause of ['timeout','cancel','edit']){
+   const f=writingPanelFixture();let timer,signal;
+   f.doc.defaultView.setTimeout=(fn,ms)=>{assert.equal(ms,15000);timer=fn;return 1};
+   f.native.fetch=(_,options)=>new Promise((resolve,reject)=>{
+     signal=options.signal;
+     signal.addEventListener('abort',()=>reject(Object.assign(Error('aborted'),{name:'AbortError'})));
+   });
+   const panel=f.open(),button=f.nodes.find(n=>n.textContent==='Check');
+   const pending=button.listeners.click();await new Promise(setImmediate);
+   if(cause==='edit')f.events.input();
+   else if(cause==='cancel')f.nodes.find(n=>n.textContent==='Cancel check').listeners.click();
+   else timer();
+   await pending;
+   assert.equal(signal.aborted,true);assert.equal(button.disabled,false);
+   assert.match(f.nodes.find(n=>n.tag==='p').textContent,({timeout:/timed out/,cancel:/cancelled/,edit:/text changed/})[cause]);
+   panel.close();
+ }
+});
+
+test('preview and posted chunks agree after filtering quotes, signature and Unicode',async()=>{
+ const f=writingPanelFixture(),panel=f.open(),parts=[];
+ const text='Caffè ☕ + & = 😀\r\n'.repeat(1300);
+ f.content.body.textContent='> private\r\n'+text+'-- \r\nsignature';
+ f.native.fetch=async(_,opts)=>{
+   const params=new URLSearchParams(opts.body);
+   parts.push(params.get('text'));
+   return {ok:true,json:async()=>({matches:[]})};
+ };
+ f.nodes.find(n=>n.textContent==='Preview text').listeners.click();
+ const preview=f.nodes.find(n=>n.tag==='pre').textContent;
+ assert.equal(preview,text);
+ assert.equal(parts.length,0);
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ assert.ok(parts.length>1);
+ assert.equal(parts.join(''),preview);
+ panel.close();
+});
+
+test('S/MIME confirmation is per check and a late encryption change stops later chunks',async()=>{
+ const f=writingPanelFixture(),panel=f.open();
+ const secure={requireEncryptMessage:true};
+ f.native.gMsgCompose.compFields={composeSecure:secure};
+ const check=f.nodes.find(n=>n.textContent==='Check').listeners.click;
+ let prompts=0;
+ f.doc.defaultView.confirm=()=>++prompts===1;
+ await check();await check();
+ assert.equal(prompts,2);
+ assert.equal(f.sends(),1);
+ secure.requireEncryptMessage=false;
+ f.content.body.textContent='hello '.repeat(5000);
+ let requests=0;
+ await assert.rejects(f.ctx.checkLanguageToolText(f.native,async()=>{
+   requests++;
+   return {ok:true,json:async()=>({matches:[]})};
+ },undefined,'it',undefined,async()=>{if(requests)secure.requireEncryptMessage=true}),/confirmation/);
+ assert.equal(requests,1);
+ panel.close();
+});
+
+test('switching editors with identical text invalidates preview and in-flight results',async()=>{
+ const f=writingPanelFixture(),panel=f.open();
+ const swap=()=>{f.native.GetCurrentEditorElement=()=>({contentDocument:{body:{...f.content.body}}})};
+ f.nodes.find(n=>n.textContent==='Preview text').listeners.click();
+ const original=f.native.GetCurrentEditorElement;
+ swap();
+ await f.nodes.find(n=>n.textContent==='Check').listeners.click();
+ assert.equal(f.sends(),0);
+ f.native.GetCurrentEditorElement=original;
+ await assert.rejects(f.ctx.checkLanguageToolText(f.native,async()=>{
+   swap();return {ok:true,json:async()=>({matches:[]})};
+ }),/changed/);
+ panel.close();
+});
+
+test('corrections drop overlapping suggestions and shift later offsets by UTF-16 length',()=>{
+ const body={textContent:'a bad end'};
+ const content={body,createRange:()=>({setStart(){},setEnd(){}})};
+ let depth=0;
+ const editor={selection:{removeAllRanges(){},addRange(){}},beginTransaction(){depth++},endTransaction(){depth--},
+   insertText(value){body.textContent=body.textContent.replace('bad',value)}};
+ const native={gMsgCompose:{editor},GetCurrentEditor:()=>editor,
+   GetCurrentEditorElement:()=>({contentDocument:content,contentWindow:{focus(){}}})};
+ const match={offset:2,length:3,replacements:['good😀']},later={offset:6,length:3,replacements:['last']};
+ const first={offset:0,length:1};
+ const session={content,text:body.textContent,matches:[first,match,{offset:4,length:3},later]};
+ scope.applyLanguageToolCorrection(native,session,match,'good😀');
+ assert.deepEqual(session.matches,[first,later]);
+ assert.equal(later.offset,body.textContent.indexOf('end'));
+ assert.equal(depth,0);
+ editor.insertText=()=>{};
+ assert.throws(()=>scope.applyLanguageToolCorrection(native,session,later,'last'),/editor changed/);
+ assert.equal(session.matches.length,0);
+ assert.equal(depth,0);
+});
+
+test('cancelling a queued check unlocks its panel before another composer gets capacity',async()=>{
+ const f=writingPanelFixture(),panel=f.open();
+ let now=0,release;
+ f.ctx.Date={now:()=>now};
+ f.ctx.setTimeout=(fn,ms)=>{release=()=>{now+=ms;fn()};return 1};
+ f.ctx.clearTimeout=()=>{};
+ const reserve=f.ctx.reserveLanguageToolRequest;
+ for(let i=0;i<4;i++)await reserve('x'.repeat(18000));
+ const order=[];
+ const first=reserve('first').then(()=>order.push('first'));
+ await new Promise(setImmediate);
+ assert.equal(typeof release,'function');
+ const button=f.nodes.find(n=>n.textContent==='Check');
+ const pending=button.listeners.click();
+ const last=reserve('last').then(()=>order.push('last'));
+ assert.equal(button.disabled,true);
+ f.nodes.find(n=>n.textContent==='Cancel check').listeners.click();
+ await new Promise(setImmediate);
+ assert.equal(button.disabled,false,'cancel must unlock before the quota timer fires');
+ assert.match(f.nodes.find(n=>n.tag==='p').textContent,/cancelled/);
+ assert.equal(now,0);
+ assert.deepEqual(order,[]);
+ release();
+ await Promise.all([first,pending,last]);
+ assert.equal(now,61000);
+ assert.deepEqual(order,['first','last']);
+ assert.equal(f.sends(),0);
+ assert.equal(vm.runInContext('languageToolRequestTimes.length',f.ctx),2);
+ await button.listeners.click();
+ assert.equal(f.sends(),1);
+ panel.close();
+});
