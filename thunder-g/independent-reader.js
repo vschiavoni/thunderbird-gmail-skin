@@ -32,10 +32,21 @@ function conversationDateText(date,locale,now=new Date()) {
   return age?`${base} (${age})`:base;
 }
 
-function independentAddressList(value,parser){
+function independentAddressList(value,parser,emailsOnly=false){
   if(!value)return [];
-  try{return Array.from(parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value))).map(item=>({name:item.name || item.email || '',email:item.email || ''}));}
-  catch(_){return [{name:String(value),email:''}];}
+  try{
+    const parsed=parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value));
+    // The index only needs mailboxes. Avoid copying native arrays, allocating
+    // display names and mapping the same list a second time for each header.
+    if(emailsOnly && parsed.length===1 && parsed[0])return [(parsed[0].email || '').toLowerCase()];
+    const items=Array.isArray(parsed) ? parsed : Array.from(parsed);
+    const addresses=[];
+    for(const item of items){
+      const email=item.email || '';
+      addresses.push(emailsOnly ? email.toLowerCase() : {name:item.name || email,email});
+    }
+    return addresses;
+  }catch(_){return emailsOnly ? [''] : [{name:String(value),email:''}];}
 }
 function independentUniqueAddresses(value,parser){
   const seen=new Set();
@@ -389,9 +400,12 @@ function consecutiveConversationRows(view,anchor,index,parser){
     return result;
   }catch(_){return [];}
 }
+function independentSingleMailbox(value,parser){
+  const addresses=independentAddressList(value,parser,true);
+  return addresses.length===1 && addresses[0].includes('@') ? addresses[0] : '';
+}
 function independentAddressesForRun(header,parser){
-  const addresses=independentAddressList(header.author || header.mime2DecodedAuthor,parser);
-  return addresses.length===1 && addresses[0].email.includes('@') ? addresses[0].email.toLowerCase() : '';
+  return independentSingleMailbox(header.author || header.mime2DecodedAuthor,parser);
 }
 
 function independentFolderThread(header) {
@@ -422,10 +436,10 @@ async function resolveSelectedConversations(win,selected,anchor=null){
     const results=await Promise.all(seeds.map(async h=>{
       const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
       const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
-      const result=await lookup.get(h).promise;
+      const result=await lookup.get(h,{requireComplete:true}).promise;
       return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
     })),messages=new Map();
-    for(const result of results)for(const h of result)messages.set(h.messageId || independentMessageKey(h),h);
+    for(const result of results)for(const h of result)messages.set(independentMessageKey(h),h);
     return [...messages.values()];
   }finally{lookup.close();}
 }
@@ -720,20 +734,37 @@ async function clearAllConversationCaches(){
 // Missing References must not force a mailbox scan for every visible message.
 function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentRepliesEnabled() && conversationCacheSize>0 ? getReplyDiskStore() : null){
   let folders=new Map(),generation=0;
-  function key(header){
-    const sender=independentAddressesForRun(header,parser);
-    const recipients=independentAddressList(header.recipients || '',parser).map(a=>a.email.toLowerCase()).sort();
-    return sender && recipients.length ? JSON.stringify([replyMailboxBucket(sender),recipients,replySubject(header)]) : null;
+  // Reuse parsed addresses only within a scan. Live lookups always recheck
+  // current headers, and a folder with unique senders cannot grow this memo.
+  function key(header,memo){
+    const from=header.author || header.mime2DecodedAuthor;
+    let bucket=memo?.senders.get(from);
+    if(bucket===undefined){
+      const sender=independentSingleMailbox(from,parser);
+      if(!sender)return null;
+      bucket=replyMailboxBucket(sender);
+      if(memo && memo.senders.size<256)memo.senders.set(from,bucket);
+    }
+    const to=header.recipients || '';
+    let recipients=memo?.recipients.get(to);
+    if(!recipients){
+      recipients=independentAddressList(to,parser,true);
+      if(recipients.length>1)recipients.sort();
+      if(!recipients.length)return null;
+      if(memo && memo.recipients.size<256)memo.recipients.set(to,recipients);
+    }
+    return JSON.stringify([bucket,recipients,replySubject(header)]);
   }
   // Keep numeric keys in native folders. Resolve only matching rows on demand.
-  function update(state,header,remove=false){
+  function update(state,header,remove=false,memo=null){
     const id=header.messageKey;
     if(id==null)throw new Error('Missing message key');
     const old=state.keys.get(id);
     if(old!==undefined){
-      const group=state.groups.get(old);
-      group.delete(id);
-      if(!group.size)state.groups.delete(old);
+      const group=old.members;
+      if(Array.isArray(group))group.splice(group.indexOf(id),1);
+      else group.delete(id);
+      if((group.length ?? group.size)===0)state.groups.delete(old.name);
       state.keys.delete(id);
     }
     state.signatures?.delete(id);
@@ -746,19 +777,28 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(hit && hit[0]===signature){
         name=hit[1];replyIndexHits++;
       }else{
-        const live=key(header);
+        const live=key(header,memo);
         if(!live)return;
         name=replyFingerprint(live);
         state.dirty=true;
       }
       state.signatures.set(id,signature);
     }else{
-      name=key(header);
+      name=key(header,memo);
       if(!name)return;
     }
-    if(!state.groups.has(name))state.groups.set(name,new Map());
-    state.groups.get(name).set(id,state.lookup ? id : header);
-    state.keys.set(id,name);
+    // Small native groups need only a few keys. Promote larger groups to
+    // keep deletions bounded even for a mailbox full of identical subjects.
+    let group=state.groups.get(name);
+    if(!group){
+      group={name,members:state.lookup ? [id] : new Map().set(id,header)};
+      state.groups.set(name,group);
+    }else if(Array.isArray(group.members)){
+      // Allocate a pair directly, without spare capacity for future pushes.
+      group.members=group.members.length===1 ? [group.members[0],id] : new Set([...group.members,id]);
+    }else if(state.lookup)group.members.add(id);
+    else group.members.set(id,header);
+    state.keys.set(id,group);
   }
   function persist(uri,state){
     if(!state.disk || state.timer!=null || state.keys.size>50000)return;
@@ -768,7 +808,7 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       try{
         for(const [id,bucket] of state.keys){
           if(folders.get(uri)!==state || version!==state.version)return;
-          rows.push(id,state.signatures.get(id),bucket);
+          rows.push(id,state.signatures.get(id),bucket.name);
           if(rows.length%6000===0)await new Promise(resolve=>win.setTimeout(resolve,0));
         }
         if(folders.get(uri)===state && version===state.version)await state.disk.write(uri,rows);
@@ -790,11 +830,12 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(folders.get(folder.URI)!==state)return;
       // Warm rows only need a fingerprint check. Keep a time budget even
       // when a folder or machine is slower than expected.
+      const memo={senders:new Map(),recipients:new Map()};
       const batch=state.saved?.size ? 500 : 100;
       sliceStart=Date.now();
       for(const candidate of folder.messages){
         if(state.generation!==generation || folders.get(folder.URI)!==state)return;
-        update(state,candidate);
+        update(state,candidate,false,memo);
         if(++visited%batch===0 || Date.now()-sliceStart>=4){
           await new Promise(resolve=>win.setTimeout(resolve,0));
           sliceStart=Date.now();
@@ -839,7 +880,7 @@ function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentReplie
       if(folders.get(folder.URI)!==state)return [];
       const group=[],alternates=[],date=header.dateInSeconds;
       const sender=independentAddressesForRun(header,parser);
-      for(const value of state.groups.get(state.disk?replyFingerprint(wanted):wanted)?.values() || []){
+      for(const value of state.groups.get(state.disk?replyFingerprint(wanted):wanted)?.members.values() || []){
         try{
           const candidate=state.lookup ? state.lookup(value) : value;
           if(!candidate || (state.lookup && (candidate.messageKey!==value || key(candidate)!==wanted)))continue;
@@ -952,9 +993,11 @@ function conversationDependencies(messages){
 }
 function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=300000){
   const entries=new Map();let closed=false;
-  function clear(){for(const entry of entries.values())entry.job.cancel?.();entries.clear();}
+  // Evicting an archive lookup must not resolve it with a partial thread.
+  function cancelUnused(entry){if(!entry.requireComplete)entry.job.cancel?.();}
+  function clear(){for(const entry of entries.values())cancelUnused(entry);entries.clear();}
   return {
-    get(header,context){
+    get(header,context,{requireComplete=false}={}){
       const key=JSON.stringify([independentMessageKey(header),context]);
       let entry=entries.get(key);
       if(entry && entry.expires<=now()){entries.delete(key);entry=null;}
@@ -967,7 +1010,7 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
       if(!entry){
         if(limit===0 && !closed)return {...resolve(header),cached:null};
         if(closed)return {promise:Promise.resolve({messages:[header],indexed:false}),cancel(){}};
-        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);victim.job.cancel?.();}
+        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);cancelUnused(victim);}
         const job=resolve(header),item={job,result:null,expires:Infinity};entry=item;entries.set(key,item);
         item.promise=job.promise.then(result=>{
           if(entries.get(key)===item && result.messages.length<=200){
@@ -978,6 +1021,7 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
           return result;
         },error=>{if(entries.get(key)===item)entries.delete(key);throw error;});
       }
+      if(requireComplete)entry.requireComplete=true;
       // Results are caller-owned: the reader enriches its array after resolving.
       const copy=result=>({...result,messages:result.messages.slice()});
       return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),
@@ -1008,8 +1052,13 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
 var sharedConversationLookups=new WeakMap();
 var conversationCacheSize=200,activeConversationCaches=new Set();
 function setConversationCacheSize(value){
+  const previous=conversationCacheSize;
   conversationCacheSize=Number.isInteger(value) && value>=0 && value<=1000?value:200;
-  for(const cache of activeConversationCaches)cache.setLimit(conversationCacheSize);
+  for(const cache of activeConversationCaches){
+    cache.setLimit(conversationCacheSize);
+    // Rebuild with the current disk policy, discarding queued snapshots.
+    if((previous===0)!==(conversationCacheSize===0))cache.resetReplyIndex?.();
+  }
 }
 function conversationCacheStats(){
   let cached=0,pending=0;
@@ -1036,6 +1085,7 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     const invalidate=()=>{cache.invalidate();sent.invalidate?.();replies.invalidate();};
     cache.clearAll=invalidate;
     cache.indexSize=()=>replies.size();
+    cache.resetReplyIndex=()=>replies.invalidate();
     function changed(removed=[],added=[],destination=null){
       try{
         const gone=Array.from(removed),incoming=Array.from(added),all=[...gone,...incoming];
@@ -1099,8 +1149,8 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     getSentCandidates(folders) {
       return state.sent.get(folders);
     },
-    get(header) {
-      return state.cache.get(header, win.gFolder?.URI || '');
+    get(header,options) {
+      return state.cache.get(header, win.gFolder?.URI || '',options);
     },
     close() {
       if (released) return;
@@ -1249,7 +1299,8 @@ function installIndependentMessageActions(frame,header,isCurrent,runCommand){
   }
   if(popup && doc.createXULElement){
     const before=popup.firstChild;
-    for(const [label,command] of [['Reply','cmd_replySender'],['Reply all','cmd_replyall'],['Forward','cmd_forwardInline']]){
+    for(const [label,command] of [['Reply','cmd_replySender'],['Reply all','cmd_replyall'],['Forward','cmd_forwardInline'],
+      ['Mark as unread from here','markUnreadFromHere']]){
       const item=doc.createXULElement('menuitem');
       item.id='gm-message-'+command;gmBindAction(item,'label',gmText(label),true);
       bind(item,command);popup.insertBefore(item,before);items.push(item);
@@ -1377,7 +1428,7 @@ function observeReaderFooter(win, host, conversation, actions) {
   return observer;
 }
 
-function installIndependentReader(win) {
+function installIndependentReader(win, returnToList) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
   let stopProgress=null;
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
@@ -1731,7 +1782,28 @@ function installIndependentReader(win) {
       gmBindValue(status,'title',()=>gmText('Waiting for the saved Sent copy before applying labels.'));
     }
   }
+  async function markUnreadFromHere(target) {
+    const token=ticket;
+    try {
+      // The local cards can be interactive before Sent and related roots arrive.
+      if(resolving)await query.promise;
+      if(closed || token!==ticket || host.hidden)return;
+      const key=independentMessageKey(target);
+      const start=currentHeaders.findIndex(header=>independentMessageKey(header)===key);
+      if(start<0)return;
+      // currentHeaders is chronological and includes collapsed cards without frames.
+      stopConversationReadTimers(frames);
+      runConversationContextAction(win,'cmd_markAsUnread',currentHeaders.slice(start));
+      returnToList();
+    } catch(error) {
+      if(closed || token!==ticket || host.hidden)return;
+      console.error(error);
+      status.hidden=false;
+      gmBindValue(status,'textContent',()=>gmText('Could not mark messages as unread. Try again.'));
+    }
+  }
   function runCommand(command,target=actionHeader) {
+    if(command==='markUnreadFromHere')return markUnreadFromHere(target);
     if(typeof inlineReplyEnabled!=='undefined' && inlineReplyEnabled && ['cmd_replySender','cmd_replyall','cmd_forwardInline'].includes(command)) {
       let composer=inlineComposeControllers.get(win);
       if(!composer){composer=createInlineComposeDeck(win);inlineComposeControllers.set(win,composer);}
@@ -1956,7 +2028,10 @@ function installIndependentReader(win) {
       if(bytes>2*1024*1024)return false;
       const card=messageCards.get(header),body=card?.children[1];
       if(body?.getAttribute('data-gm-loading')==='')return false;
-      if(card?.getAttribute('data-expanded')!==null && card?.getAttribute('data-expanded')!==undefined && !frames.has(independentMessageKey(header)))return false;
+      // A completed read can leave earlier cards expanded. Reusing that layout
+      // would reopen them even though only the newest reply should be open.
+      if(card?.getAttribute('data-expanded')!=null &&
+         (header!==actionHeader || !frames.has(independentMessageKey(header))))return false;
     }
     return warmSignature()!==null;}catch(_){return false;}
   }

@@ -595,3 +595,45 @@ test('pending read style rolls back on asynchronous rejection without changing t
  assert.equal(attrs.size,0);assert.equal(headers[0].isRead,false);
  assert.match(notices[0].text,/Could not/);
 });
+
+test('duplicate move notifications cannot confirm a partial archive',()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_archive',headers,()=>{});
+ assert.equal(local.confirmMailMove(win,[headers[0],headers[0]]),false);
+ assert.equal(notices.length,0);
+ assert.equal(local.confirmMailMove(win,headers),true);
+});
+
+test('archive aborts the entire batch when a selected key is reused during lookup',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.Ci={nsMsgFolderFlags:{Inbox:1}};
+ const folder=headers[0].folder;
+ folder.isSpecialFolder=()=>true;
+ folder.getMsgHdr=key=>headers[key];
+ const archived=[];
+ local.archiveHeaders=(_,items)=>archived.push(...items);
+ let finish;
+ local.resolveSelectedConversations=()=>new Promise(resolve=>finish=resolve);
+ const pending=local.archiveInboxSelection(win,headers.slice());
+ headers[0]={...headers[0],messageId:'new'};
+ finish(headers);
+ await pending;
+ assert.equal(archived.length,0);
+ assert.equal(notices.length,1);
+});
+
+test('archive uses fresh Inbox headers once and skips discovered Sent and Archive copies',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.Ci={nsMsgFolderFlags:{Inbox:1}};
+ const folder=headers[0].folder,live=headers.map(h=>({...h}));
+ folder.isSpecialFolder=flag=>flag===1;
+ folder.getMsgHdr=key=>live[key];
+ const archived=[];
+ local.archiveHeaders=(_,items)=>archived.push(...items);
+ const copies=['sent','archive'].map(URI=>({...headers[1],folder:{URI,isSpecialFolder:()=>false}}));
+ await local.archiveInboxSelection(win,[headers[0]],[...headers,...copies,headers[1]]);
+ assert.equal(archived.length,2);
+ assert.equal(archived[0],live[0]);
+ assert.equal(archived[1],live[1]);
+ assert.equal(notices.length,0);
+});

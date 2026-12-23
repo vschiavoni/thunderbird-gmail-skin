@@ -82,7 +82,7 @@ function readerFixture({photo=null,tagged=false,verifyIndependentDkim,snooze,per
     MutationObserver:class{constructor(fn){this.fn=fn;this.disconnected=false;mutations.push(this)}observe(){}disconnect(){this.disconnected=true}},
     requestAnimationFrame(fn){animationFrames.set(++seq,fn);return seq},cancelAnimationFrame:id=>animationFrames.delete(id),
     setTimeout(fn){timers.set(++seq,fn);return seq},clearTimeout:id=>timers.delete(id)};
-  const reader=scope.installIndependentReader(win),anchor=message(1,'a');anchor.tagged=tagged;
+  const reader=scope.installIndependentReader(win,()=>reader.hide(false)),anchor=message(1,'a');anchor.tagged=tagged;
   const prepare=header=>{header.folder.getUriForMsg=h=>`mailbox://${h.folder.URI}/${h.messageKey}`;return header};prepare(anchor);
   const conversation=layout.children[0].shadow.children[1],cards=conversation.children.find(node=>node.className==='cards'),actions=conversation.children.find(node=>node.className==='actions');
   const flush=()=>{const pending=[...animationFrames.values()];animationFrames.clear();for(const fn of pending)fn()};
@@ -1664,7 +1664,7 @@ test('message actions popup escapes hidden toolbar and restores its original pos
  const controller=scope.installIndependentMessageActions({contentDocument:doc},{},()=>true,()=>{});
  assert.notEqual(popup.parentNode,hiddenToolbar);
  assert.equal(popup.parentNode.parentNode,root,'popup stays in the native message document outside the hidden toolbar');
- assert.equal(popup.children.length,5,'reply actions augment the original native menu');
+ assert.equal(popup.children.length,6,'message actions augment the original native menu');
  controller.close();
  assert.equal(popup.parentNode,hiddenToolbar);assert.deepEqual(hiddenToolbar.children,[popup,next]);
  assert.deepEqual(popup.children,[nativeEntry]);assert.equal(root.children.length,0);assert.equal(hidden,1);
@@ -2058,14 +2058,14 @@ test('persistent reply hints skip parsing unchanged headers but verify changed a
  const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
  const folder={URI:'secret-inbox',messages:[],getMsgHdr(i){return this.messages.find(h=>h.messageKey===i)}};
  for(let i=0;i<1000;i++){
-   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user@example.org';h.recipients='me@example.org';
+   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user'+(i<3?0:i)+'@example.org';h.recipients='me'+(i<3?0:i)+'@example.org';
    h.mime2DecodedSubject='Re: secret '+(i<2?0:i);folder.messages.push(h);
  }
  const anchor=folder.messages[0];
  const make=store=>s.createHeaderlessReplyIndex(win,parser,()=>store);
  let store=s.createReplyDiskStore(io,'cache'),index=make(store);
  assert.equal((await index.get(anchor)).length,2);
- assert.ok(parses>=2000);await timers.shift()();index.close();
+ assert.ok(parses>=1996,'cold scan parses distinct addresses');await timers.shift()();index.close();
  assert.doesNotMatch(JSON.stringify(files.get('cache')),/secret|example/);
  store=s.createReplyDiskStore(io,'cache');index=make(store);parses=0;
  folder.messages[2].mime2DecodedSubject=anchor.mime2DecodedSubject;
@@ -2091,4 +2091,158 @@ test('interface zoom does not inflate message heights twice',async()=>{
  await f.reader.open(f.anchor);
  const frame=f.browsers[0];frame.pane.fullZoom=2;f.loaded(frame);
  assert.equal(frame.style.blockSize,'1316px');f.reader.close();
+});
+
+test('bulk archive waits for evicted lookups and preserves matching IDs across accounts',async()=>{
+ const s=context({MailServices:{headerParser:null}});
+ s.setConversationCacheSize(1);
+ const selected=[message(1,'a','account-a'),message(2,'b','account-b')];
+ const replies=selected.map(h=>message(3,'shared',h.folder.URI));
+ const finish=[];
+ s.independentConversation=(win,h)=>{
+   let resolve;
+   const promise=new Promise(done=>resolve=done);
+   finish.push(()=>resolve({messages:[h,replies[selected.indexOf(h)]]}));
+   return {promise,cancel:()=>resolve({messages:[h]})};
+ };
+ const pending=s.resolveSelectedConversations({},selected);
+ finish.forEach(done=>done());
+ const messages=await pending;
+ assert.deepEqual(Array.from(messages,h=>h.folder.URI+'#'+h.messageKey).sort(),
+   ['account-a#1','account-a#3','account-b#2','account-b#3']);
+});
+
+test('zero cache size stops writes from already built reply indexes',async()=>{
+ const s=context({MailServices:{headerParser:{parseDecodedHeader:email=>[{email}]}}});
+ const timers=[],writes=[];
+ s.persistentRepliesEnabled=()=>true;
+ s.getReplyDiskStore=()=>({read:async()=>new Map(),write:async uri=>writes.push(uri)});
+ const h=message(1,'one');h.author='a@example.org';h.recipients='b@example.org';
+ h.folder.messages=[h];h.folder.getMsgHdr=()=>h;
+ const lookup=s.acquireConversationLookups({setTimeout(fn,ms){if(ms===0)return setImmediate(fn);timers.push(fn)}});
+ await lookup.get(h).promise;
+ assert.equal(timers.length,1);
+ s.setConversationCacheSize(0);
+ await timers.shift()();
+ assert.deepEqual(writes,[]);
+ lookup.close();
+});
+
+test('reply index reuses repeated addresses during a scan but validates live headers',async()=>{
+ const s=context(),rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ let parses=0;
+ const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
+ for(let i=0;i<1000;i++)rows.push({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',
+   mime2DecodedSubject:'Re: topic '+Math.floor(i/2)});
+ const index=s.createHeaderlessReplyIndex({setTimeout:setImmediate},parser);
+ const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+ assert.deepEqual(await ids(),[0,1]);
+ assert.ok(parses<20,'the scan should reuse both sender and recipient parsing');
+ rows[1].recipients='other@test';
+ assert.deepEqual(await ids(),[0],'a reused key must be checked against its current recipients');
+ index.close();
+});
+
+test('reply index keeps order through group growth, deletion, key reuse and empty groups',async()=>{
+ for(const native of [true,false]){
+   const s=context(),rows=[],folder={URI:'inbox',messages:rows};
+   if(native)folder.getMsgHdr=k=>rows[k];
+   const index=s.createHeaderlessReplyIndex({setTimeout},{parseDecodedHeader:email=>[{email}]});
+   const make=i=>({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',mime2DecodedSubject:'Re: A'});
+   const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+   rows.push(make(0));
+   assert.deepEqual(await ids(),[0]);
+   for(let i=1;i<=2;i++){rows[i]=make(i);index.change(rows[i]);}
+   assert.deepEqual(await ids(),[0,1,2]);
+   rows[1].mime2DecodedSubject='Re: B';index.change(rows[1]);
+   assert.deepEqual(await ids(),[0,2]);
+   for(const row of rows)index.change(row,true);
+   assert.deepEqual(await ids(),[]);
+   index.change(rows[2]);index.change(rows[0]);
+   assert.deepEqual(await ids(),[2,0]);
+   index.change(rows[2],true);
+   assert.deepEqual(await ids(),[0]);
+   index.close();
+ }
+});
+
+test('address-only parsing handles native lists, multiple recipients and invalid senders',async()=>{
+ const s=context(),parser={parseEncodedHeader(value){
+   if(value==='invalid')throw Error('bad header');
+   return new Set(value.split(',').map(email=>({name:'Display',email})));
+ }};
+ const rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ for(const [author,recipients] of [['A@test','B@test,C@test'],['a@test','c@test,b@test'],
+   ['a@test','b@test'],['invalid','b@test,c@test'],['a@test,d@test','b@test,c@test']]){
+   const i=rows.length;
+   rows.push({...message(i,String(i)),folder,author,recipients,mime2DecodedSubject:'Re: A'});
+ }
+ const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+ assert.deepEqual(Array.from(await index.get(rows[0]),h=>h.messageKey),[0,1]);
+ assert.equal(s.independentAddressList('A@test',parser)[0].name,'Display');
+ assert.equal(s.independentAddressList('invalid',parser)[0].name,'invalid');
+ index.close();
+});
+
+test('mark unread from a card persists the chronological suffix across folders and leaves the reader',async()=>{
+  for(const [start,prior] of [[4,[]],[2,[]],[1,[]],[4,[2]]]){
+    const f=readerFixture();
+    for(const file of ['reading','context-menu','inbox']){
+      vm.runInContext(fs.readFileSync('thunder-g/'+file+'.js','utf8'),f.scope);
+    }
+    const messages=[f.anchor,...[2,3,4].map(i=>f.prepare(message(i,'id'+i,i===3?'sent':'inbox')))];
+    const writes=[];
+    for(const header of messages){
+      header.isRead=!prior.includes(header.messageKey);
+      header.folder.markMessagesRead=(batch,read)=>{
+        for(const item of batch){
+          assert.equal(item.folder,header.folder);
+          writes.push(item.messageKey);
+          item.isRead=read;
+        }
+      };
+    }
+    const reverse=messages.slice().reverse();
+    const thread={numChildren:4,getChildHdrAt:i=>reverse[i]};
+    f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>thread};
+    await f.reader.open(f.anchor);
+    const card=f.cards.children[start-1];
+    if(prior.length){f.loaded();f.flush();}
+    if(start!==4)card.children[0].children[0].emit('click',{});
+    const browser=f.browsers.at(-1);
+    f.loaded(browser);
+    let cancelled=false;
+    browser.contentWindow.ClearPendingReadTimer=()=>{cancelled=true};
+    const item=browser.messageMenu.children.find(node=>node.id==='gm-message-markUnreadFromHere');
+    assert.equal(item.getAttribute('label'),'Mark as unread from here');
+    item.emit('command',{preventDefault(){},stopImmediatePropagation(){}});
+    assert.deepEqual(writes,[1,2,3,4].slice(start-1));
+    assert.ok(cancelled);
+    assert.equal(f.layout.classList.contains('gm-independent-open'),false);
+    assert.deepEqual(messages.filter(h=>!h.isRead).map(h=>h.messageKey),[...prior,...writes]);
+    const view={getThreadContainingIndex:()=>thread};
+    assert.equal(f.scope.threadPreviewHeader(view,0,f.anchor),messages[(prior[0] || start)-1]);
+    f.reader.close();
+  }
+});
+
+test('immediate reopen after reading the last two replies shows only the newest card',async()=>{
+  const f=readerFixture();
+  const messages=[f.anchor,f.prepare(message(2,'penultimate')),f.prepare(message(3,'latest'))];
+  messages.forEach((header,i)=>header.isRead=i===0);
+  f.anchor.folder.msgDatabase={getThreadContainingMsgHdr:()=>({numChildren:3,getChildHdrAt:i=>messages[i]})};
+  const expanded=()=>f.cards.children.map(card=>!card.children[1].hidden);
+  await f.reader.open(f.anchor);
+  assert.deepEqual(expanded(),[false,true,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[1]);
+  for(const header of messages.slice(1)){
+    f.loaded();f.flush();
+    assert.equal(f.loads.at(-1),'mailbox://inbox/'+header.messageKey);
+    header.isRead=true; // Thunderbird marks each displayed message read.
+  }
+  f.reader.hide(false);
+  await f.reader.open(f.anchor); // Before deferred cleanup or cache expiry.
+  assert.deepEqual(expanded(),[false,false,true]);
+  assert.equal(f.reader.getActiveMessage(),messages[2]);
+  f.reader.close();
 });

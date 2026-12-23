@@ -1183,6 +1183,14 @@
     "message": "Segna come già letto",
     "description": "Mark as read"
   },
+  "mark_unread_from_here": {
+    "message": "Segna come da leggere da qui",
+    "description": "Mark as unread from here"
+  },
+  "mark_unread_failed": {
+    "message": "Impossibile segnare i messaggi come da leggere. Riprova.",
+    "description": "Could not mark messages as unread. Try again."
+  },
   "mark_as_unread_5eeffe7": {
     "message": "Segna come da leggere",
     "description": "Mark as unread"
