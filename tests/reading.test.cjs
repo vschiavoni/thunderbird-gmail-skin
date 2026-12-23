@@ -539,3 +539,101 @@ test('mail undo uses the main-window controller and honors enabled state and lab
  let labels=0;vm.runInContext('globalThis.testLabelUndo=(win,fn)=>conversationActionUndos.set(win,fn);globalThis.clearLabelUndo=win=>conversationActionUndos.delete(win);',scope);
  scope.testLabelUndo(win,()=>{labels++;return true});assert.equal(scope.undoGmailMailAction(win),true);assert.equal(labels,1);assert.equal(calls.length,1,'label undo does not undo an unrelated move');scope.clearLabelUndo(win);
 });
+
+test('navigation verifies the saved row in constant time and recovers after a reorder',()=>{
+ let reads=0;
+ const view={rowCount:35000,getMsgHdrAt(i){reads++;return {messageKey:i,folder:{URI:'inbox'}}}};
+ const identity={key:34999,folderURI:'inbox'};
+ assert.equal(scope.messageViewIndex(view,identity,34999),34999);
+ assert.equal(reads,1);
+ identity.key=3;
+ assert.equal(scope.messageViewIndex(view,identity,34999),3);
+ identity.folderURI='sent';
+ assert.equal(scope.messageViewIndex(view,identity,3),-1);
+});
+
+function feedbackFixture(){
+ const local=require('./localization-context.cjs').createContext({});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/reading.js'),'utf8'),local);
+ const notices=[],frames=[];
+ local.showConversationActionNotice=(_win,text,undo)=>notices.push({text,undo});
+ const win={document:{getElementById:()=>null},requestAnimationFrame:fn=>frames.push(fn),setTimeout(){},clearTimeout(){}};
+ const folder={URI:'inbox',markMessagesRead(items,value){for(const h of items)h.isRead=value;}};
+ const headers=[false,true].map((isRead,messageKey)=>({folder,isRead,messageKey,messageId:String(messageKey)}));
+ return {local,win,frames,headers,notices};
+}
+test('read undo restores only changed flags and ignores subsequent selection',()=>{
+ const {local,win,frames,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>{headers[0].isRead=true});
+ frames.shift()();assert.equal(notices.length,1);
+ headers[1].isRead=false;notices[0].undo();
+ assert.equal(headers[0].isRead,false);assert.equal(headers[1].isRead,false);
+});
+test('mail feedback refuses stale undo, handles synchronous failures and suppresses obsolete frames',()=>{
+ const {local,win,frames,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>{headers[0].isRead=true});
+ let undos=0,top={};
+ const manager={numberOfUndoItems:1,peekUndoStack:()=>top,undoTransaction(){undos++}};
+ win.msgWindow={transactionManager:manager};
+ local.runWithMailFeedback(win,'cmd_archive',headers,()=>{manager.numberOfUndoItems++;top={}});
+ frames.shift()();assert.equal(notices.length,0);
+ assert.equal(local.confirmMailMove(win,[headers[0]]),false);
+ assert.equal(local.confirmMailMove(win,headers),true);
+ top={};assert.throws(notices[0].undo,/target changed/);assert.equal(undos,0);
+ assert.throws(()=>local.runWithMailFeedback(win,'cmd_deleteMessage',headers,()=>{throw Error('offline')}),/offline/);
+ assert.match(notices.at(-1).text,/Could not/);assert.equal(local.confirmMailMove(win,headers),false);
+});
+
+test('pending read style rolls back on asynchronous rejection without changing the header',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ const attrs=new Map(),row={_gmPreviewIdentity:{folderURI:'inbox',key:0},
+   setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+ win.document.getElementById=()=>({querySelectorAll:()=>[row]});
+ const result=local.runWithMailFeedback(win,'cmd_markAsRead',headers,()=>Promise.reject(Error('offline')));
+ assert.equal(attrs.get('data-gm-pending-read'),'true');
+ await assert.rejects(result,/offline/);
+ assert.equal(attrs.size,0);assert.equal(headers[0].isRead,false);
+ assert.match(notices[0].text,/Could not/);
+});
+
+test('duplicate move notifications cannot confirm a partial archive',()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.runWithMailFeedback(win,'cmd_archive',headers,()=>{});
+ assert.equal(local.confirmMailMove(win,[headers[0],headers[0]]),false);
+ assert.equal(notices.length,0);
+ assert.equal(local.confirmMailMove(win,headers),true);
+});
+
+test('archive aborts the entire batch when a selected key is reused during lookup',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.Ci={nsMsgFolderFlags:{Inbox:1}};
+ const folder=headers[0].folder;
+ folder.isSpecialFolder=()=>true;
+ folder.getMsgHdr=key=>headers[key];
+ const archived=[];
+ local.archiveHeaders=(_,items)=>archived.push(...items);
+ let finish;
+ local.resolveSelectedConversations=()=>new Promise(resolve=>finish=resolve);
+ const pending=local.archiveInboxSelection(win,headers.slice());
+ headers[0]={...headers[0],messageId:'new'};
+ finish(headers);
+ await pending;
+ assert.equal(archived.length,0);
+ assert.equal(notices.length,1);
+});
+
+test('archive uses fresh Inbox headers once and skips discovered Sent and Archive copies',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.Ci={nsMsgFolderFlags:{Inbox:1}};
+ const folder=headers[0].folder,live=headers.map(h=>({...h}));
+ folder.isSpecialFolder=flag=>flag===1;
+ folder.getMsgHdr=key=>live[key];
+ const archived=[];
+ local.archiveHeaders=(_,items)=>archived.push(...items);
+ const copies=['sent','archive'].map(URI=>({...headers[1],folder:{URI,isSpecialFolder:()=>false}}));
+ await local.archiveInboxSelection(win,[headers[0]],[...headers,...copies,headers[1]]);
+ assert.equal(archived.length,2);
+ assert.equal(archived[0],live[0]);
+ assert.equal(archived[1],live[1]);
+ assert.equal(notices.length,0);
+});

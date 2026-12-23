@@ -1864,6 +1864,326 @@ test('reply footer shadow appears only while its natural bottom is below the vie
   }
 });
 
+test('recent hits refresh expiry and eviction order, with opt-in session diagnostics',async()=>{
+ const s=context(),a=message(1,'one'),b=message(2,'two'),c=message(3,'three');
+ let now=0;
+ const cache=s.createConversationLookupCache(h=>({promise:Promise.resolve({messages:[h]})}),()=>now,2);
+ assert.equal(s.conversationCacheStats().diagnostics,false);
+ s.setConversationDiagnostics(true);
+ await cache.get(a).promise;await cache.get(b).promise;
+ now=299999;assert.ok(cache.get(a).cached);
+ await cache.get(c).promise;
+ now=300001;assert.ok(cache.get(a).cached);
+ assert.equal(cache.get(b).cached,null);
+ const stats=s.conversationCacheStats();
+ assert.equal(stats.hits,2);assert.equal(stats.misses,4);
+ s.setConversationDiagnostics(false);
+ assert.equal(s.conversationCacheStats().hits,0);
+ cache.close();
+});
+
+test('mail events preserve unrelated threads and invalidate physical, reference and subject matches',async()=>{
+ const s=context();let events;
+ const a=message(1,'one'),b=message(2,'two'),reply=message(3,'three','sent');
+ a.mime2DecodedSubject='Alpha';b.mime2DecodedSubject='Beta';reply.mime2DecodedSubject='Different';
+ reply.numReferences=1;reply.getStringReference=()=>'<one>';
+ s.independentConversation=(_,h)=>({promise:Promise.resolve({messages:[h]})});
+ const lease=s.acquireConversationLookups({}, {mfn:{addListener(l){events=l},removeListener(){}}});
+ await lease.get(a).promise;await lease.get(b).promise;
+ events.msgAdded(reply);
+ assert.ok(lease.get(b).cached);assert.equal(lease.get(a).cached,null);
+ await lease.get(a).promise;
+ reply.numReferences=0;reply.mime2DecodedSubject='Re: Alpha';
+ events.msgAdded(reply);
+ assert.equal(lease.get(a).cached,null);assert.ok(lease.get(b).cached);
+ await lease.get(a).promise;
+ events.msgsMoveCopyCompleted(true,[a],{URI:'archive'},[{...a,folder:{URI:'archive'}}]);
+ assert.equal(lease.get(a).cached,null);assert.ok(lease.get(b).cached);
+ events.msgsDeleted([b]);assert.equal(lease.get(b).cached,null);
+ lease.close();
+});
+
+test('incremental summary updates survive a cold scan, key changes, moves and explicit clear',async()=>{
+ const s=context();let scans=0,events;
+ const rows=new Map();
+ const folder={URI:'inbox',get messages(){scans++;return [...rows.values()]},getMsgHdr:k=>rows.get(k)};
+ function add(k){
+   const h={...message(k,String(k)),folder,author:'a@test',recipients:'b@test',mime2DecodedSubject:'Re: Topic'};
+   rows.set(k,h);return h;
+ }
+ for(let k=1;k<=101;k++)add(k);
+ const parser={parseDecodedHeader:email=>[{email}]};
+ s.independentConversation=(_,h,g,f,c,index)=>({promise:index.get(h).then(messages=>({messages}))});
+ const lease=s.acquireConversationLookups({setTimeout},{headerParser:parser,mfn:{addListener(l){events=l},removeListener(){}}});
+ const anchor=rows.get(1);
+ const ids=async()=>Array.from((await lease.get(anchor).promise).messages,h=>h.messageKey);
+ const cold=ids();
+ events.msgsDeleted([rows.get(101)]);
+ events.msgAdded(add(102));
+ const initial=await cold;
+ assert.ok(initial.includes(102));assert.ok(!initial.includes(101));
+ events.msgKeyChanged(102,add(103));
+ const changed=await ids();
+ assert.ok(changed.includes(103));assert.ok(!changed.includes(102));
+ events.msgsMoveCopyCompleted(true,[rows.get(103)],{URI:'archive'},[{...rows.get(103),folder:{URI:'archive'}}]);
+ assert.ok(!(await ids()).includes(103));assert.equal(scans,1);
+ s.clearConversationLookupCaches();await ids();assert.equal(scans,2);
+ lease.close();
+});
+
+test('shared conversation reports each source progressively without exposing partial cache hits',async()=>{
+ const s=context(),root=message(1,'a'),sent=message(2,'b','sent'),local=message(3,'c'),indexed=message(4,'d');
+ let finishSent,finishLocal,first,second;
+ const gloda={getMessageCollectionForHeader(_,l){first=l;}};
+ const query=s.independentConversation({setTimeout,clearTimeout},root,gloda,[{}],
+   {get:()=>new Promise(resolve=>finishSent=resolve)},{get:()=>new Promise(resolve=>finishLocal=resolve)});
+ const cache=s.createConversationLookupCache(()=>query);
+ const reader=cache.get(root),counts=[];
+ const stop=reader.subscribe(result=>{counts.push(result.messages.length);result.messages.length=0;});
+ finishSent([{header:sent,ids:['a','b']}]);await new Promise(setImmediate);
+ assert.deepEqual(counts,[2]);assert.equal(cache.get(root).cached,null);
+ const late=[];
+ const unsubscribe=cache.get(root).subscribe(r=>late.push(r.messages.length));
+ unsubscribe();
+ cache.invalidate();
+ first.onQueryCompleted({items:[{conversation:{getMessagesCollection(l){second=l;}}}]});
+ second.onQueryCompleted({items:[{folderMessage:indexed}]});
+ assert.deepEqual(counts,[2,3]);assert.deepEqual(late,[2]);
+ stop();finishLocal([local]);
+ assert.deepEqual(Array.from((await reader.promise).messages,m=>m.messageId),['a','b','c','d']);
+ assert.equal(cache.stats().cached,0);
+});
+test('failed reply recovery leaves Sent results available',async()=>{
+ const s=context(),a=message(1,'a'),b=message(2,'b','sent');
+ const query=s.independentConversation({},a,null,[{}],{get:async()=>[{header:b,ids:['a']}]},
+   {get:async()=>{throw Error('offline')}});
+ assert.equal((await query.promise).messages.length,2);
+});
+
+test('progressive cards retain the anchor viewer and keep conversation actions gated until final lookup',async()=>{
+ const f=readerFixture();
+ let resolve,progress;
+ f.scope.independentConversation=()=>({
+   promise:new Promise(done=>resolve=done),
+   subscribe(fn){progress=fn;return ()=>{progress=null;}}
+ });
+ const opening=f.reader.open(f.anchor);f.loaded();
+ const original=f.browsers[0],reply=f.prepare(message(2,'reply','sent'));
+ progress({messages:[f.anchor,reply]});
+ assert.equal(f.cards.children.length,2);
+ assert.equal(f.reader.isResolving(),true);
+ assert.equal(f.reader.getMessages().length,0);
+ assert.ok(f.actions.children.every(button=>button.disabled));
+ const last=f.prepare(message(3,'latest'));
+ resolve({messages:[f.anchor,reply,last],indexed:true});
+ await opening;
+ assert.equal(progress,null);
+ assert.equal(f.reader.getMessages().length,3);
+ assert.equal(f.browsers[0],original);assert.equal(f.loads.filter(uri=>uri==='mailbox://inbox/1').length,1);
+ assert.equal(f.reader.isResolving(),false);f.reader.close();
+});
+
+test('forwarded Outlook reply from a reversed mailbox joins only a corroborated Sent exchange',async()=>{
+ const s=context(),original=message(1,'original','inbox',1),sent=message(2,'sent','sent',250000),last=message(3,'last','inbox',268000);
+ const parser={parseEncodedHeader:value=>value.split(',').map(address=>{
+   const [,name,email]=address.trim().match(/^(.*) <(.*)>$/);
+   return {name,email};
+ })};
+ const folder={URI:'inbox',rootFolder:{URI:'account'},messages:[original,last],msgDatabase:{}};
+ original.folder=last.folder=folder;sent.folder.rootFolder=folder.rootFolder;
+ original.author='Smith Alex <alex.smith@work.example>';
+ original.recipients=last.recipients=sent.author='Casey Jones <casey@example.org>';
+ sent.recipients=original.author;
+ last.author='Alex Smith <smith.alex@personal.example>';
+ original.mime2DecodedSubject='Retour';sent.mime2DecodedSubject=last.mime2DecodedSubject='Re: Retour';
+ sent.numReferences=last.numReferences=1;
+ sent.getStringReference=()=>original.messageId;
+ last.getStringReference=()=>'forwarded@server.prod.outlook.com';
+ const lookup=async(anchor=last,items=[sent])=>{
+   const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+   const result=await s.independentConversation({setTimeout,clearTimeout},anchor,null,[sent.folder],
+     {get:async()=>items.map(header=>({header,ids:s.independentReferenceIds(header)}))},index).promise;
+   return Array.from(result.messages,h=>h.messageId);
+ };
+ assert.deepEqual(await lookup(),['original','sent','last']);
+ assert.deepEqual(await lookup(original),['original','sent','last']);
+ assert.deepEqual(await lookup(last,[]),['last']);
+ assert.deepEqual(await lookup(last,[sent,{...sent,messageId:'another',messageKey:4}]),['last']);
+ folder.msgDatabase.getMsgHdrForMessageID=()=>({messageId:'real-parent'});
+ assert.deepEqual(await lookup(),['last']);delete folder.msgDatabase.getMsgHdrForMessageID;
+ for(const patch of [{author:'Different Name <smith.alex@personal.example>'},{recipients:'Someone Else <other@example.org>'},
+   {dateInSeconds:400000},{ccList:'Another <other@example.org>'},{getStringReference:()=>'unrelated@example.org'}]){
+   const saved={...last};Object.assign(last,patch);
+   assert.deepEqual(await lookup(),['last']);delete last.ccList;Object.assign(last,saved);
+ }
+ const counts=s.createConversationCountCache(()=>({promise:Promise.resolve({messages:[original,sent]})}),()=>{});
+ counts.get(original);await new Promise(setImmediate);
+ assert.equal(counts.invalidateMessages([last])[0],original);
+ counts.close();
+});
+
+test('alternate reply joins a native Inbox pair even without Sent and deduplicates the Sent copy',async()=>{
+ const s=context(),root=message(303564,'root','inbox',100),mine=message(304423,'reply','inbox',256000),latest=message(304415,'latest','inbox',275000);
+ const parser={parseEncodedHeader:value=>{const [,name,email]=value.match(/^(.*) <(.*)>$/);return [{name,email}]}};
+ const folder={URI:'inbox',server:{key:'account'},messages:[root,latest,mine],
+   getMsgHdr(k){return this.messages.find(h=>h.messageKey===k)},
+   msgDatabase:{getThreadContainingMsgHdr(h){
+     const children=h===latest?[latest]:[root,mine];
+     return {numChildren:children.length,getChildHdrAt:i=>children[i]};
+   }}};
+ for(const h of folder.messages){h.folder=folder;h.mime2DecodedSubject='Retour';}
+ root.author=mine.recipients='Smith Alex <alex.smith@work.example>';
+ mine.author=root.recipients=latest.recipients='Casey Jones <casey@example.org>';
+ latest.author='Alex Smith <smith.alex@personal.example>';
+ mine.numReferences=latest.numReferences=1;
+ mine.getStringReference=()=>root.messageId;
+ latest.getStringReference=()=>'forwarded@server.prod.outlook.com';
+ const copy={...mine,folder:{URI:'sent',server:folder.server}};
+ for(const sent of [[],[copy]]){
+   const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+   for(const anchor of [latest,root]){
+     const result=await s.independentConversation({setTimeout,clearTimeout},anchor,null,
+       sent.length?[copy.folder]:[],{get:async()=>sent.map(header=>({header,ids:s.independentReferenceIds(header)}))},index).promise;
+     assert.deepEqual(Array.from(result.messages,h=>h.messageId),['root','reply','latest']);
+   }
+ }
+});
+
+test('persistent reply hints skip parsing unchanged headers but verify changed and deleted messages',async()=>{
+ const s=context(),files=new Map(),timers=[];
+ const io={stat:async()=>({size:10}),readJSON:async path=>files.get(path),
+   writeJSON:async(path,data)=>files.set(path,structuredClone(data)),remove:async path=>files.delete(path)};
+ const win={setTimeout(fn,ms){if(ms===0)return setImmediate(fn);timers.push(fn);return 1;}};
+ let parses=0;
+ const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
+ const folder={URI:'secret-inbox',messages:[],getMsgHdr(i){return this.messages.find(h=>h.messageKey===i)}};
+ for(let i=0;i<1000;i++){
+   const h=message(i,'secret-id'+i);h.folder=folder;h.author='user'+(i<3?0:i)+'@example.org';h.recipients='me'+(i<3?0:i)+'@example.org';
+   h.mime2DecodedSubject='Re: secret '+(i<2?0:i);folder.messages.push(h);
+ }
+ const anchor=folder.messages[0];
+ const make=store=>s.createHeaderlessReplyIndex(win,parser,()=>store);
+ let store=s.createReplyDiskStore(io,'cache'),index=make(store);
+ assert.equal((await index.get(anchor)).length,2);
+ assert.ok(parses>=1996,'cold scan parses distinct addresses');await timers.shift()();index.close();
+ assert.doesNotMatch(JSON.stringify(files.get('cache')),/secret|example/);
+ store=s.createReplyDiskStore(io,'cache');index=make(store);parses=0;
+ folder.messages[2].mime2DecodedSubject=anchor.mime2DecodedSubject;
+ folder.messages.splice(1,1);
+ assert.deepEqual(Array.from(await index.get(anchor),h=>h.messageKey),[0,2]);
+ assert.ok(parses<20,'unchanged messages skip parsing');
+ assert.equal(s.conversationCacheStats().reused,998);
+ index.invalidate();await store.clear();await timers.shift()();
+ assert.equal(files.size,0,'clear cannot be reversed by pending writes');
+});
+test('disk store ignores malformed or expired files and bounds folder retention',async()=>{
+ const s=context();let value={version:1,folders:[{folder:1,rows:null}]};
+ const io={stat:async()=>({size:50}),readJSON:async()=>value,writeJSON:async(_,data)=>{value=data}};
+ const store=s.createReplyDiskStore(io,'cache');
+ assert.equal((await store.read('missing')).size,0);
+ for(let i=0;i<6;i++)await store.write('folder'+i,[i,1,2]);
+ assert.equal(value.folders.length,4);assert.equal((await store.read('folder0')).size,0);
+ value.folders.at(-1).saved=0;
+ assert.equal((await s.createReplyDiskStore(io,'cache').read('folder5')).size,0);
+});
+test('interface zoom does not inflate message heights twice',async()=>{
+ const f=readerFixture();f.win.docShell={contentViewer:{fullZoom:2}};
+ await f.reader.open(f.anchor);
+ const frame=f.browsers[0];frame.pane.fullZoom=2;f.loaded(frame);
+ assert.equal(frame.style.blockSize,'1316px');f.reader.close();
+});
+
+test('bulk archive waits for evicted lookups and preserves matching IDs across accounts',async()=>{
+ const s=context({MailServices:{headerParser:null}});
+ s.setConversationCacheSize(1);
+ const selected=[message(1,'a','account-a'),message(2,'b','account-b')];
+ const replies=selected.map(h=>message(3,'shared',h.folder.URI));
+ const finish=[];
+ s.independentConversation=(win,h)=>{
+   let resolve;
+   const promise=new Promise(done=>resolve=done);
+   finish.push(()=>resolve({messages:[h,replies[selected.indexOf(h)]]}));
+   return {promise,cancel:()=>resolve({messages:[h]})};
+ };
+ const pending=s.resolveSelectedConversations({},selected);
+ finish.forEach(done=>done());
+ const messages=await pending;
+ assert.deepEqual(Array.from(messages,h=>h.folder.URI+'#'+h.messageKey).sort(),
+   ['account-a#1','account-a#3','account-b#2','account-b#3']);
+});
+
+test('zero cache size stops writes from already built reply indexes',async()=>{
+ const s=context({MailServices:{headerParser:{parseDecodedHeader:email=>[{email}]}}});
+ const timers=[],writes=[];
+ s.persistentRepliesEnabled=()=>true;
+ s.getReplyDiskStore=()=>({read:async()=>new Map(),write:async uri=>writes.push(uri)});
+ const h=message(1,'one');h.author='a@example.org';h.recipients='b@example.org';
+ h.folder.messages=[h];h.folder.getMsgHdr=()=>h;
+ const lookup=s.acquireConversationLookups({setTimeout(fn,ms){if(ms===0)return setImmediate(fn);timers.push(fn)}});
+ await lookup.get(h).promise;
+ assert.equal(timers.length,1);
+ s.setConversationCacheSize(0);
+ await timers.shift()();
+ assert.deepEqual(writes,[]);
+ lookup.close();
+});
+
+test('reply index reuses repeated addresses during a scan but validates live headers',async()=>{
+ const s=context(),rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ let parses=0;
+ const parser={parseDecodedHeader:email=>{parses++;return [{email}]}};
+ for(let i=0;i<1000;i++)rows.push({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',
+   mime2DecodedSubject:'Re: topic '+Math.floor(i/2)});
+ const index=s.createHeaderlessReplyIndex({setTimeout:setImmediate},parser);
+ const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+ assert.deepEqual(await ids(),[0,1]);
+ assert.ok(parses<20,'the scan should reuse both sender and recipient parsing');
+ rows[1].recipients='other@test';
+ assert.deepEqual(await ids(),[0],'a reused key must be checked against its current recipients');
+ index.close();
+});
+
+test('reply index keeps order through group growth, deletion, key reuse and empty groups',async()=>{
+ for(const native of [true,false]){
+   const s=context(),rows=[],folder={URI:'inbox',messages:rows};
+   if(native)folder.getMsgHdr=k=>rows[k];
+   const index=s.createHeaderlessReplyIndex({setTimeout},{parseDecodedHeader:email=>[{email}]});
+   const make=i=>({...message(i,String(i)),folder,author:'a@test',recipients:'b@test',mime2DecodedSubject:'Re: A'});
+   const ids=async()=>Array.from(await index.get(rows[0]),h=>h.messageKey);
+   rows.push(make(0));
+   assert.deepEqual(await ids(),[0]);
+   for(let i=1;i<=2;i++){rows[i]=make(i);index.change(rows[i]);}
+   assert.deepEqual(await ids(),[0,1,2]);
+   rows[1].mime2DecodedSubject='Re: B';index.change(rows[1]);
+   assert.deepEqual(await ids(),[0,2]);
+   for(const row of rows)index.change(row,true);
+   assert.deepEqual(await ids(),[]);
+   index.change(rows[2]);index.change(rows[0]);
+   assert.deepEqual(await ids(),[2,0]);
+   index.change(rows[2],true);
+   assert.deepEqual(await ids(),[0]);
+   index.close();
+ }
+});
+
+test('address-only parsing handles native lists, multiple recipients and invalid senders',async()=>{
+ const s=context(),parser={parseEncodedHeader(value){
+   if(value==='invalid')throw Error('bad header');
+   return new Set(value.split(',').map(email=>({name:'Display',email})));
+ }};
+ const rows=[],folder={URI:'inbox',messages:rows,getMsgHdr:k=>rows[k]};
+ for(const [author,recipients] of [['A@test','B@test,C@test'],['a@test','c@test,b@test'],
+   ['a@test','b@test'],['invalid','b@test,c@test'],['a@test,d@test','b@test,c@test']]){
+   const i=rows.length;
+   rows.push({...message(i,String(i)),folder,author,recipients,mime2DecodedSubject:'Re: A'});
+ }
+ const index=s.createHeaderlessReplyIndex({setTimeout},parser);
+ assert.deepEqual(Array.from(await index.get(rows[0]),h=>h.messageKey),[0,1]);
+ assert.equal(s.independentAddressList('A@test',parser)[0].name,'Display');
+ assert.equal(s.independentAddressList('invalid',parser)[0].name,'invalid');
+ index.close();
+});
+
 test('mark unread from a card persists the chronological suffix across folders and leaves the reader',async()=>{
   for(const [start,prior] of [[4,[]],[2,[]],[1,[]],[4,[2]]]){
     const f=readerFixture();

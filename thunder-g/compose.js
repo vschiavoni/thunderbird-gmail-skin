@@ -1006,7 +1006,7 @@ function createInlineCompose(win,hooks={}) {
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
   let restoreChrome=null,loadingTimer=null,inlineContainer=null,hasConversation=false,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
   let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,bodySheet=null,composeContentBridge=null;
-  let changeAutosave=null,attachmentDrop=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
+  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
   const main=win.browsingContext.topChromeWindow;
   function stopObserver(){if(observer){Services.obs.removeObserver(observer,'chrome-document-global-created');observer=null;}}
   function dispose(){
@@ -1016,6 +1016,7 @@ function createInlineCompose(win,hooks={}) {
     changeAutosave?.close();changeAutosave=null;
     sendStatus?.close();sendStatus=null;
     draftStatus?.close();draftStatus=null;floatingResize?.close();floatingResize=null;
+    composeZoom?.close();composeZoom=null;
     attachmentDrop?.close();attachmentDrop=null;
     attachmentPicker?.close();attachmentPicker=null;
     stopObserver();if(loadingTimer!==null)win.clearTimeout(loadingTimer);loadingTimer=null;
@@ -1588,6 +1589,7 @@ function createInlineCompose(win,hooks={}) {
             bodyReadyWatcher = null;
             bodySheet = styleComposeBody(native, true);
             attachmentDrop = installEmbeddedAttachmentDrop(native, panel);
+            composeZoom = installEmbeddedComposeZoom(main,native);
             const replyTo = native.gMsgCompose.compFields.replyTo || '',
               identity = native.gCurrentIdentity?.email;
             const replyRow = frame.contentDocument.getElementById('addressRowReply');

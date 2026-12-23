@@ -329,6 +329,10 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
           key=consecutiveConversationKey(header,MailServices.headerParser);
         }
       }catch(_){/* A recycled or non-container row may not have a header yet. */}
+      if(key && lastKey && key!==lastKey && run.length===1 && row.index===run[0].index+1 &&
+         adjacentReplyChain(view,run[0].index,row.index,MailServices.headerParser).length){
+        run.push(row);finish();lastKey=null;continue;
+      }
       if(!key || key!==lastKey || row.index!==run.at(-1)?.index+1)finish();
       run.push(row);lastKey=key;
     }
@@ -955,7 +959,13 @@ function runRowAction(win, row, name, expected, reader=null) {
     tree.selectedIndex = row.index;
     const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
     const discarded=!!drafts && gmDiscardDrafts(win,drafts);
-    if (!discarded && win.commandController.isCommandEnabled(name)) win.commandController.doCommand(name);
+    if (!discarded && win.commandController.isCommandEnabled(name)) {
+      if(name==='cmd_archive' && typeof archiveInboxSelection==='function' &&
+         archiveInboxSelection(win,[header],null,header))return;
+      const dispatch=()=>win.commandController.doCommand(name);
+      if(typeof runWithMailFeedback==='function')runWithMailFeedback(win,name,Array.from(win.gDBView.getSelectedMsgHdrs?.() || [header]),dispatch);
+      else dispatch();
+    }
   } finally {
     tree._gmSmartActionPending=true;
     if(reader)reader.selectIndices([]);
@@ -2411,6 +2421,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     actionTargets.delete(row);
     previewUpdates.delete(row);
     if ((row.dataset.properties || '').split(' ').includes('dummy')) {
+      row._gmMailFeedback?.cancel();
       row.querySelector('.gm-row-actions')?.remove();
       row.querySelector('.gm-message-snippet')?.remove();
       row.querySelector('.subject-line')?.classList?.remove('gm-has-snippet');
@@ -2426,6 +2437,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     const identity={key:header.messageKey,folderURI:header.folder?.URI};
     const oldIdentity=row._gmPreviewIdentity;
     if(!oldIdentity || oldIdentity.key!==identity.key || oldIdentity.folderURI!==identity.folderURI){
+      row._gmMailFeedback?.cancel();
       row.querySelector('.gm-message-snippet')?.remove();
       line.classList.remove('gm-has-snippet');
     }

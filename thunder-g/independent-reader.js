@@ -32,10 +32,21 @@ function conversationDateText(date,locale,now=new Date()) {
   return age?`${base} (${age})`:base;
 }
 
-function independentAddressList(value,parser){
+function independentAddressList(value,parser,emailsOnly=false){
   if(!value)return [];
-  try{return Array.from(parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value))).map(item=>({name:item.name || item.email || '',email:item.email || ''}));}
-  catch(_){return [{name:String(value),email:''}];}
+  try{
+    const parsed=parser.parseEncodedHeader?parser.parseEncodedHeader(String(value)):parser.parseDecodedHeader(String(value));
+    // The index only needs mailboxes. Avoid copying native arrays, allocating
+    // display names and mapping the same list a second time for each header.
+    if(emailsOnly && parsed.length===1 && parsed[0])return [(parsed[0].email || '').toLowerCase()];
+    const items=Array.isArray(parsed) ? parsed : Array.from(parsed);
+    const addresses=[];
+    for(const item of items){
+      const email=item.email || '';
+      addresses.push(emailsOnly ? email.toLowerCase() : {name:item.name || email,email});
+    }
+    return addresses;
+  }catch(_){return emailsOnly ? [''] : [{name:String(value),email:''}];}
 }
 function independentUniqueAddresses(value,parser){
   const seen=new Set();
@@ -351,6 +362,19 @@ function consecutiveConversationKey(header,parser){
   const sender=independentAddressesForRun(header,parser);
   return subject && sender ? JSON.stringify([header.folder.URI,sender,subject]) : null;
 }
+// The visible native thread may already contain the outgoing copy before
+// either the folder index or Sent lookup finishes.
+function adjacentReplyChain(view,i,j,parser){
+  try{
+    const a=view.getMsgHdrAt(i),b=view.getMsgHdrAt(j);
+    if(!a || !b || a.folder?.URI!==b.folder?.URI || replySubject(a)!==replySubject(b))return [];
+    const rootIndex=a.dateInSeconds<b.dateInSeconds?i:j;
+    const thread=view.getThreadContainingIndex?.(rootIndex);
+    if(!thread || thread.numChildren<2 || thread.numChildren>200)return [];
+    const known=Array.from({length:thread.numChildren},(_,n)=>thread.getChildHdrAt(n));
+    return alternateReplyChain(a,[b],[],parser,known);
+  }catch(_){return [];}
+}
 function consecutiveConversationRows(view,anchor,index,parser){
   if(!view || index<0 || index>=view.rowCount || !anchor.folder?.URI)return [];
   function row(i){
@@ -364,16 +388,24 @@ function consecutiveConversationRows(view,anchor,index,parser){
     for(const step of [-1,1]){
       for(let i=index+step;i>=0 && i<view.rowCount;i+=step){
         const next=row(i);
-        if(consecutiveConversationKey(next,parser)!==wanted)break;
+        if(consecutiveConversationKey(next,parser)!==wanted){
+          if(next && i===index+step && !(view.isContainer?.(i) && view.isContainerOpen(i)) && !(view.isContainer?.(index) && view.isContainerOpen(index))){
+            result.push(...adjacentReplyChain(view,index,i,parser).filter(h=>independentMessageKey(h)!==independentMessageKey(anchor)));
+          }
+          break;
+        }
         result.push(next);
       }
     }
     return result;
   }catch(_){return [];}
 }
+function independentSingleMailbox(value,parser){
+  const addresses=independentAddressList(value,parser,true);
+  return addresses.length===1 && addresses[0].includes('@') ? addresses[0] : '';
+}
 function independentAddressesForRun(header,parser){
-  const addresses=independentAddressList(header.author || header.mime2DecodedAuthor,parser);
-  return addresses.length===1 && addresses[0].email.includes('@') ? addresses[0].email.toLowerCase() : '';
+  return independentSingleMailbox(header.author || header.mime2DecodedAuthor,parser);
 }
 
 function independentFolderThread(header) {
@@ -388,9 +420,36 @@ function independentInboxFolder(headers, flags=Ci.nsMsgFolderFlags, removed=new 
   return headers.find(header=>!removed.has(independentMessageKey(header)) &&
     header.folder?.isSpecialFolder?.(flags.Inbox,false))?.folder || null;
 }
+// Capture selected rows and folded neighbors before the caller clears selection.
+async function resolveSelectedConversations(win,selected,anchor=null){
+  const lookup=acquireConversationLookups(win);
+  try{
+    const view=win.gDBView;
+    const roots=[];
+    if(!anchor && view?.selection?.getRangeCount){
+      for(let r=0;r<view.selection.getRangeCount();r++){
+        const first={},last={};view.selection.getRangeAt(r,first,last);
+        for(let i=first.value;i<=last.value;i++){const h=view.getMsgHdrAt(i);if(h)roots.push(h);}
+      }
+    }
+    const seeds=anchor?[anchor]:roots.length?roots:selected;
+    const results=await Promise.all(seeds.map(async h=>{
+      const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
+      const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
+      const result=await lookup.get(h,{requireComplete:true}).promise;
+      return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
+    })),messages=new Map();
+    for(const result of results)for(const h of result)messages.set(independentMessageKey(h),h);
+    return [...messages.values()];
+  }finally{lookup.close();}
+}
+
 function archiveConversationInbox(win, headers, Archiver=null) {
   const messages=conversationPhysicalMessages(headers).filter(header=>
     header.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false));
+  return archiveHeaders(win,messages,Archiver);
+}
+function archiveHeaders(win,messages,Archiver=null){
   if(!messages.length)return;
   Archiver ||= ChromeUtils.importESModule('resource:///modules/MessageArchiver.sys.mjs').MessageArchiver;
   if(!Archiver.canArchive(messages,false))throw new Error(gmText("Archiving is disabled for this account."));
@@ -516,33 +575,320 @@ function headerlessSentBridges(header,candidates,folders,parser){
   return result;
 }
 
-// One yielding summary index per folder, shared by visible-row and reader lookups.
-// Missing References must not force a mailbox scan for every visible message.
-function createHeaderlessReplyIndex(win,parser){
-  let folders=new Map(),generation=0;
-  function key(header){
-    const sender=independentAddressesForRun(header,parser);
-    const recipients=independentAddressList(header.recipients || '',parser).map(a=>a.email.toLowerCase()).sort();
-    return sender && recipients.length ? JSON.stringify([sender,recipients,
-      String(header.mime2DecodedSubject ?? header.subject ?? '').replace(/^\s*(?:(?:re|aw)\s*:\s*)+/gi,'').normalize('NFC').trim().toLowerCase()]) : null;
+// A forwarded copy can get a new Exchange ID. A reversed first.last mailbox
+// is only a candidate, never evidence enough to merge two physical threads.
+function replyMailboxBucket(address){
+  const local=address.split('@')[0];
+  return /^\p{L}{2,}\.\p{L}{2,}$/u.test(local) ? local.split('.').sort().join('.') : address;
+}
+function replySubject(h){
+  return String(h.mime2DecodedSubject ?? h.subject ?? '').replace(/^\s*(?:(?:re|aw)\s*:\s*)+/gi,'').normalize('NFC').trim().toLowerCase();
+}
+function alternateReplyChain(anchor,group,sent,parser,known){
+  const owner=h=>h.folder?.rootFolder?.URI || h.folder?.server?.key;
+  const subject=replySubject(anchor);
+  if(!owner(anchor) || !subject || group.length>20)return [];
+  const mailbox=value=>{
+    const list=independentAddressList(value,parser);
+    return list.length===1 ? list[0].email.toLowerCase() : '';
+  };
+  const name=h=>{
+    const from=independentAddressList(h.author || h.mime2DecodedAuthor,parser);
+    if(from.length!==1)return '';
+    const words=from[0].name.toLowerCase().trim().split(/[ ,]+/).sort().join('.');
+    return words===replyMailboxBucket(from[0].email.toLowerCase()) ? words : '';
+  };
+  const recipient=mailbox(anchor.recipients),identity=name(anchor);
+  if(!recipient || !identity)return [];
+  const matches=new Map();
+  for(const other of group){
+    if(other.folder?.URI!==anchor.folder?.URI || replySubject(other)!==subject || mailbox(other.recipients)!==recipient)continue;
+    const [root,last]=anchor.dateInSeconds<other.dateInSeconds?[anchor,other]:[other,anchor];
+    if(root.numReferences || last.numReferences!==1 || root.ccList || last.ccList ||
+       !(last.dateInSeconds-root.dateInSeconds<=7*86400) || name(other)!==identity)continue;
+    const first=independentAddressesForRun(root,parser),second=independentAddressesForRun(last,parser);
+    if(first===second || first.split('@')[1]===second.split('@')[1] ||
+       first.split('@')[0].split('.').reverse().join('.')!==second.split('@')[0])continue;
+    const parent=String(last.getStringReference(0)).replace(/^<|>$/g,'');
+    if(!/@[^@]+\.outlook\.com$/i.test(parent) || known.some(h=>h.messageId===parent) ||
+       last.folder.msgDatabase?.getMsgHdrForMessageID?.(parent))continue;
+    // An outgoing reply may be filed under the original in Inbox, including
+    // when Sent is unavailable. Prefer the native copy for the same Message-ID.
+    const replies=[...independentFolderThread(root),...known];
+    if(sent.length)replies.push(...independentRelatedSent([root],sent).slice(1));
+    for(const reply of replies){
+      if(owner(reply)!==owner(root) || !reply.numReferences || reply.ccList ||
+         replySubject(reply)!==subject || !(root.dateInSeconds<reply.dateInSeconds &&
+         reply.dateInSeconds<last.dateInSeconds && last.dateInSeconds-reply.dateInSeconds<=86400) ||
+         String(reply.getStringReference(reply.numReferences-1)).replace(/^<|>$/g,'')!==root.messageId ||
+         mailbox(reply.author || reply.mime2DecodedAuthor)!==recipient || mailbox(reply.recipients)!==first)continue;
+      const key=JSON.stringify([root.messageId,reply.messageId || independentMessageKey(reply),last.messageId]);
+      if(!matches.has(key))matches.set(key,[root,reply,last]);
+    }
+  }
+  return matches.size===1 ? matches.values().next().value : [];
+}
+
+// This is a lookup accelerator, never an authority for conversation membership.
+// Persist only numeric keys and fingerprints. Always check the live grouping
+// key before accepting a candidate, including after key reuse or a collision.
+const replyIndexPreference='extensions.thunder-g.persistReplyIndex';
+function persistentRepliesEnabled(){
+  try{return Services.prefs.getBoolPref(replyIndexPreference,false)===true;}catch(_){return false;}
+}
+function replyFingerprint(text){
+  let hash=2166136261;
+  for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
+  return hash>>>0;
+}
+function createReplyDiskStore(io,path){
+  let queue=Promise.resolve(),revision=0;
+  const records=new Map();
+  let loaded=false;
+  function serial(fn){
+    const task=queue.then(fn);
+    queue=task.catch(()=>{});
+    return task;
+  }
+  async function load(){
+    if(loaded)return;
+    loaded=true;
+    try{
+      if((await io.stat(path)).size>4000000)return;
+      const data=await io.readJSON(path);
+      if(data.version!==1 || !Array.isArray(data.folders))return;
+      for(const item of data.folders.slice(-4)){
+        if(!Number.isInteger(item?.folder) || !Array.isArray(item.rows) || item.rows.length>150000 ||
+           item.rows.length%3 || Date.now()-item.saved>7*86400000 || !Number.isFinite(item.saved))continue;
+        records.set(item.folder,item);
+      }
+    }catch(_){/* Missing or unreadable snapshots are rebuilt from live headers. */}
   }
   return {
-    async get(header){
-      const wanted=key(header);if(!wanted || !header.folder?.URI)return [];
-      let pending=folders.get(header.folder.URI);
-      if(!pending){
-        const revision=generation;
-        pending=(async()=>{
-          const groups=new Map();let visited=0;
-          try{for(const candidate of header.folder.messages){
-            if(revision!==generation)return new Map();
-            const id=key(candidate);if(id){if(!groups.has(id))groups.set(id,[]);groups.get(id).push(candidate);}
-            if(++visited%100===0)await new Promise(resolve=>win.setTimeout(resolve,0));
-          }}catch(_){}
-          return groups;
-        })();folders.set(header.folder.URI,pending);
+    async read(uri){
+      const folder=replyFingerprint(uri);
+      return serial(async()=>{
+        await load();
+        const rows=records.get(folder)?.rows || [],entries=new Map();
+        for(let i=0;i<rows.length;i+=3){
+          if(Number.isInteger(rows[i]) && Number.isInteger(rows[i+1]) && Number.isInteger(rows[i+2]))
+            entries.set(rows[i],[rows[i+1],rows[i+2]]);
+        }
+        return entries;
+      });
+    },
+    write(uri,rows){
+      const folder=replyFingerprint(uri),ticket=revision;
+      return serial(async()=>{
+        await load();
+        if(ticket!==revision || rows.length>150000)return;
+        records.delete(folder);
+        records.set(folder,{folder,rows,saved:Date.now()});
+        while(records.size>4)records.delete(records.keys().next().value);
+        let count=0;
+        for(const record of [...records.values()].reverse()){
+          count+=record.rows.length;
+          if(count>300000)records.delete(record.folder);
+        }
+        await io.writeJSON(path,{version:1,folders:[...records.values()]},{tmpPath:path+'.tmp'});
+      });
+    },
+    clear(){
+      revision++;
+      return serial(async()=>{
+        records.clear();loaded=true;
+        await io.remove(path,{ignoreAbsent:true});
+        await io.remove(path+'.tmp',{ignoreAbsent:true});
+      });
+    }
+  };
+}
+var replyDiskStore=null,replyIndexHits=0,replyIndexError=false;
+function getReplyDiskStore(){
+  if(!replyDiskStore){
+    const io=typeof IOUtils!=='undefined'?IOUtils:Services.wm.getMostRecentWindow('mail:3pane')?.IOUtils;
+    if(!io?.readJSON || !io.writeJSON)throw new Error('Profile storage unavailable');
+    const file=Services.dirsvc.get('ProfD',Ci.nsIFile);
+    file.append('thunder-g-replies-v1.json');
+    replyDiskStore=createReplyDiskStore(io,file.path);
+  }
+  return replyDiskStore;
+}
+async function configurePersistentReplies(enabled){
+  const store=getReplyDiskStore();
+  Services.prefs.setBoolPref(replyIndexPreference,enabled);
+  clearConversationLookupCaches();
+  replyIndexHits=0;replyIndexError=false;
+  if(!enabled){
+    try{await store.clear();}catch(error){replyIndexError=true;throw error;}
+  }
+}
+async function clearAllConversationCaches(){
+  clearConversationLookupCaches();
+  replyIndexHits=0;
+  if(replyDiskStore || persistentRepliesEnabled())await getReplyDiskStore().clear();
+  replyIndexError=false;
+}
+
+// One yielding summary index per folder, shared by visible-row and reader lookups.
+// Missing References must not force a mailbox scan for every visible message.
+function createHeaderlessReplyIndex(win,parser,diskProvider=()=>persistentRepliesEnabled() && conversationCacheSize>0 ? getReplyDiskStore() : null){
+  let folders=new Map(),generation=0;
+  // Reuse parsed addresses only within a scan. Live lookups always recheck
+  // current headers, and a folder with unique senders cannot grow this memo.
+  function key(header,memo){
+    const from=header.author || header.mime2DecodedAuthor;
+    let bucket=memo?.senders.get(from);
+    if(bucket===undefined){
+      const sender=independentSingleMailbox(from,parser);
+      if(!sender)return null;
+      bucket=replyMailboxBucket(sender);
+      if(memo && memo.senders.size<256)memo.senders.set(from,bucket);
+    }
+    const to=header.recipients || '';
+    let recipients=memo?.recipients.get(to);
+    if(!recipients){
+      recipients=independentAddressList(to,parser,true);
+      if(recipients.length>1)recipients.sort();
+      if(!recipients.length)return null;
+      if(memo && memo.recipients.size<256)memo.recipients.set(to,recipients);
+    }
+    return JSON.stringify([bucket,recipients,replySubject(header)]);
+  }
+  // Keep numeric keys in native folders. Resolve only matching rows on demand.
+  function update(state,header,remove=false,memo=null){
+    const id=header.messageKey;
+    if(id==null)throw new Error('Missing message key');
+    const old=state.keys.get(id);
+    if(old!==undefined){
+      const group=old.members;
+      if(Array.isArray(group))group.splice(group.indexOf(id),1);
+      else group.delete(id);
+      if((group.length ?? group.size)===0)state.groups.delete(old.name);
+      state.keys.delete(id);
+    }
+    state.signatures?.delete(id);
+    if(remove)return;
+    let name;
+    if(state.disk){
+      const signature=replyFingerprint([header.messageId,header.author || header.mime2DecodedAuthor,
+        header.recipients,header.mime2DecodedSubject ?? header.subject].join('\0'));
+      const hit=state.saved?.get(id);
+      if(hit && hit[0]===signature){
+        name=hit[1];replyIndexHits++;
+      }else{
+        const live=key(header,memo);
+        if(!live)return;
+        name=replyFingerprint(live);
+        state.dirty=true;
       }
-      const group=(await pending).get(wanted) || [],date=header.dateInSeconds;
+      state.signatures.set(id,signature);
+    }else{
+      name=key(header,memo);
+      if(!name)return;
+    }
+    // Small native groups need only a few keys. Promote larger groups to
+    // keep deletions bounded even for a mailbox full of identical subjects.
+    let group=state.groups.get(name);
+    if(!group){
+      group={name,members:state.lookup ? [id] : new Map().set(id,header)};
+      state.groups.set(name,group);
+    }else if(Array.isArray(group.members)){
+      // Allocate a pair directly, without spare capacity for future pushes.
+      group.members=group.members.length===1 ? [group.members[0],id] : new Set([...group.members,id]);
+    }else if(state.lookup)group.members.add(id);
+    else group.members.set(id,header);
+    state.keys.set(id,group);
+  }
+  function persist(uri,state){
+    if(!state.disk || state.timer!=null || state.keys.size>50000)return;
+    state.timer=win.setTimeout(async()=>{
+      state.timer=null;
+      const rows=[],version=state.version;
+      try{
+        for(const [id,bucket] of state.keys){
+          if(folders.get(uri)!==state || version!==state.version)return;
+          rows.push(id,state.signatures.get(id),bucket.name);
+          if(rows.length%6000===0)await new Promise(resolve=>win.setTimeout(resolve,0));
+        }
+        if(folders.get(uri)===state && version===state.version)await state.disk.write(uri,rows);
+      }catch(_){replyIndexError=true;}
+    },1200);
+  }
+  async function build(folder,state){
+    let visited=0,sliceStart=Date.now();
+    try{
+      if(state.lookup){
+        try{
+          state.disk=diskProvider();
+          if(state.disk){
+            state.signatures=new Map();
+            state.saved=await state.disk.read(folder.URI);
+          }
+        }catch(_){state.disk=null;replyIndexError=true;}
+      }
+      if(folders.get(folder.URI)!==state)return;
+      // Warm rows only need a fingerprint check. Keep a time budget even
+      // when a folder or machine is slower than expected.
+      const memo={senders:new Map(),recipients:new Map()};
+      const batch=state.saved?.size ? 500 : 100;
+      sliceStart=Date.now();
+      for(const candidate of folder.messages){
+        if(state.generation!==generation || folders.get(folder.URI)!==state)return;
+        update(state,candidate,false,memo);
+        if(++visited%batch===0 || Date.now()-sliceStart>=4){
+          await new Promise(resolve=>win.setTimeout(resolve,0));
+          sliceStart=Date.now();
+        }
+      }
+      // Replay changes that raced the enumerator, including deletes of unseen rows.
+      for(const [header,remove] of state.changes)update(state,header,remove);
+      if(state.disk && (state.dirty || state.changes.length || state.saved.size!==state.keys.size))persist(folder.URI,state);
+    }catch(_){
+      if(folders.get(folder.URI)===state)folders.delete(folder.URI);
+    }finally{state.changes=null;state.saved=null;}
+  }
+  return {
+    change(header,remove=false){
+      const state=folders.get(header.folder.URI);
+      if(!state)return;
+      if(state.changes)state.changes.push([header,remove]);
+      else {update(state,header,remove);state.version++;persist(header.folder.URI,state);}
+    },
+    size(){return folders.size;},
+    drop(uri){folders.delete(uri);},
+    async get(header,onAlternates){
+      const wanted=key(header);if(!wanted || !header.folder?.URI)return [];
+      const folder=header.folder;
+      let state=folders.get(folder.URI);
+      if(!state){
+        let lookup=(folder.getMsgHdr || folder.GetMessageHeader)?.bind(folder);
+        if(!lookup){
+          try{
+            const db=folder.msgDatabase;
+            if(db?.getMsgHdrForKey || db?.GetMsgHdrForKey)lookup=id=>{
+              const current=folder.msgDatabase;
+              return (current.getMsgHdrForKey || current.GetMsgHdrForKey).call(current,id);
+            };
+          }catch(_){/* Folders without a summary use live headers. */}
+        }
+        state={generation,version:0,groups:new Map(),keys:new Map(),changes:[],lookup};
+        folders.set(folder.URI,state);
+        state.ready=build(folder,state);
+      }
+      await state.ready;
+      if(folders.get(folder.URI)!==state)return [];
+      const group=[],alternates=[],date=header.dateInSeconds;
+      const sender=independentAddressesForRun(header,parser);
+      for(const value of state.groups.get(state.disk?replyFingerprint(wanted):wanted)?.members.values() || []){
+        try{
+          const candidate=state.lookup ? state.lookup(value) : value;
+          if(!candidate || (state.lookup && (candidate.messageKey!==value || key(candidate)!==wanted)))continue;
+          if(independentAddressesForRun(candidate,parser)===sender)group.push(candidate);
+          else alternates.push(candidate);
+        }catch(_){ /* Removed between notification and lookup. */ }
+      }
+      if(alternates.length)onAlternates?.((sent,known)=>alternateReplyChain(header,alternates,sent,parser,known));
       // Only repair reply-like exchanges within a month, never all same-subject mail.
       if(!group.some(h=>h.numReferences || (h.flags&0x10) || /^\s*(?:re|aw)\s*:/i.test(h.mime2DecodedSubject || h.subject || '')))return [];
       return group.filter(candidate=>Number.isFinite(date) && Number.isFinite(candidate.dateInSeconds) &&
@@ -556,24 +902,44 @@ function createHeaderlessReplyIndex(win,parser){
 
 function independentConversation(win, header, gloda, sentFolders=[],sentCache=null,replyIndex=null) {
   const fallback=independentFolderThread(header);
-  let finish,timer,settled=false,localDone=sentFolders.length===0 && !replyIndex,indexDone=!gloda,indexed=false;
-  let sent=[],indexedMessages=[];
-  const collections=[];
+  let finish,timer,settled=false,sentDone=!sentFolders.length,repliesDone=!replyIndex,indexDone=!gloda,indexed=false;
+  let sent=[],indexedMessages=[],revision=0,alternateChain=null;
+  const collections=[],subscribers=new Set();
+  function snapshot(){
+    const messages=independentRelatedSent([...fallback,...indexedMessages],sent);
+    return {messages:independentMessages(messages,header),indexed};
+  }
   const promise=new Promise(resolve=>{
     finish=()=>{
       if(settled)return;
       settled=true;if(timer!==undefined)win.clearTimeout(timer);
       collections.length=0;
-      const messages=independentRelatedSent([...fallback,...indexedMessages],sent);
-      resolve({messages:independentMessages(messages,header),indexed});
+      subscribers.clear();
+      if(alternateChain && sentDone && repliesDone && indexDone){
+        try{fallback.push(...alternateChain(sent,[...fallback,...indexedMessages]));}catch(_){/* Missing local metadata. */}
+      }
+      resolve(snapshot());
     };
-    const complete=()=>{if(localDone && indexDone)finish()};
-    if(!localDone)Promise.all([
-      sentFolders.length?(sentCache?sentCache.get(sentFolders):independentSentCandidates(win,sentFolders,()=>settled)):[],
-      replyIndex?replyIndex.get(header):[]
-    ]).then(([result,related])=>{
-      sent=result;fallback.push(...related,...(replyIndex?.bridges?.(header,result) || []));localDone=true;complete();
-    },()=>{localDone=true;complete()});
+    function complete(){
+      if(settled)return;
+      if(sentDone && repliesDone && indexDone){finish();return;}
+      revision++;
+      // Background row lookups never pay for intermediate snapshots.
+      for(const notify of subscribers)notify();
+    }
+    if(!sentDone){
+      const candidates=sentCache?sentCache.get(sentFolders):independentSentCandidates(win,sentFolders,()=>settled);
+      Promise.resolve(candidates).then(items=>{
+        if(settled)return;
+        sent=items;
+        fallback.push(...(replyIndex?.bridges?.(header,items) || []));
+      }).catch(()=>{}).then(()=>{sentDone=true;complete();});
+    }
+    if(!repliesDone){
+      Promise.resolve(replyIndex.get(header,match=>{alternateChain=match;})).then(related=>{
+        if(!settled)fallback.push(...related);
+      }).catch(()=>{}).then(()=>{repliesDone=true;complete();});
+    }
     if(!gloda){complete();return}
     const finishIndex=(messages=[],available=false)=>{
       if(settled || indexDone)return;
@@ -593,30 +959,73 @@ function independentConversation(win, header, gloda, sentFolders=[],sentCache=nu
       })));
     }catch(_){finishIndex()}
   });
-  return {promise,cancel(){finish()}};
+  return {
+    // Eviction must not turn a live reader's partial results into final scope.
+    promise,cancel(){if(!subscribers.size)finish()},
+    subscribe(listener){
+      if(settled)return ()=>{};
+      const notify=()=>{
+        try{listener(snapshot());}catch(error){console.error('Thunder-G conversation preview',error);}
+      };
+      subscribers.add(notify);
+      if(revision)notify();
+      return ()=>subscribers.delete(notify);
+    }
+  };
 }
 // Share metadata only, never message bodies or native viewer contexts.
-function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=30000){
+var conversationDiagnostics=null;
+function setConversationDiagnostics(enabled){
+  conversationDiagnostics=enabled ? {hits:0,misses:0,initialMs:0,completeMs:0} : null;
+}
+function conversationDependencies(messages){
+  const tokens=new Set();
+  for(const header of messages){
+    tokens.add('key:'+independentMessageKey(header));
+    for(const id of independentReferenceIds(header))tokens.add('id:'+id);
+    // Headerless replies and Sent bridges can cross folders without a common ID.
+    const subject=String(header.mime2DecodedSubject || header.subject || '')
+      .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'')
+      .normalize('NFC').trim().toLocaleLowerCase();
+    tokens.add('subject:'+subject);
+  }
+  return tokens;
+}
+function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=300000){
   const entries=new Map();let closed=false;
-  function clear(){for(const entry of entries.values())entry.job.cancel?.();entries.clear();}
+  // Evicting an archive lookup must not resolve it with a partial thread.
+  function cancelUnused(entry){if(!entry.requireComplete)entry.job.cancel?.();}
+  function clear(){for(const entry of entries.values())cancelUnused(entry);entries.clear();}
   return {
-    get(header,context){
+    get(header,context,{requireComplete=false}={}){
       const key=JSON.stringify([independentMessageKey(header),context]);
       let entry=entries.get(key);
       if(entry && entry.expires<=now()){entries.delete(key);entry=null;}
+      if(conversationDiagnostics)conversationDiagnostics[entry?.result?'hits':'misses']++;
+      if(entry){
+        entries.delete(key);
+        entries.set(key,entry);
+        if(entry.result)entry.expires=now()+ttl;
+      }
       if(!entry){
         if(limit===0 && !closed)return {...resolve(header),cached:null};
         if(closed)return {promise:Promise.resolve({messages:[header],indexed:false}),cancel(){}};
-        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);victim.job.cancel?.();}
+        if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);cancelUnused(victim);}
         const job=resolve(header),item={job,result:null,expires:Infinity};entry=item;entries.set(key,item);
         item.promise=job.promise.then(result=>{
-          if(entries.get(key)===item && result.messages.length<=200){item.result={...result,messages:result.messages.slice()};item.expires=now()+ttl;}else if(entries.get(key)===item)entries.delete(key);
+          if(entries.get(key)===item && result.messages.length<=200){
+            item.result={...result,messages:result.messages.slice()};
+            item.expires=now()+ttl;
+            try{item.dependencies=conversationDependencies(result.messages);}catch(_){entries.delete(key);}
+          }else if(entries.get(key)===item)entries.delete(key);
           return result;
         },error=>{if(entries.get(key)===item)entries.delete(key);throw error;});
       }
+      if(requireComplete)entry.requireComplete=true;
       // Results are caller-owned: the reader enriches its array after resolving.
       const copy=result=>({...result,messages:result.messages.slice()});
-      return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),cancel(){}};
+      return {cached:entry.result?copy(entry.result):null,promise:entry.promise.then(copy),
+        subscribe:entry.job.subscribe?.bind(entry.job),cancel(){}};
     },
     stats(){
       let cached=0,pending=0;
@@ -626,6 +1035,15 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
       }
       return {cached,pending};
     },
+    invalidateMessages(headers){
+      const changed=conversationDependencies(headers);
+      for(const [key,entry] of entries){
+        // Pending jobs have incomplete dependencies. Let current readers finish,
+        // but never cache a potentially stale result.
+        if(!entry.dependencies){entries.delete(key);continue;}
+        for(const token of changed)if(entry.dependencies.has(token)){entries.delete(key);break;}
+      }
+    },
     invalidate:clear,
     setLimit(value){limit=value;clear();},
     close(){closed=true;clear();}
@@ -634,15 +1052,24 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
 var sharedConversationLookups=new WeakMap();
 var conversationCacheSize=200,activeConversationCaches=new Set();
 function setConversationCacheSize(value){
+  const previous=conversationCacheSize;
   conversationCacheSize=Number.isInteger(value) && value>=0 && value<=1000?value:200;
-  for(const cache of activeConversationCaches)cache.setLimit(conversationCacheSize);
+  for(const cache of activeConversationCaches){
+    cache.setLimit(conversationCacheSize);
+    // Rebuild with the current disk policy, discarding queued snapshots.
+    if((previous===0)!==(conversationCacheSize===0))cache.resetReplyIndex?.();
+  }
 }
 function conversationCacheStats(){
   let cached=0,pending=0;
   for(const cache of activeConversationCaches){const stats=cache.stats();cached+=stats.cached;pending+=stats.pending;}
-  return {cached,pending,windows:activeConversationCaches.size,limit:conversationCacheSize};
+  let indexedFolders=0;
+  if(conversationDiagnostics)for(const cache of activeConversationCaches)indexedFolders+=cache.indexSize?.() || 0;
+  return {cached,pending,windows:activeConversationCaches.size,limit:conversationCacheSize,
+    persistent:persistentRepliesEnabled(),reused:replyIndexHits,storageError:replyIndexError,
+    diagnostics:!!conversationDiagnostics,indexedFolders,hits:0,misses:0,initialMs:0,completeMs:0,...conversationDiagnostics};
 }
-function clearConversationLookupCaches(){for(const cache of activeConversationCaches)cache.invalidate();}
+function clearConversationLookupCaches(){for(const cache of activeConversationCaches)(cache.clearAll || cache.invalidate)();}
 function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=typeof Ci==='undefined'?null:Ci){
   let state=sharedConversationLookups.get(win);
   if(!state){
@@ -656,10 +1083,49 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     });
     cache.setLimit(conversationCacheSize);activeConversationCaches.add(cache);
     const invalidate=()=>{cache.invalidate();sent.invalidate?.();replies.invalidate();};
-    const listener={};let flags=0;
-    for(const name of ['msgAdded','msgsDeleted','msgsMoveCopyCompleted','msgKeyChanged','folderDeleted']){
-      listener[name]=invalidate;flags|=interfaces?.nsIMsgFolderNotificationService?.[name] || 0;
+    cache.clearAll=invalidate;
+    cache.indexSize=()=>replies.size();
+    cache.resetReplyIndex=()=>replies.invalidate();
+    function changed(removed=[],added=[],destination=null){
+      try{
+        const gone=Array.from(removed),incoming=Array.from(added),all=[...gone,...incoming];
+        if(!all.length || all.length>250 || all.some(h=>!h?.folder?.URI || h.messageKey==null))return invalidate();
+        if(destination && (!destination.URI || !incoming.length))return invalidate();
+        cache.invalidateMessages(all);
+        sent.invalidateFolders?.(all.map(h=>h.folder));
+        for(const h of gone)replies.change(h,true);
+        for(const h of incoming)replies.change(h);
+      }catch(_){invalidate();}
     }
+    const listener={
+      msgAdded:header=>changed([],[header]),
+      msgsDeleted:headers=>changed(headers),
+      msgsMoveCopyCompleted(move,headers,destination,copies){
+        if(!destination?.URI || (move && !headers))return invalidate();
+        const incoming=Array.from(copies || []);
+        const source=Array.from(headers || []);
+        if(incoming.length && (!source.length || incoming.length===source.length)){
+          changed(move?source:[],incoming,destination);
+          return;
+        }
+        // IMAP can report a destination before assigning the new message keys.
+        // Only its folder index needs rebuilding. Never invent destination keys.
+        if(!source.length)return invalidate();
+        replies.drop(destination.URI);
+        sent.invalidateFolders?.([destination]);
+        if(move)changed(source);
+        else {
+          try{cache.invalidateMessages(source);}catch(_){invalidate();}
+        }
+      },
+      msgKeyChanged(oldKey,header){
+        if(oldKey==null || !header?.folder)return invalidate();
+        changed([{folder:header.folder,messageKey:oldKey}],[header]);
+      },
+      folderDeleted:invalidate,folderRenamed:invalidate
+    };
+    let flags=0;
+    for(const name of Object.keys(listener))flags|=interfaces?.nsIMsgFolderNotificationService?.[name] || 0;
     mail?.mfn?.addListener(listener,flags);
     const pressure={observe:invalidate};try{Services.obs?.addObserver(pressure,'memory-pressure')}catch(_){}
     state = {
@@ -683,8 +1149,8 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
     getSentCandidates(folders) {
       return state.sent.get(folders);
     },
-    get(header) {
-      return state.cache.get(header, win.gFolder?.URI || '');
+    get(header,options) {
+      return state.cache.get(header, win.gFolder?.URI || '',options);
     },
     close() {
       if (released) return;
@@ -964,6 +1430,7 @@ function observeReaderFooter(win, host, conversation, actions) {
 
 function installIndependentReader(win, returnToList) {
   const doc=win.document,layout=doc.getElementById('paneLayout');
+  let stopProgress=null;
   let closed=false,ticket=0,query=null,revealFrame=null,resolving=false;
   let warm=null,warmTimer=null,openedKey=null,openedFocus=false,openedRun=null;
   const host=doc.createElement('section');host.className='gm-independent-reader';host.hidden=true;
@@ -2148,9 +2615,10 @@ function installIndependentReader(win, returnToList) {
             if(browser!==frame || closed || token!==ticket || body.hidden || (permanent && !savedView))return;
             const chrome=Math.max(0,frame.clientHeight-pane.clientHeight);
             const contentHeight=independentContentHeight(content);
-            // Content rectangles use the message document's CSS pixels;
-            // the enclosing browser height uses the unzoomed chrome's pixels.
-            const height=Math.ceil(contentHeight*(pane.fullZoom || 1)+chrome);
+            // Both documents scale with interface zoom. Convert only the
+            // difference between message and outer reader CSS pixels.
+            const outerZoom=win.docShell?.contentViewer?.fullZoom || 1;
+            const height=Math.ceil(contentHeight*(pane.fullZoom || 1)/outerZoom+chrome);
             preserveVisibleMessage(()=>{
               if(pendingBody && !permanent){frame.style.blockSize=height+'px';revealSavedBody();}
               else if(Math.abs(frame.clientHeight-height)>1)frame.style.blockSize=height+'px';
@@ -2390,6 +2858,14 @@ function installIndependentReader(win, returnToList) {
       return true;
     },
     async open(header, options = {}) {
+      const metrics=conversationDiagnostics;
+      const start=metrics && Date.now();
+      function recordStage(complete){
+        if(!metrics || metrics!==conversationDiagnostics)return;
+        const elapsed=Math.max(0,Date.now()-start);
+        if(complete)metrics.completeMs=elapsed;
+        else {metrics.initialMs=elapsed;metrics.completeMs=0;}
+      }
       const { focusMessage = false } = options || {},
         draft = options?.folder ? options : options?.draft || null;
       if (closed) return;
@@ -2426,6 +2902,8 @@ function installIndependentReader(win, returnToList) {
           updateActions();
           notifyLabelScope();
           for (const resize of zoomResizers.values()) resize();
+          recordStage(false);
+          recordStage(true);
           return;
         }
         dropWarm();
@@ -2439,6 +2917,7 @@ function installIndependentReader(win, returnToList) {
         else composer?.float();
       }
       const token = ++ticket;
+      stopProgress?.();stopProgress=null;
       query?.cancel();
       finishOpening?.();
       finishOpening = typeof beginMessageOpening === 'function' ? beginMessageOpening(win) : null;
@@ -2465,8 +2944,20 @@ function installIndependentReader(win, returnToList) {
         token,
         focusMessage
       );
+      recordStage(false);
+      stopProgress=query.subscribe?.(partial=>{
+        if(closed || token!==ticket || !resolving)return;
+        const headers=independentMessages([...currentHeaders,...partial.messages],header)
+          .filter(message=>!draft || message.folder?.URI!==draft.folder?.URI);
+        // Only add cards. Existing viewers, selections and scroll anchors survive.
+        if(headers.length<=currentHeaders.length)return;
+        const incoming=new Set(headers.map(independentMessageKey));
+        if(currentHeaders.every(h=>incoming.has(independentMessageKey(h))))
+          enrichConversation(headers,header,token,focusMessage);
+      });
       const result = await query.promise;
       if (closed || token !== ticket) return;
+      stopProgress?.();stopProgress=null;
       resolving = false;
       // A Sent notification can arrive while the initial index query is still
       // running. Keep that confirmed message when the older query finishes.
@@ -2481,6 +2972,7 @@ function installIndependentReader(win, returnToList) {
         );
       if (!same) enrichConversation(result.messages, header, token, focusMessage);
       else updateActions();
+      recordStage(true);
       status.textContent = '';
       status.hidden = true;
       gmBindValue(status, 'title', () =>
@@ -2521,6 +3013,7 @@ function installIndependentReader(win, returnToList) {
       finishOpening = null;
       const keep = !immediate && !host.hidden && canKeepWarm();
       if (!keep) ++ticket;
+      stopProgress?.();stopProgress=null;
       query?.cancel();
       query = null;
       resolving = false;
@@ -2613,6 +3106,7 @@ function installIndependentReader(win, returnToList) {
     print() {
       runCommand('cmd_print');
     },
+    isResolving(){return resolving;},
     getActiveMessage() {
       return host.hidden ? null : activeHeader;
     },
@@ -2627,6 +3121,13 @@ function installIndependentReader(win, returnToList) {
 function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=500,ttl=Infinity,background=null){
   const entries=new Map(),queue=[];let running=0,generation=0,closed=false,wake=null;
   const key=header=>header.messageId || JSON.stringify([header.folder?.URI,header.messageKey]);
+  // An alternate-address reply does not share a reference ID with the
+  // existing row. Refresh its count when the other address arrives.
+  function aliasKey(h){
+    const address=String(h.author || h.mime2DecodedAuthor || '').match(/(?:^|<)([\p{L}]+\.[\p{L}]+@[^>\s]+)>?$/u)?.[1];
+    if(!address)return null;
+    return JSON.stringify([h.folder?.URI,replyMailboxBucket(address.toLowerCase()),replySubject(h)]);
+  }
   function discard(id,entry){entry.stale=true;entries.delete(id);entry.cancel?.()}
   function pump(){
     if(closed)return;
@@ -2665,7 +3166,7 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
             const victim=[...entries].find(([,item])=>!item.pending);
             if(victim)discard(...victim);else return undefined;
           }
-          entry={header,count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([header.folder?.URI])};entries.set(id,entry);
+          entry={header,alias:aliasKey(header),count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([header.folder?.URI])};entries.set(id,entry);
         }
         entry.pending=true;entry.generation=generation;queue.push(entry);pump();
       }
@@ -2682,7 +3183,8 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
       if(!headers){this.invalidate();return}
       const changed=Array.from(headers),ids=new Set(changed.flatMap(independentReferenceIds));
       const physical=new Set(changed.map(key)),affected=[];
-      for(const [id,entry] of entries)if(physical.has(id) || [...entry.ids].some(value=>ids.has(value))){affected.push(entry.header);discard(id,entry);}
+      const aliases=new Set(changed.map(aliasKey).filter(Boolean));
+      for(const [id,entry] of entries)if(physical.has(id) || aliases.has(entry.alias) || [...entry.ids].some(value=>ids.has(value))){affected.push(entry.header);discard(id,entry);}
       return affected;
     },
     invalidateFolder(folder){

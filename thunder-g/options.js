@@ -578,7 +578,46 @@ conversationCacheInput.addEventListener('change',async()=>{
 const conversationCacheStatus=document.getElementById('conversation-cache-status');
 const clearConversationCacheButton=document.getElementById('clear-conversation-cache');
 let cacheStatsTimer=null,cacheStatsClosed=false,cacheStatsBusy=false;
+const diagnosticSwitch=document.getElementById('conversation-diagnostics');
+const diagnosticOutput=document.getElementById('conversation-metrics');
+diagnosticSwitch?.addEventListener('change',async()=>{
+ diagnosticSwitch.disabled=true;
+ try{
+   await browser.inlineLabels.setConversationDiagnostics(diagnosticSwitch.checked);
+   showConversationCacheStats(await browser.inlineLabels.getConversationCacheStats());
+ }catch(_){diagnosticSwitch.checked=!diagnosticSwitch.checked;reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{diagnosticSwitch.disabled=false;}
+});
+const replyDisk=document.getElementById('reply-disk');
+const replyDiskStatus=document.getElementById('reply-disk-status');
+let savingReplyDisk=false;
+replyDisk?.addEventListener('change',async()=>{
+ savingReplyDisk=true;replyDisk.disabled=true;
+ try{
+   await browser.inlineLabels.setPersistentReplies(replyDisk.checked);
+   reportStatus(gmText('Saved.'));
+ }catch(_){reportStatus(gmText('Unable to save. Please try again.'));}
+ finally{
+   savingReplyDisk=false;replyDisk.disabled=false;
+   browser.inlineLabels.getConversationCacheStats().then(showConversationCacheStats).catch(()=>{});
+ }
+});
 function showConversationCacheStats(stats){
+ if(replyDisk && replyDiskStatus && !savingReplyDisk){
+   replyDisk.disabled=false;
+   replyDisk.checked=!!stats.persistent;
+   replyDiskStatus.hidden=!stats.storageError && !(stats.persistent && stats.diagnostics);
+   replyDiskStatus.textContent=stats.storageError?gmText('The saved index is unavailable. Using live folder data.'):
+     gmText('Reused $1 saved index entries this session.',stats.reused);
+ }
+ if(diagnosticSwitch && diagnosticOutput){
+   diagnosticSwitch.disabled=false;
+   diagnosticSwitch.checked=!!stats.diagnostics;
+   diagnosticOutput.hidden=!stats.diagnostics;
+   const total=stats.hits+stats.misses;
+   diagnosticOutput.textContent=stats.diagnostics ? gmText("Cache hits $1 of $2 ($3%). Folder indexes $4. Last initial render $5 ms. Conversation resolved in $6 ms.",
+     stats.hits,total,Math.round(100*stats.hits/(total||1)),stats.indexedFolders,stats.initialMs,stats.completeMs) : '';
+ }
  conversationCacheStatus.textContent=gmText('$1 cached conversations; $2 lookups in progress.',String(stats.cached),String(stats.pending));
 }
 async function refreshConversationCacheStats(){
