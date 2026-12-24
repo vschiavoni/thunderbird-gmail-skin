@@ -113,11 +113,12 @@
     background-image: none !important;
     display:inline-flex !important; align-items:center; justify-content:flex-start;
     order:1; margin:0 !important;
-    gap:12px; min-inline-size:48px; text-overflow:clip !important;
+    gap:12px; min-inline-size:56px; block-size:56px !important; text-overflow:clip !important;
     color: var(--gm-selection-ink) !important;
     border: 0 !important;
     border-radius: 16px !important;
-    padding: 10px 12px !important;
+    padding: 0 24px 0 18px !important;
+    font-size: 14px !important;
     font-weight: 500 !important;
     box-shadow: none !important;
   }
@@ -125,7 +126,7 @@
   #folderPaneWriteMessage::before {
     content:""; display:block; width:20px; height:20px; flex:0 0 20px;
     background-color:currentColor;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='m3 17.25 0 3.75h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.42l-2.34-2.34a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z'/%3E%3C/svg%3E") center / contain no-repeat;
   }
 
   @container (max-width:210px) {
@@ -138,8 +139,24 @@
     box-shadow: 0 2px 5px var(--gm-shadow) !important;
   }
 
+  /* Keep sidebar density static and uniform across all folder modes and labels
+   * on macOS, Windows, and Linux, independent of View -> Density and list density.
+   * Live Gmail sidebar rows measure 32px tall with 20px icons and 14px text. */
+  #folderTree {
+    --gm-sidebar-row-height: max(32px, 1.8em);
+    --list-item-min-height: var(--gm-sidebar-row-height);
+  }
+
   #folderTree .container {
-    border-radius: 0 18px 18px 0 !important;
+    box-sizing: border-box !important;
+    min-block-size: var(--gm-sidebar-row-height) !important;
+    block-size: var(--gm-sidebar-row-height) !important;
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+    line-height: 20px !important;
+    font-size: 14px !important;
+    align-items: center !important;
+    border-radius: 0 16px 16px 0 !important;
     margin-inline: 0 12px !important;
   }
 
@@ -149,24 +166,25 @@
   body[data-gm-folder-pane-closed] #folderPaneWriteMessage:not([hidden]) { box-sizing: border-box !important; justify-content: center !important; font-size: 0 !important; gap: 0 !important; inline-size: 40px !important; min-inline-size: 40px !important; block-size: 40px !important; padding: 0 !important; }
   body[data-gm-folder-pane-closed] #folderTree .container { box-sizing: border-box !important; inline-size: calc(var(--gm-rail-width) - 20px) !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 0 !important; padding-inline: 0 !important; margin-inline: 10px !important; border-radius: 12px !important; }
 
-  #folderTree li.selected > .container {
+  body:not([data-gm-folder-pane-closed]) #folderTree li.selected > .container {
     background: var(--gm-selected) !important;
     color: var(--gm-selection-ink) !important;
     font-weight: 600 !important;
+    border-radius: 0 16px 16px 0 !important;
+    margin-inline-start: 0 !important;
   }
 
   #folderTree [data-mode="smart"] li > .container {
-    --list-item-min-height: max(24px, 1.6em);
     box-sizing: border-box !important;
-    min-block-size: var(--list-item-min-height) !important;
-    block-size: var(--list-item-min-height) !important;
+    min-block-size: var(--gm-sidebar-row-height) !important;
+    block-size: var(--gm-sidebar-row-height) !important;
     padding-block: 0 !important;
     margin-block: 0 !important;
     cursor: pointer !important;
   }
 
   #folderTree [data-mode="smart"] li > .container > .twisty {
-    block-size: var(--list-item-min-height) !important;
+    block-size: var(--gm-sidebar-row-height) !important;
   }
 
   /* Paint the row highlight and its actions in the same frame. */
@@ -214,6 +232,7 @@
 
   #folderTree .folder-count-badge {
     background: transparent !important;
+    border: 0 !important;
     color: inherit !important;
     font-weight: 400 !important;
   }
@@ -221,6 +240,13 @@
   #folderTree .mode-container {
     border: 0 !important;
     padding-block: 12px 6px !important;
+    margin-inline: 0 12px !important;
+    align-items: center !important;
+  }
+
+  #folderTree .mode-container > .mode-name {
+    font-size: 16px !important;
+    font-weight: 500 !important;
   }
 
   #folderTree > li:first-child > .mode-container {

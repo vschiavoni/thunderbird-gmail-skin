@@ -305,6 +305,7 @@ test('Gmail folder icons default on, follow live local preference changes, and c
  const css=fs.readFileSync(path.join(__dirname,'../chrome/gmail-columns.css'),'utf8');
  for(const type of ['inbox','drafts','sent','archive','junk','trash','templates','outbox']){
   assert.match(css,new RegExp(`data-gm-folder-type="${type}"`));
+  assert.match(css,new RegExp(`li\\.selected:is\\(\\[data-gm-folder-type="${type}"\\]`));
  }
  assert.match(css,/data-gm-folder-icons/);
 
