@@ -91,3 +91,52 @@ test('Polish startup passes the real API language schema and reaches the skin st
  assert.deepEqual(errors,[],'Polish must not abort startup before styles are installed');
  assert.deepEqual(calls,['language:pl','start']);
 });
+
+test('Polish snooze dates round-trip and accept day-first dates and inflected month names',()=>{
+ const scope=context();vm.runInContext(fs.readFileSync(path.join(root,'snooze-ui.js'),'utf8'),scope);
+ for(const locale of ['pl','pl-PL']){
+  for(let month=0;month<12;month++){
+   const date=new Date(2028,month,3);
+   for(const text of [scope.snoozeFormatDate(date,locale),new Intl.DateTimeFormat(locale,{day:'numeric',month:'long',year:'numeric'}).format(date)]){
+    const parsed=scope.snoozeParseDate(text,locale);
+    assert.ok(parsed,text);assert.equal(parsed.getFullYear(),2028);assert.equal(parsed.getMonth(),month);assert.equal(parsed.getDate(),3);
+   }
+  }
+  for(const text of ['03.11.2026','3.11.2026','03/11/2026','03-11-2026','3 listopada 2026','3 listopad 2026','3 lis 2026','2026-11-03']){
+   const parsed=scope.snoozeParseDate(text,locale);assert.ok(parsed,text);assert.equal(parsed.getMonth(),10,text);assert.equal(parsed.getDate(),3,text);
+  }
+  assert.equal(scope.snoozeParseDate('31.02.2026',locale),null);
+  assert.equal(scope.snoozeParseDate('29.02.2026',locale),null);
+  assert.equal(scope.snoozeParseDate('29.02.2028',locale).getDate(),29);
+ }
+ // Preserve US English and Italian numeric-date conventions.
+ assert.equal(scope.snoozeParseDate('03/11/2026','en').getMonth(),2);
+ assert.equal(scope.snoozeParseDate('03/11/2026','it').getMonth(),10);
+});
+
+test('Polish snooze calendar starts on Monday while English retains Sunday',()=>{
+ for(const [language,weekday] of [['pl',1],['it',1],['en',0]]){
+  const scope=context();scope.gmSetLanguage(language);
+  vm.runInContext(fs.readFileSync(path.join(root,'snooze-ui.js'),'utf8'),scope);
+  const fixture=require('./snooze-ui-fixture.cjs')();
+  const ui=scope.installSnoozeUI(fixture.win,{list:()=>[],subscribe:()=>()=>{}});
+  ui.choose([{}]);fixture.doc.querySelector('.gm-snooze-custom').click();
+  const first=fixture.doc.querySelector('.gm-snooze-weekday');
+  assert.equal(first.textContent,new Intl.DateTimeFormat(language,{weekday:'narrow'}).format(new Date(2026,10,1+weekday)));
+  ui.close();
+ }
+});
+
+test('settings translation keys exist and duplicate English sources agree in Polish',()=>{
+ const html=fs.readFileSync(path.join(root,'options.html'),'utf8');
+ for(const [,key] of html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)){
+  assert.ok(catalogs.en[key],key);assert.ok(catalogs.pl[key],key);
+ }
+ const bySource=new Map();
+ for(const [key,entry] of Object.entries(catalogs.en)){
+  if(bySource.has(entry.message))assert.equal(catalogs.pl[key].message,bySource.get(entry.message),entry.message);
+  else bySource.set(entry.message,catalogs.pl[key].message);
+ }
+ const scope=context();scope.gmSetLanguage('pl');
+ for(const text of ['Marked as read','Moved to Trash','Mark as unread from here','Display density','Show saved formatting / attachments'])assert.notEqual(scope.gmText(text),text);
+});
