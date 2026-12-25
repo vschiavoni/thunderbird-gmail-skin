@@ -18,7 +18,9 @@ macOS Dock icon settings.
 and Polish Thunderbird locales use Italian and Polish respectively; other locales
 fall back to English. Choose **English**, **Italiano** or **Polski** to override
 the application language for Thunder-G. Polish uses Polish month names and a
-24-hour clock in the add-on's date/time displays.
+24-hour clock in the add-on's date/time displays. The Polish snooze picker accepts
+day-first dates such as **03.11.2026**, **03/11/2026** and **3 listopada 2026**,
+and its calendar starts on Monday. English keeps month-first numeric input.
 The preference stays after restart. Thunder-G controls translate immediately in existing mail windows, including
 selection menus, label dialogs and reply actions. Open drafts stay open.
 Native Thunderbird controls keep Thunderbird’s own language. User label names,
