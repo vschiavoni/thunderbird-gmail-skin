@@ -277,8 +277,168 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
   }
   return [...physical.values()];
 }
+// A Thunder-G row may span multiple native threads. Dispatch explicit headers
+// so a later selection change cannot redirect the archive to a different row.
+function archiveInboxSelection(win,selected,opened=null,anchor=null){
+  const inbox=h=>h.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false);
+  if(!selected.some(inbox))return false;
+  const selection=selected.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
+  const resolved=opened?.length ? opened : resolveSelectedConversations(win,selected,anchor);
+  return Promise.resolve(resolved).then(messages=>{
+    if(win.closed)return;
+    // Retain explicit selections, but don't move Sent or Archive copies
+    // discovered only through conversation expansion.
+    const targets=new Map(selection.map(item=>[item.key,item]));
+    for(const h of conversationPhysicalMessages(messages,[])){
+      if(!inbox(h))continue;
+      const key=mailActionKey(h);
+      if(!targets.has(key))targets.set(key,{h,key,id:h.messageId});
+    }
+    // A folder sync can delete or reassign a key while we resolve threads.
+    // Validate the whole batch before handing any messages to the archiver.
+    const headers=Array.from(targets.values(),({h,key,id})=>{
+      const folder=h.folder;
+      const lookup=folder?.getMsgHdr || folder?.GetMessageHeader;
+      const live=lookup ? lookup.call(folder,h.messageKey) : h;
+      if(!live?.folder || mailActionKey(live)!==key || live.messageId!==id)
+        throw new Error(gmText('Could not complete the mail action.'));
+      return live;
+    });
+    return runWithMailFeedback(win,'cmd_archive',headers,()=>archiveHeaders(win,headers));
+  }).catch(error=>{
+    if(!win.closed)showConversationActionNotice(win,String(error),null,'',null,true);
+  });
+}
+
 const conversationLabelNotices = new WeakMap();
 const conversationActionUndos = new WeakMap();
+// Feedback never splices the virtual tree. Thunderbird owns its rows, commands
+// and undo transactions, even when a server acknowledges a move much later.
+const pendingMailActions=new WeakMap();
+function mailUndoSnapshot(win){
+  try{
+    const manager=(win.msgWindow || win.top?.msgWindow)?.transactionManager;
+    if(!manager?.peekUndoStack || !manager.undoTransaction)return null;
+    return {manager,count:manager.numberOfUndoItems,transaction:manager.numberOfUndoItems ? manager.peekUndoStack() : null};
+  }catch(_){return null;}
+}
+function mailActionKey(h){return JSON.stringify([h.folder.URI,h.messageKey]);}
+function runWithMailFeedback(win,name,headers,dispatch){
+  const flag=name==='cmd_markAsRead'||name==='cmd_markAsUnread'||name==='cmd_markAsFlagged';
+  const move=['cmd_archive','cmd_deleteMessage','cmd_moveMessage'].includes(name);
+  if((!flag && !move) || !win.setTimeout || !headers?.length || headers.length>500 ||
+     headers.some(h=>!h?.folder?.URI || h.messageKey==null))return dispatch();
+  const tree=win.document.getElementById('threadTree');
+  const targets=new Set(headers.map(mailActionKey));
+  const animations=[];
+  const stop=()=>{
+    for(const animation of animations)animation.cancel();
+    animations.length=0;
+  };
+  const previous=pendingMailActions.get(win);
+  previous?.close();
+  conversationLabelNotices.get(win)?.();
+  const action={name,targets,before:move && mailUndoSnapshot(win),close(){
+    stop();
+    win.clearTimeout(action.timer);
+    if(pendingMailActions.get(win)===action)pendingMailActions.delete(win);
+  }};
+  pendingMailActions.set(win,action);
+  action.timer=win.setTimeout(action.close,10000);
+  const property=name==='cmd_markAsFlagged'?'isFlagged':'isRead';
+  const original=flag && headers.map(h=>({was:h[property],key:mailActionKey(h),id:h.messageId}));
+  try{
+    // Use the identity already bound by inbox.render. A recycled row cancels
+    // its animation there, without polling the database on every frame.
+    for(const row of tree?.querySelectorAll?.('tr.table-layout, tr.card-layout') || []){
+      const identity=row._gmPreviewIdentity;
+      if(!identity || !targets.has(JSON.stringify([identity.folderURI,identity.key])))continue;
+      if(flag && property==='isRead'){
+        const feedback={cancel(){
+          if(row._gmMailFeedback!==feedback)return;
+          row.removeAttribute('data-gm-pending-read');
+          delete row._gmMailFeedback;
+        }};
+        row.setAttribute('data-gm-pending-read',String(name==='cmd_markAsRead'));
+        row._gmMailFeedback=feedback;
+        animations.push(feedback);
+        continue;
+      }
+      if(!row.animate || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches)continue;
+      const animation=row.animate(move
+        ? [{opacity:0.18,offset:0},{opacity:0.18,offset:0.8},{opacity:1}]
+        : [{opacity:0.65},{opacity:1}],{duration:move?900:140});
+      row._gmMailFeedback=animation;
+      animation.onfinish=animation.oncancel=()=>{
+        if(row._gmMailFeedback===animation)delete row._gmMailFeedback;
+      };
+      animations.push(animation);
+    }
+  }catch(_){stop();}
+  function failed(){
+    if(pendingMailActions.get(win)!==action)return;
+    action.close();
+    showConversationActionNotice(win,gmText('Could not complete the mail action.'),null,'',null,true);
+  }
+  try{
+    const result=dispatch();
+    if(result===false){action.close();return false;}
+    function finishFlags(){
+      const method=property==='isRead'?'markMessagesRead':'markMessagesFlagged';
+      win.requestAnimationFrame(()=>{
+        if(pendingMailActions.get(win)!==action)return;
+        action.close();
+        const changed=headers.map((h,i)=>({h,...original[i],now:h[property]}))
+          .filter(item=>typeof item.was==='boolean' && item.was!==item.now);
+        if(!changed.length)return;
+        const text=property==='isFlagged'?gmText('Star updated'):
+          name==='cmd_markAsRead'?gmText('Marked as read'):gmText('Marked as unread');
+        showConversationActionNotice(win,text,()=>{
+          const groups=new Map();
+          for(const {h,was,now,key,id} of changed){
+            const folder=h.folder;
+            const lookup=folder?.getMsgHdr || folder?.GetMessageHeader;
+            const live=lookup ? lookup.call(folder,h.messageKey) : h;
+            if(!live || mailActionKey(live)!==key || live.messageId!==id || live[property]!==now || !folder[method])throw new Error('Selection changed');
+            if(!groups.has(h.folder))groups.set(h.folder,[[],[]]);
+            groups.get(h.folder)[Number(was)].push(live);
+          }
+          for(const [folder,lists] of groups)lists.forEach((items,i)=>{
+            if(items.length)folder[method](items,Boolean(i));
+          });
+        },gmText('Could not undo this action.'));
+      });
+    }
+    const accepted=value=>{
+      if(value===false)action.close();
+      else if(flag && pendingMailActions.get(win)===action)finishFlags();
+    };
+    if(result?.then)result.then(accepted,failed);
+    else accepted(result);
+    return result;
+  }catch(error){failed();throw error;}
+}
+function confirmMailMove(win,messages){
+  const action=pendingMailActions.get(win);
+  if(!action || !messages?.length || messages.length!==action.targets.size ||
+     !messages.every(h=>h?.folder && action.targets.has(mailActionKey(h))) ||
+     new Set(messages.map(mailActionKey)).size!==action.targets.size)return false;
+  const {name,before}=action;
+  if(!['cmd_archive','cmd_deleteMessage','cmd_moveMessage'].includes(name))return false;
+  action.close();
+  const text=name==='cmd_archive'?(messages.length===1?gmText('Message archived'):gmText('$1 messages archived',messages.length)):
+    name==='cmd_deleteMessage'?gmText('Moved to Trash'):gmText('Messages moved');
+  const after=mailUndoSnapshot(win);
+  // Never advertise a generic Undo for an older command or a partial batch.
+  const undo=before && after?.transaction && before.manager===after.manager &&
+    after.count===before.count+1 && before.transaction!==after.transaction ? ()=>{
+      if(mailUndoSnapshot(win)?.transaction!==after.transaction)throw new Error('Undo target changed');
+      after.manager.undoTransaction();
+    } : null;
+  showConversationActionNotice(win,text,undo,gmText('Could not undo this action.'));
+  return true;
+}
+
 function undoGmailMailAction(win){
   const undo=conversationActionUndos.get(win);
   if(undo)return undo();
@@ -293,7 +453,7 @@ function undoGmailMailAction(win){
 function showConversationLabelNotice(win, name, add, undo) {
   showConversationActionNotice(win,add ? gmText("Conversation added to $1", name) : gmText("Conversation removed from $1", name),undo,gmText("Could not undo the label change."));
 }
-function showConversationActionNotice(win,text,undo=null,undoFailure='') {
+function showConversationActionNotice(win,text,undo=null,undoFailure='',onDismiss=null,isError=false) {
   conversationLabelNotices.get(win)?.();
   const doc = win.document;
   const notice = doc.createElement('div');
@@ -305,7 +465,7 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
     'border-radius:4px;background:#202124;color:#fff;box-shadow:0 4px 16px #0004',
   ].join(';');
   const message = doc.createElement('span');
-  message.setAttribute('role','status');
+  message.setAttribute('role',isError?'alert':'status');
   message.style.cssText = 'min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
   message.textContent = text;
   message.title = message.textContent;
@@ -325,11 +485,13 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
     if(conversationActionUndos.get(win)===keyboardUndo)conversationActionUndos.delete(win);
     win.clearTimeout(timer);
     notice.remove();
-    conversationLabelNotices.delete(win);
+    if(conversationLabelNotices.get(win)===close)conversationLabelNotices.delete(win);
   }
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',async()=>{
+    if(button.disabled)return;
+    button.disabled=true;
     try {
-      undo();
+      await undo();
       close();
     } catch(error) {
       message.textContent = undoFailure;
@@ -338,7 +500,7 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
       console.error(error);
     }
   });
-  dismiss.addEventListener('click',close);
+  dismiss.addEventListener('click',()=>{onDismiss?.();close();});
   notice.append(message);
   if(undo)notice.append(button);
   notice.append(dismiss);
@@ -346,6 +508,7 @@ function showConversationActionNotice(win,text,undo=null,undoFailure='') {
   const timer = win.setTimeout(close,10000);
   conversationLabelNotices.set(win,close);
   if(undo)conversationActionUndos.set(win,keyboardUndo);
+  return close;
 }
 
 // Native keyword writes notify synchronously for each physical message.
@@ -423,7 +586,10 @@ function adjacentMessageIndex(view, index, direction) {
 function sameMessage(header, identity) {
   return !!(header && identity && header.messageKey === identity.key && header.folder?.URI === identity.folderURI);
 }
-function messageViewIndex(view, identity) {
+function messageViewIndex(view, identity, hint) {
+  if(Number.isInteger(hint) && hint>=0 && hint<view?.rowCount){
+    try { if(sameMessage(view.getMsgHdrAt(hint),identity))return hint; } catch (_) {}
+  }
   for (let index=0; index < (view?.rowCount || 0); index++) {
     try { if (sameMessage(view.getMsgHdrAt(index), identity)) return index; } catch (_) {}
   }
@@ -588,7 +754,20 @@ function installReadingMode(win) {
     button.replaceChildren(materialIcon(path));
     return button;
   }
+  function stillResolving(){
+    if(!active || !useIndependent || !independent?.isResolving?.())return false;
+    showConversationActionNotice(win,gmText('Loading conversation…'));
+    return true;
+  }
+  function dispatchMail(name,arg){
+    const selected=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
+    if(name==='cmd_archive' && archiveInboxSelection(win,selected,
+      active && useIndependent ? independent?.getMessages() : null))return;
+    return runWithMailFeedback(win,name,selected,()=>arg===undefined?
+      win.commandController.doCommand(name):win.commandController.doCommand(name,arg));
+  }
   function command(name, returnToList = false) {
+    if(stillResolving())return;
     if (!win.commandController.isCommandEnabled(name)) return;
     const removesRows=['cmd_archive','cmd_deleteMessage','cmd_markAsJunk','cmd_markAsNotJunk'].includes(name);
     const pendingSelection=tree._gmSmartActionPending;
@@ -597,7 +776,7 @@ function installReadingMode(win) {
     if(removesRows)tree._gmSmartActionPending=true;
     try{
       const discarded=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' && gmDiscardDrafts(win,Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []));
-      if(!discarded)win.commandController.doCommand(name);
+      if(!discarded)dispatchMail(name);
     }
     catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
     if (returnToList) { if (active) leave(true); else clearBulk(); }
@@ -670,9 +849,10 @@ function installReadingMode(win) {
   const archiveButton = action(gmText("Archive"), 'M4 8h16v13H4z M3 3h18v5H3z M9 12h6 M12 10v7 m-3-3 3 3 3-3', () => {
     const { inboxFolder } = folderActionState();
     if (inboxFolder) {
+      if(stillResolving())return;
       const pendingSelection = tree._gmSmartActionPending;
       tree._gmSmartActionPending = true;
-      try { win.commandController.doCommand('cmd_moveMessage', inboxFolder); }
+      try { dispatchMail('cmd_moveMessage', inboxFolder); }
       catch (error) { tree._gmSmartActionPending = pendingSelection; throw error; }
       if (active) leave(true); else clearBulk();
     } else {
@@ -715,9 +895,10 @@ function installReadingMode(win) {
     // Native row removal may select a successor. Suppress that implicit
     // selection until the next deliberate pointer/keyboard action.
     tree._gmSmartActionPending=true;
-    leave(false);clearBulk();tree.invalidate?.();
+    leave(false);clearBulk();
   }}) : null;
   const snoozeButton = materialAction(gmText("Snooze until…"), 'm612-292 56-56-148-148v-184h-80v216l172 172ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q133 0 226.5-93.5T800-480q0-133-93.5-226.5T480-800q-133 0-226.5 93.5T160-480q0 133 93.5 226.5T480-160Zm0-320Z', () => {
+    if(stillResolving())return;
     const headers=snoozeSelectedMessages(win.gDBView,resolveConversation(conversationDocument()),!!(win.gDBView?.viewFlags&Ci.nsMsgViewFlagsType.kThreadedDisplay));
     if(headers.length)snoozeUI?.choose(headers,null,snoozeButton);
   });
@@ -730,9 +911,10 @@ function installReadingMode(win) {
   doc.documentElement.append(movePopup); popups.push(movePopup);
   movePopup.addEventListener('command', event => {
     if (event.target._folder) {
+      if(stillResolving())return;
       const pendingSelection=tree._gmSmartActionPending;
       tree._gmSmartActionPending=true;
-      try{win.commandController.doCommand('cmd_moveMessage', event.target._folder);}
+      try{dispatchMail('cmd_moveMessage', event.target._folder);}
       catch(error){tree._gmSmartActionPending=pendingSelection;throw error;}
       if (active) leave(true); else clearBulk();
     }
@@ -1263,7 +1445,7 @@ function installReadingMode(win) {
   navigation.style.marginInlineStart = 'auto';
   toolbar.append(navigation);
   function navigate(direction) {
-    const current = messageViewIndex(win.gDBView, previous?.message);
+    const current = messageViewIndex(win.gDBView, previous?.message, previous?.index);
     if (current < 0) { previousButton.disabled = nextButton.disabled = true; return; }
     const index = adjacentMessageIndex(win.gDBView, current, direction);
     if (index < 0) return;
@@ -1440,7 +1622,7 @@ function installReadingMode(win) {
     // A single click must both reveal the pane and display the selected mail.
     // Do not rely only on a splitter expansion event to refresh the reader.
     if (useIndependent) {
-      independent ||= installIndependentReader(win);
+      independent ||= installIndependentReader(win,leave);
       const identity = previous.message;
       independent.open(header,inlineDraft).catch(() => {
         if (!active || !sameMessage(header,previous?.message) || !sameMessage(header,identity)) return;
@@ -1519,7 +1701,10 @@ function installReadingMode(win) {
   const moveListener = {
     msgsMoveCopyCompleted(move, messages, destination) {
       const archiveFlag=Ci.nsMsgFolderFlags?.Archive;
-      if(move && messages?.length && archiveFlag!=null &&
+      const pending=pendingMailActions.get(win);
+      const confirmed=move && confirmMailMove(win,messages);
+      if(pending && !confirmed)pending.before=null;
+      if(move && !confirmed && !pending && messages?.length && archiveFlag!=null &&
           destination?.isSpecialFolder?.(archiveFlag,true) &&
           messages.some(message=>message.folder?.URI===win.gFolder?.URI)){
         showConversationActionNotice(win,messages.length===1?gmText("Message archived"):gmText("$1 messages archived",messages.length));
@@ -1558,6 +1743,8 @@ function installReadingMode(win) {
     closed = true;
     resetKeyboardCursor();delete tree._gmKeyboardCursor;
     leave(false);
+    pendingMailActions.get(win)?.close();
+    conversationLabelNotices.get(win)?.();
     labelLookups?.close();
     independent?.close();
     threadPane?.classList.remove('gm-bulk-selecting');
@@ -1608,14 +1795,11 @@ function installReadingMode(win) {
     openMessage(identity){
       const view=win.gDBView;
       if(closed || !view || !identity?.folderURI || identity.key==null)return false;
-      for(let i=0;i<(view.rowCount || 0);i++){
-        try{
-          if(sameMessage(view.getMsgHdrAt(i),identity)){
-            tree.selectedIndex=i;
-            open({index:i,dataset:{}});
-            return active;
-          }
-        }catch(_){}
+      const index=messageViewIndex(view,identity,previous?.index ?? tree.selectedIndex);
+      if(index>=0){
+        tree.selectedIndex=index;
+        open({index,dataset:{}});
+        return active;
       }
       return false;
     },

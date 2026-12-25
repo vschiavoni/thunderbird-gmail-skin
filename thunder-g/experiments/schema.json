@@ -525,6 +525,18 @@
         ]
       },
       {
+        "name": "setPersistentReplies",
+        "type": "function",
+        "async": true,
+        "parameters": [{"name":"enabled","type":"boolean"}]
+      },
+      {
+        "name": "setConversationDiagnostics",
+        "type": "function",
+        "async": true,
+        "parameters": [{"name":"enabled","type":"boolean"}]
+      },
+      {
         "name": "getConversationCacheStats",
         "type": "function",
         "async": true,
@@ -532,6 +544,15 @@
         "returns": {
           "type": "object",
           "properties": {
+            "persistent": {"type":"boolean"},
+            "reused": {"type":"integer"},
+            "storageError": {"type":"boolean"},
+            "diagnostics": {"type":"boolean"},
+            "hits": {"type":"integer"},
+            "misses": {"type":"integer"},
+            "initialMs": {"type":"integer"},
+            "completeMs": {"type":"integer"},
+            "indexedFolders": {"type":"integer"},
             "cached": {
               "type": "integer"
             },
@@ -555,6 +576,15 @@
         "returns": {
           "type": "object",
           "properties": {
+            "persistent": {"type":"boolean"},
+            "reused": {"type":"integer"},
+            "storageError": {"type":"boolean"},
+            "diagnostics": {"type":"boolean"},
+            "hits": {"type":"integer"},
+            "misses": {"type":"integer"},
+            "initialMs": {"type":"integer"},
+            "completeMs": {"type":"integer"},
+            "indexedFolders": {"type":"integer"},
             "cached": {
               "type": "integer"
             },

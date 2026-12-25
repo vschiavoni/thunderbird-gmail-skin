@@ -43,6 +43,31 @@ function nativeMessagePage(rows,size,page) {
   return {...range,rowStart,rowEnd:start};
 }
 const mailWindowZoom=new WeakMap();
+// Native compose chrome and its messageEditor can both sit outside window.frames.
+const embeddedZoomWindows=new WeakMap();
+function applyMailViewerZoom(state,viewer){
+  if(!state.viewers.has(viewer)){
+    state.viewers.set(viewer,viewer.fullZoom);
+    state.viewerRefs.add(new WeakRef(viewer));
+  }
+  viewer.fullZoom=state.value;
+}
+function installEmbeddedComposeZoom(main,native){
+  const root=main.top || main;
+  const targets=[native,native.document.getElementById('messageEditor')?.contentWindow].filter(Boolean);
+  const windows=embeddedZoomWindows.get(root) || new Set();
+  embeddedZoomWindows.set(root,windows);
+  const listeners=targets.map(target=>{
+    windows.add(target);
+    const state=mailWindowZoom.get(root);
+    if(state && target.docShell?.contentViewer)applyMailViewerZoom(state,target.docShell.contentViewer);
+    return installMailZoom(target,null,null,root);
+  });
+  return {close(){
+    for(const listener of listeners)listener.close();
+    for(const target of targets)windows.delete(target);
+  }};
+}
 function zoomMailInterface(win,action){
   const root=win.top || win;
   const viewer=root.docShell?.contentViewer;
@@ -55,24 +80,25 @@ function zoomMailInterface(win,action){
       const child=event.target?.defaultView;
       const childViewer=child?.docShell?.contentViewer;
       if(childViewer){
-        if(!state.viewers.has(childViewer)){state.viewers.set(childViewer,childViewer.fullZoom);state.viewerRefs.add(new WeakRef(childViewer));}
-        childViewer.fullZoom=state.value;
+        applyMailViewerZoom(state,childViewer);
       }
     };
     root.addEventListener('load',state.onLoad,true);
   }
   for(const ref of state.viewerRefs)if(!ref.deref())state.viewerRefs.delete(ref);
-  state.value=action==='resetSize'?state.base:
-    Math.max(.5,Math.min(2.5,state.value*(action==='increaseSize'?1.1:1/1.1)));
+  const steps=[...new Set([.5,.67,.75,.8,.9,1,1.1,1.25,1.5,1.75,2,2.5,state.base])].sort((a,b)=>a-b);
+  state.value=action==='resetSize'?state.base:action==='increaseSize'
+    ? steps.find(n=>n>state.value) ?? state.value
+    : steps.reverse().find(n=>n<state.value) ?? state.value;
   function apply(window){
     try{
       const contentViewer=window.docShell.contentViewer;
-      if(!state.viewers.has(contentViewer)){state.viewers.set(contentViewer,contentViewer.fullZoom);state.viewerRefs.add(new WeakRef(contentViewer));}
-      contentViewer.fullZoom=state.value;
+      applyMailViewerZoom(state,contentViewer);
       for(let index=0;index<window.frames.length;index++)apply(window.frames[index]);
     }catch(_){/* A frame may be closing or changing process. */}
   }
   apply(root);
+  for(const target of embeddedZoomWindows.get(root) || [])apply(target);
   root.dispatchEvent(new root.Event('resize'));
   return true;
 }
@@ -91,28 +117,33 @@ function zoomNativeMessage(win, browser, action) {
   manager[method](browser);
   return true;
 }
-function installMailZoom(win, fontSize, zoomContent = null) {
+function installMailZoom(win, fontSize, zoomContent = null, owner = win) {
+  function mailActive(event){
+    const tab=(owner.top || owner).document?.getElementById?.('tabmail')?.currentTabInfo;
+    return !event.defaultPrevented && (!tab || tab.mode?.name==='mail3PaneTab');
+  }
   function keydown(event) {
-    const tab=win.document.getElementById('tabmail')?.currentTabInfo;
-    if (tab && tab.mode?.name !== 'mail3PaneTab') return;
+    if(!mailActive(event))return;
     const action=mailZoomAction(event,true);
     if (!action) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    if (!zoomMailInterface(win,action) && !zoomContent?.(action)) fontSize[action]();
+    if (!zoomMailInterface(owner,action) && !zoomContent?.(action)) fontSize?.[action]();
   }
   function conversationCommand(event) {
+    if(!mailActive(event))return;
     const action={cmd_fullZoomEnlarge:'increaseSize',cmd_fullZoomReduce:'reduceSize',cmd_fullZoomReset:'resetSize'}[event.target?.id];
-    if(action && (zoomMailInterface(win,action) || zoomContent?.(action))){event.preventDefault();event.stopImmediatePropagation();}
+    if(action && (zoomMailInterface(owner,action) || zoomContent?.(action))){event.preventDefault();event.stopImmediatePropagation();}
   }
   function scrollZoom(event) {
+    if(!mailActive(event))return;
     const action=event.type==='DoZoomEnlarge'?'increaseSize':'reduceSize';
-    if(zoomMailInterface(win,action) || zoomContent?.(action)){event.preventDefault();event.stopImmediatePropagation();}
+    if(zoomMailInterface(owner,action) || zoomContent?.(action)){event.preventDefault();event.stopImmediatePropagation();}
   }
   const listeners=[['keydown',keydown],['command',conversationCommand],['DoZoomEnlarge',scrollZoom],['DoZoomReduce',scrollZoom]];
   for(const [name,listener] of listeners)win.addEventListener(name,listener,true);
   return {close(){
     for(const [name,listener] of listeners)win.removeEventListener(name,listener,true);
-    if(win===(win.top || win)){
+    if(win===owner && win===(win.top || win)){
       const state=mailWindowZoom.get(win);
       if(state){
         win.removeEventListener('load',state.onLoad,true);

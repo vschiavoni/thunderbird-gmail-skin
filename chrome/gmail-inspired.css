@@ -456,6 +456,20 @@
     }
   }
 
+  /* Temporary command feedback, cleared on confirmation, failure or row reuse. */
+  #threadTree tbody > tr:is(.table-layout, .card-layout)[data-gm-pending-read] {
+    --gm-pending-weight: 700;
+    --gm-pending-bg: var(--gm-unread);
+    &[data-gm-pending-read="true"] {
+      --gm-pending-weight: 400;
+      --gm-pending-bg: var(--gm-read);
+    }
+    &:not(.selected) { background: var(--gm-pending-bg) !important; }
+    &, & :is(.subject-line > .cell-text, .subject, .gm-participant, .datecol-column) {
+      font-weight: var(--gm-pending-weight) !important;
+    }
+  }
+
   :root[data-gm-unread-contrast] {
     --gm-shell: #14161a;
     --gm-read: #191b1f;

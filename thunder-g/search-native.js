@@ -195,7 +195,7 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
   function release(restore) {
     if (!active) return;
     const previous = active; active = null;
-    previous.view.abortSearch(); previous.status?.close(); previous.back.remove();
+    previous.view.abortSearch(); previous.status?.close(); previous.back.remove();previous.chips?.remove();
     beforeSearch(pane);
     pane.gViewWrapper?.close(); pane.gViewWrapper = null; pane.gDBView = null;
     pane.threadTree.view = null;
@@ -225,7 +225,7 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
       selected:pane.gDBView?.hdrForFirstSelectedMessage,
       splitterDisabled:pane.paneLayout.folderPaneSplitter.isDisabled};
     if (!previous.folderURI) return false;
-    if (active) {active.view.abortSearch();active.status?.close();active.back.remove();active=null;}
+    if (active) {active.view.abortSearch();active.status?.close();active.back.remove();active.chips?.remove();active=null;}
     beforeSearch(pane);pane.threadPane.saveSelection();pane.messagePane?.clearAll();pane.gViewWrapper?.close();pane.gFolder=null;
     const back=pane.document.createElement('button');back.type='button';back.className='gm-search-return';
     back.textContent='← Back to mail';back.title='Return to the previous folder';
@@ -238,6 +238,22 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
       pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:'Search · '+source});
       // Synthetic tabs normally disable sidebar navigation; this pane retains it.
       pane.paneLayout.folderPaneSplitter.isDisabled=false;
+      if(replay && back.after){
+        const chips=pane.document.createElement('span');
+        chips.style.cssText='display:flex;gap:4px;overflow:auto;max-width:32vw';
+        for(const {text,remaining} of gmailFilterChips(source)){
+          const chip=pane.document.createElement('button');
+          chip.type='button';chip.textContent=text+' ×';chip.title=text;
+          chip.style.cssText='border-radius:16px;white-space:nowrap;padding:4px 10px;max-width:200px;overflow:hidden;text-overflow:ellipsis';
+          chip.addEventListener('click',()=>{
+            const input=pane.top?.document.querySelector('global-search-bar')?.shadowRoot?.querySelector('input');
+            if(input)input.value=remaining;
+            if(remaining)replay(remaining);else release(true);
+          });
+          chips.append(chip);
+        }
+        if(chips.childElementCount){active.chips=chips;host.prepend(chips);}
+      }
       host.prepend(back);active.status=installGmailSearchStatus(pane);
       pane._gmNavigationHistory?.record();
       return true;
@@ -267,8 +283,183 @@ function instrumentInPlaceSearch(view, pane, now = () => pane.performance.now())
   };
 }
 
+// Complete only the final term. Never rewrite a boolean group or quoted prose.
+function gmailCompletions(source,recent,labels,contacts){
+  if(!source.trim())return recent.slice(0,6);
+  const match=source.match(/(?:^|\s)(-?)([a-z_]+)(?::("[^"]*|[^\s"(){}]*))?$/i);
+  if(!match)return [];
+  const prefix=source.slice(0,source.length-match[0].trimStart().length)+match[1];
+  if((prefix.match(/"/g)||[]).length%2)return [];
+  const field=match[2].toLowerCase();
+  if(match[3]===undefined){
+    if(field.length<2)return [];
+    return ['from','to','subject','label','is','has','in','filename','after','before','newer_than','older_than']
+      .filter(op=>op.startsWith(field)).map(op=>prefix+op+':');
+  }
+  const term=match[3].replace(/^"/,'').toLowerCase();
+  let choices;
+  switch(field){
+    case 'label':choices=['unread',...labels()];break;
+    case 'from':case 'to':case 'cc':choices=['me',...contacts()];break;
+    case 'is':choices=['read','unread','starred'];break;
+    case 'has':choices=['attachment','userlabels','nouserlabels'];break;
+    case 'in':choices=['inbox','sent','drafts','archive','snoozed','trash','spam','anywhere'];break;
+    default:return [];
+  }
+  const quote=value=>/[\s"(){}\\]|^-/.test(value)?'"'+value.replace(/["\\]/g,'\\$&')+'"':value;
+  return [...new Set(choices)].filter(v=>v && v.toLowerCase().includes(term))
+    .sort((a,b)=>Number(b.toLowerCase().startsWith(term))-Number(a.toLowerCase().startsWith(term)))
+    .slice(0,8).map(value=>prefix+field+':'+quote(value));
+}
+function gmailFilterChips(source){
+  const parts=source.match(/(?:[^\s"]|"(?:\\.|[^"\\])*")+/g) || [];
+  if(parts.join('').replace(/\s/g,'')!==source.replace(/\s/g,''))return [];
+  if(parts.some(p=>/^(OR|AND)$|[(){}]/.test(p)))return [];
+  return parts.flatMap((text,i)=>/^-?[a-z_]+:.+/i.test(text)?
+    [{text,remaining:parts.filter((_,j)=>j!==i).join(' ')}]:[]);
+}
+function installSearchSuggestions(win,bar,mail,recent){
+  const input=bar.shadowRoot?.querySelector('input');
+  if(!input)return ()=>{};
+  const doc=win.document,html=()=>doc.createElementNS('http://www.w3.org/1999/xhtml','div'),panel=html();
+  panel.setAttribute('role','listbox');
+  panel.style.cssText='position:fixed;z-index:100000;background:Canvas;color:CanvasText;border-radius:12px;padding:6px;box-shadow:0 3px 12px #0003;overflow:auto;max-height:45vh;box-sizing:border-box';
+  let selected=-1,items=[],addresses=null;
+  function hide(){panel.remove();selected=-1;items=[];}
+  function contacts(){
+    if(addresses)return addresses;
+    const pane=doc.getElementById('tabmail')?.currentAbout3Pane,emails=new Set();
+    for(const row of pane?.document.querySelectorAll('#threadTree tr.table-layout,#threadTree tr.card-layout') || []){
+      if(emails.size>=60)break;
+      if(row.hidden || row.hasAttribute('data-gm-outside-page') || row.hasAttribute('data-gm-folded-member'))continue;
+      try{
+        const h=pane.gDBView.getMsgHdrAt(row.index);
+        for(const a of mail.headerParser.parseEncodedHeader([h.author,h.recipients].filter(Boolean).join(',')))
+          if(a.email?.includes('@'))emails.add(a.email);
+      }catch(_){}
+    }
+    addresses=emails;
+    return emails;
+  }
+  function choose(i){
+    const value=items[i];
+    hide();input.value=value;input.focus();input.setSelectionRange(value.length,value.length);
+    input.dispatchEvent(new win.Event('input',{bubbles:true,composed:true}));
+    if(!value.endsWith(':'))hide();
+  }
+  function highlight(i){
+    selected=i;
+    for(const [j,node] of Array.from(panel.children).entries()){
+      node.style.background=i===j?'color-mix(in srgb, CanvasText 10%, Canvas)':'transparent';
+      node.setAttribute('aria-selected',String(i===j));
+    }
+    panel.children[i]?.scrollIntoView({block:'nearest'});
+  }
+  function show(event){
+    if(event.type==='focus')addresses=null;
+    hide();
+    if(event.isComposing || input.selectionStart!==input.value.length || input.value.length>512)return;
+    items=gmailCompletions(input.value,recent,()=>mail.tags.getAllTags().map(t=>t.tag),contacts);
+    if(!items.length)return;
+    doc.getElementById('PopupGlodaAutocomplete')?.hidePopup();
+    const rect=input.getBoundingClientRect();
+    Object.assign(panel.style,{left:rect.left+'px',top:rect.bottom+'px',width:rect.width+'px'});
+    panel.replaceChildren();
+    items.forEach((text,i)=>{
+      const option=html();
+      option.setAttribute('role','option');option.textContent=text;
+      option.style.cssText='padding:8px 12px;border-radius:8px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      option.onmouseenter=()=>highlight(i);
+      option.onmousedown=e=>{if(e.button===0){e.preventDefault();choose(i);}};
+      panel.append(option);
+    });
+    doc.documentElement.append(panel);
+  }
+  function key(event){
+    if(!items.length || event.isComposing || event.metaKey || event.ctrlKey || event.altKey)return;
+    if(event.key==='ArrowDown')highlight((selected+1)%items.length);
+    else if(event.key==='ArrowUp')highlight(selected<=0?items.length-1:selected-1);
+    else if(event.key==='Escape')hide();
+    else if((event.key==='Enter'||event.key==='Tab') && selected>=0 && !event.shiftKey)choose(selected);
+    else {if(event.key==='Enter')hide();return;}
+    event.preventDefault();event.stopImmediatePropagation();
+  }
+  function blur(){addresses=null;hide();}
+  function nativePopup(event){
+    if(items.length && event.target?.id==='PopupGlodaAutocomplete')event.preventDefault();
+  }
+  const handlers=[[doc,'popupshowing',nativePopup],[input,'focus',show],[input,'input',show],[input,'blur',blur],[bar,'keydown',key],[bar,'search',hide],[win,'resize',hide]];
+  for(const [target,name,fn] of handlers)target.addEventListener(name,fn,true);
+  return ()=>{hide();for(const [target,name,fn] of handlers)target.removeEventListener(name,fn,true);};
+}
+
+// Only reuse completed, unfiltered first pages. Folder notifications invalidate
+// both saved pages and queries already in flight. Never cache body text.
+function createRecentSearchPages(mail,flags,now=Date.now){
+  const pages=new Map();
+  let revision=0,watching=false;
+  function invalidate(){revision++;pages.clear();}
+  const listener={msgAdded:invalidate,msgsDeleted:invalidate,msgsMoveCopyCompleted:invalidate,
+    msgKeyChanged:invalidate,folderDeleted:invalidate,folderRenamed:invalidate,folderAdded:invalidate};
+  const mask=Object.keys(listener).reduce((bits,name)=>bits|(flags?.[name]||0),0);
+  if(mask && mail.mfn){
+    try{mail.mfn.addListener(listener,mask);watching=true;}catch(_){}
+  }
+  return {
+    page(text,events,create){
+      if(!watching)return create(events);
+      const cached=pages.get(text);
+      if(cached && cached.until>now()){
+        let items;
+        try{
+          items=cached.rows.map(({folder,key,id})=>{
+            const lookup=folder.getMsgHdr || folder.GetMessageHeader;
+            const header=lookup.call(folder,key);
+            if(!header || header.messageId!==id || header.messageKey!==key)throw Error('Changed result');
+            return {folderMessage:header};
+          });
+        }catch(_){pages.delete(text);}
+        // The indexed view supports synchronous completion. Deliver validated
+        // headers before a folder notification can invalidate this page.
+        if(items){
+          events.onItemsAdded(items);
+          events.onQueryCompleted();
+          return null;
+        }
+      }
+      pages.delete(text);
+      const ticket=revision,rows=[];
+      let valid=true;
+      return create({...events,
+        onItemsAdded(items){
+          for(const item of items){
+            try{
+              const h=item.folderMessage;
+              if(!h?.messageId || !h.folder || rows.length>=201){valid=false;break;}
+              rows.push({folder:h.folder,key:h.messageKey,id:h.messageId});
+            }catch(_){valid=false;break;}
+          }
+          events.onItemsAdded(items);
+        },
+        onItemsModified(){valid=false;},
+        onItemsRemoved(){valid=false;},
+        onQueryCompleted(){
+          if(valid && rows.length && revision===ticket){
+            pages.delete(text);
+            if(pages.size>=5)pages.delete(pages.keys().next().value);
+            pages.set(text,{rows,until:now()+15000});
+          }
+          events.onQueryCompleted();
+        }
+      });
+    },
+    close(){invalidate();if(watching)mail.mfn.removeListener(listener);watching=false;}
+  };
+}
+
 function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeUtils,configuration={}) {
-  const views=new Set(),searchBars=new Set(),inPlacePanes=new Map();
+  let pages;
+  const views=new Set(),recent=[],searchBars=new Map(),inPlacePanes=new Map();
   let sequence=0,closed=false;
   const matchers=new Map(),customId='thunder-g-gmail-search';
   mail.filters.addCustomTerm({id:customId,name:'Thunder-G search',needsBody:false,
@@ -388,10 +579,15 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
             accept:header=>!!header.folder && allowedFolders.has(header.folder.URI),
             createCollection(text,limit,listener){
               if(hybrid)return gmailLabelFirstCollection(text,limit,listener,hybrid);
-              const searcher=new GlodaMsgSearcher(null,text,true);
-              // Override this instance only: never modify the user's global limit.
-              Object.defineProperty(searcher,'retrievalLimit',{value:limit});
-              return searcher.buildFulltextQuery().getCollection(listener);
+              const create=events=>{
+                const searcher=new GlodaMsgSearcher(null,text,true);
+                // Override this instance only: never modify the user's global limit.
+                Object.defineProperty(searcher,'retrievalLimit',{value:limit});
+                return searcher.buildFulltextQuery().getCollection(events);
+              };
+              if(limit!==201)return create(listener);
+              pages ||= createRecentSearchPages(mail,interfaces.nsIMsgFolderNotificationService);
+              return pages.page(text,listener,create);
             }
           });
         }catch(error){notice='Index unavailable; using local mail search.';}
@@ -421,17 +617,24 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
     if(!configuration.enabled?.() && !/(?:^|\s|[({-])[a-z_]+:|\b(?:OR|AND)\b|[{}"()]|(?:^|\s)-/i.test(event.detail))return;
     if(!event.detail.trim())return;
     event.preventDefault();event.stopImmediatePropagation();
-    try{run(event.detail)}catch(error){report(error)}
+    try{
+      run(event.detail);
+      const query=event.detail.trim();
+      if(query.length<=512){
+        if(recent.includes(query))recent.splice(recent.indexOf(query),1);
+        recent.unshift(query);recent.length=Math.min(8,recent.length);
+      }
+    }catch(error){report(error)}
     win.document.getElementById('PopupGlodaAutocomplete')?.hidePopup();
   }
   function watch(){
     for(const bar of win.document.querySelectorAll('global-search-bar')){
       if(searchBars.has(bar))continue;
-      bar.addEventListener('search',search,true);searchBars.add(bar);
+      searchBars.set(bar,installSearchSuggestions(win,bar,mail,recent));bar.addEventListener('search',search,true);
     }
   }
   const observer=new win.MutationObserver(records=>{
-    for(const bar of searchBars)if(!bar.isConnected){bar.removeEventListener('search',search,true);searchBars.delete(bar);}
+    for(const [bar,dispose] of searchBars)if(!bar.isConnected){dispose();bar.removeEventListener('search',search,true);searchBars.delete(bar);}
     if(records.some(record=>Array.from(record.addedNodes).some(node=>
         node.matches?.('global-search-bar') || node.querySelector?.('global-search-bar'))))watch();
   });
@@ -439,9 +642,9 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
   return {settingsChanged(){if(!configuration.enabled?.())for(const adapter of inPlacePanes.values())adapter.reset();},close(){
     closed=true;observer.disconnect();
     for(const adapter of inPlacePanes.values())adapter.close();inPlacePanes.clear();
-    for(const bar of searchBars)bar.removeEventListener('search',search,true);
+    for(const [bar,dispose] of searchBars){dispose();bar.removeEventListener('search',search,true);}
     for(const view of views)view.abortSearch();
-    searchBars.clear();views.clear();
+    pages?.close();searchBars.clear();views.clear();
   }};
 }
 

@@ -254,3 +254,49 @@ test('label unread is a case-insensitive status alias in combined and negated qu
  assert.equal(matches('-label:unread')(read),true);assert.equal(matches('-label:unread')(unread),false);
  assert.equal(parse('label:unread/custom').field,'label','only the built-in name is reserved');
 });
+
+test('operator completion preserves existing terms and escapes nested label names',()=>{
+ const suggest=q=>Array.from(scope.gmailCompletions(q,['is:read'],()=>['team/Review "A"','team/Review "A"'],()=>['alex@example.org']));
+ assert.deepEqual(suggest(''),['is:read']);
+ assert.deepEqual(suggest('fro'),['from:']);
+ assert.deepEqual(suggest('label:unr'),['label:unread']);
+ assert.deepEqual(suggest('from:ale'),['from:alex@example.org']);
+ assert.deepEqual(suggest('subject:"try lab'),[]);
+ const [query]=suggest('from:me -label:rev');
+ assert.equal(atoms(query)[1].value,'team/Review "A"');
+ assert.equal(parse(query).children[1].type,'not');
+});
+test('chips remove only complete terms and preserve quoted phrases',()=>{
+ const chips=scope.gmailFilterChips('from:me label:"team events" planning');
+ assert.equal(chips[0].remaining,'label:"team events" planning');
+ assert.equal(chips[1].remaining,'from:me planning');
+ for(const source of ['from:me OR from:you','{is:read is:starred}','subject:(a b)'])
+   assert.equal(scope.gmailFilterChips(source).length,0);
+});
+
+test('recent search pages expire and reject changed keys and notifications during a query',async()=>{
+ let listener,now=0,calls=0,hits=0,pending;
+ const pages=scope.createRecentSearchPages({mfn:{addListener:l=>listener=l,removeListener:l=>assert.equal(l,listener)}},{msgAdded:1},()=>now);
+ const folder={getMsgHdr:()=>h},h={folder,messageId:'a',messageKey:1};
+ function request(){return pages.page('query',{onItemsAdded:items=>hits+=items.length,onQueryCompleted(){}},events=>{calls++;pending=events;events.onItemsAdded([{folderMessage:h}]);});}
+ request();pending.onQueryCompleted();request();await Promise.resolve();
+ assert.equal(calls,1);assert.equal(hits,2);
+ h.messageId='different';request();assert.equal(calls,2);
+ listener.msgAdded();pending.onQueryCompleted();request();assert.equal(calls,3);
+ pending.onQueryCompleted();now=16000;request();assert.equal(calls,4);
+ pending.onQueryCompleted();listener.msgsDeleted();request();assert.equal(calls,5);
+ pages.close();
+});
+
+test('recent search cannot replay a deleted header after folder invalidation',async()=>{
+ let listener,deleted=false,stale=false;
+ const pages=scope.createRecentSearchPages({mfn:{addListener:l=>listener=l,removeListener(){}}},{msgsDeleted:1});
+ const folder={getMsgHdr:()=>h},h={folder,messageId:'a',messageKey:1};
+ const request=()=>pages.page('query',{onItemsAdded(){stale=deleted},onQueryCompleted(){}},
+   events=>{events.onItemsAdded([{folderMessage:h}]);events.onQueryCompleted()});
+ request();request();
+ deleted=true;listener.msgsDeleted([h]);
+ await Promise.resolve();
+ assert.equal(stale,false);
+ pages.close();
+});

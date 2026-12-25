@@ -290,7 +290,9 @@ function installGmailContextMenu(win, options = {}) {
       if(options.runConversationAction && scoped.includes(name)){
         const raw=rawSelectedHeaders();
         if(resolvedSelection?.key!==signature(raw))return false;
-        return options.runConversationAction(name,resolvedSelection.headers,arg);
+        const headers=resolvedSelection.headers;
+        const dispatch=()=>options.runConversationAction(name,headers,arg);
+        return typeof runWithMailFeedback==='function'?runWithMailFeedback(win,name,headers,dispatch):dispatch();
       }
       win.commandController.doCommand(name, arg);
       return true;

@@ -342,3 +342,41 @@ test('large paginated folders paint page 1 from a bounded prefix and finish tota
  assert.match(barTarget.bar.children[0].textContent,/1[\u2013-]25 of 1,?200/);
  pages.close();
 });
+
+test('zoom steps are reversible and menu commands leave other tabs alone',()=>{
+ const events={},tab={mode:{name:'mail3PaneTab'}},viewer={fullZoom:1};
+ const root={docShell:{contentViewer:viewer},frames:[],document:{getElementById:()=>({currentTabInfo:tab})},
+   addEventListener(k,f){events[k]=f},removeEventListener(k){delete events[k]},dispatchEvent(){},Event:class{}};
+ const controller=scope.installMailZoom(root,{});
+ const zoom=type=>events[type]({type,target:{id:'cmd_fullZoomEnlarge'},preventDefault(){},stopImmediatePropagation(){}});
+ zoom('command');zoom('command');assert.equal(viewer.fullZoom,1.25);
+ zoom('DoZoomReduce');assert.equal(viewer.fullZoom,1.1);
+ tab.mode.name='contentTab';zoom('command');zoom('DoZoomReduce');assert.equal(viewer.fullZoom,1.1);
+ controller.close();assert.equal(viewer.fullZoom,1);
+});
+
+test('embedded composer shortcuts share window zoom even across isolated editor frames',()=>{
+  function frame(){
+    const events={};
+    return {events,frames:[],docShell:{contentViewer:{fullZoom:1}},
+      addEventListener(k,f){events[k]=f},removeEventListener(k){delete events[k]}};
+  }
+  const root={...frame(),Event:class{},dispatchEvent(){}},native=frame(),editor=frame();
+  native.document={getElementById:()=>({contentWindow:editor})};
+  const main=scope.installMailZoom(root,{});
+  scope.zoomMailInterface(root,'increaseSize');
+  const compose=scope.installEmbeddedComposeZoom(root,native);
+  const check=value=>[root,native,editor].forEach(w=>assert.equal(w.docShell.contentViewer.fullZoom,value));
+  check(1.1);
+  const key=(w,key)=>w.events.keydown({key,metaKey:true,target:{isContentEditable:true},
+    preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){}});
+  key(editor,'+');check(1.25);
+  key(native,'-');check(1.1);
+  key(editor,'0');check(1);
+  key(root,'=');check(1.1);
+  compose.close();
+  assert.equal(editor.events.keydown,undefined);
+  assert.equal(native.events.keydown,undefined);
+  check(1.1);
+  main.close();
+});
