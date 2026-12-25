@@ -2689,5 +2689,504 @@
   "polski": {
     "message": "Polski",
     "description": "Polish language name"
+  },
+  "mail_failed": {
+    "message": "Nie udało się wykonać tej operacji na poczcie."
+  },
+  "mail_star": {
+    "message": "Zaktualizowano gwiazdkę"
+  },
+  "mail_read": {
+    "message": "Oznaczono jako przeczytane"
+  },
+  "mail_unread": {
+    "message": "Oznaczono jako nieprzeczytane"
+  },
+  "mail_trash": {
+    "message": "Przeniesiono do Kosza"
+  },
+  "mail_moved": {
+    "message": "Przeniesiono wiadomości"
+  },
+  "mail_undo_failed": {
+    "message": "Nie udało się cofnąć tej operacji."
+  },
+  "reply_disk": {
+    "message": "Używaj indeksu konwersacji po ponownym uruchomieniu (eksperymentalne)"
+  },
+  "reply_disk_help": {
+    "message": "Zapisuje w tym profilu numeryczne klucze wiadomości i ich odciski dla maksymalnie czterech folderów. Wymaga niezerowego rozmiaru pamięci podręcznej. Wyłącz tę opcję lub wyczyść pamięć podręczną, aby usunąć zapisany indeks."
+  },
+  "reply_disk_hits": {
+    "message": "Wpisy zapisanego indeksu użyte ponownie w tej sesji: $1."
+  },
+  "reply_disk_error": {
+    "message": "Zapisany indeks jest niedostępny. Używane są bieżące dane folderów."
+  },
+  "conversation_diagnostics": {
+    "message": "Diagnostyka konwersacji w tej sesji (eksperymentalne)"
+  },
+  "conversation_metrics": {
+    "message": "Trafienia pamięci podręcznej: $1 z $2 ($3%). Indeksy folderów: $4. Ostatnie pierwsze renderowanie: $5 ms. Konwersację ustalono w $6 ms."
+  },
+  "mark_unread_from_here": {
+    "message": "Oznacz jako nieprzeczytane od tego miejsca",
+    "description": "Mark as unread from here"
+  },
+  "mark_unread_failed": {
+    "message": "Nie udało się oznaczyć wiadomości jako nieprzeczytanych. Spróbuj ponownie.",
+    "description": "Could not mark messages as unread. Try again."
+  },
+  "light_a36ef8a": {
+    "message": "Jasna",
+    "description": "Light"
+  },
+  "dark_ae1ef01": {
+    "message": "Ciemna",
+    "description": "Dark"
+  },
+  "sidebar_options_252e1ac": {
+    "message": "Opcje panelu bocznego",
+    "description": "Sidebar options"
+  },
+  "folder_modes_display_controls_and_section_order_prev_eeb4a5a": {
+    "message": "Tryby folderów, opcje wyświetlania i kolejność sekcji, dostępne wcześniej w menu panelu bocznego.",
+    "description": "Folder modes, display controls and section order previously available from the sidebar menus."
+  },
+  "display_density_a1b8d01": {
+    "message": "Gęstość wyświetlania",
+    "description": "Display density"
+  },
+  "choose_the_message_list_row_density_or_keep_thunderb_1b73fbc": {
+    "message": "Wybierz gęstość wierszy listy wiadomości albo zostaw domyślne odstępy Thunderbirda. Kompaktowa mieści więcej wierszy; Wygodna dodaje więcej miejsca w pionie.",
+    "description": "Choose the message list row density or keep Thunderbird’s default spacing. Compact fits more rows; Comfortable adds extra vertical room."
+  },
+  "compact_1df39aa": {
+    "message": "Kompaktowa",
+    "description": "Compact"
+  },
+  "thunderbird_default_65f50be": {
+    "message": "Domyślna Thunderbirda",
+    "description": "Thunderbird Default"
+  },
+  "comfortable_2313707": {
+    "message": "Wygodna",
+    "description": "Comfortable"
+  },
+  "customize_message_previews_1eb37f3": {
+    "message": "Dostosuj podglądy wiadomości",
+    "description": "Customize message previews"
+  },
+  "skip_initial_lines_then_remove_this_text_if_it_appea_8d2ceb1": {
+    "message": "Pomija początkowe wiersze, a następnie usuwa podany tekst, jeśli występuje na początku podglądu. Dotyczy tylko podglądów na liście wiadomości.",
+    "description": "Skip initial lines, then remove this text if it appears at the beginning of the preview. Only message-list previews are affected."
+  },
+  "initial_lines_to_skip_357e662": {
+    "message": "Liczba początkowych wierszy do pominięcia",
+    "description": "Initial lines to skip"
+  },
+  "leading_text_to_skip_f6d53d7": {
+    "message": "Tekst początkowy do pominięcia",
+    "description": "Leading text to skip"
+  },
+  "clean_up_and_crop_message_previews_1b7020e": {
+    "message": "Oczyszczaj i przycinaj podglądy wiadomości",
+    "description": "Clean up and crop message previews"
+  },
+  "clean_up_html_tags_tracking_urls_quoted_replies_and_7db2c8f": {
+    "message": "Usuwa znaczniki HTML, śledzące adresy URL i cytowane odpowiedzi oraz przycina na granicach słów. Domyślnie włączone.",
+    "description": "Clean up HTML tags, tracking URLs, quoted replies, and crop at word boundaries. Enabled by default."
+  },
+  "colored_stars_2dcdd27": {
+    "message": "Kolorowe gwiazdki",
+    "description": "Colored stars"
+  },
+  "drag_the_stars_between_the_lists_174df31": {
+    "message": "Przeciągaj gwiazdki między listami.",
+    "description": "Drag the stars between the lists."
+  },
+  "reorder_the_stars_in_use_to_choose_their_cycle_order_d5b8e37": {
+    "message": "Zmień kolejność używanych gwiazdek, aby ustalić kolejność ich przełączania. Kliknij znacznik, aby przenieść go między listami; klawisze strzałek zmieniają jego pozycję. Kolejne szybkie kliknięcia wiadomości przełączają gwiazdki.",
+    "description": "Reorder the stars in use to choose their cycle order. Click a marker to move it between lists; use the arrow keys to reorder it. Quick successive clicks on a message cycle through your stars."
+  },
+  "presets_4aefba8": {
+    "message": "Zestawy:",
+    "description": "Presets:"
+  },
+  "1_star_69f70f1": {
+    "message": "1 gwiazdka",
+    "description": "1 star"
+  },
+  "4_stars_79b4d82": {
+    "message": "4 gwiazdki",
+    "description": "4 stars"
+  },
+  "all_stars_85ec53e": {
+    "message": "Wszystkie gwiazdki",
+    "description": "All stars"
+  },
+  "in_use_479f078": {
+    "message": "Używane:",
+    "description": "In use:"
+  },
+  "not_in_use_ad1dcdf": {
+    "message": "Nieużywane:",
+    "description": "Not in use:"
+  },
+  "show_new_message_symbol_52a07e4": {
+    "message": "Pokazuj symbol nowej wiadomości",
+    "description": "Show new-message symbol"
+  },
+  "show_thunderbird_s_golden_symbol_beside_newly_receiv_60f489e": {
+    "message": "Pokazuje złoty symbol Thunderbirda przy nowo odebranych wiadomościach. Domyślnie ukryty.",
+    "description": "Show Thunderbird’s golden symbol beside newly received messages. Hidden by default."
+  },
+  "use_gmail_style_label_icons_8183773": {
+    "message": "Używaj ikon etykiet w stylu Gmaila",
+    "description": "Use Gmail-style label icons"
+  },
+  "filled_label_shapes_in_the_labels_sidebar_using_each_6a0e59b": {
+    "message": "Wypełnione kształty etykiet w sekcji Etykiety panelu bocznego, w kolorze każdej etykiety.",
+    "description": "Filled label shapes in the Labels sidebar, using each label’s color."
+  },
+  "use_gmail_style_folder_icons_b66caea": {
+    "message": "Używaj ikon folderów w stylu Gmaila",
+    "description": "Use Gmail-style folder icons"
+  },
+  "monochrome_outlined_gmail_material_icons_for_inbox_d_e97886e": {
+    "message": "Jednobarwne, konturowe ikony Material z Gmaila dla folderów Odebrane, Szkice, Wysłane, Spam, Kosz, Odłożone, Wszystkie oraz folderów własnych.",
+    "description": "Monochrome outlined Gmail Material icons for Inbox, Drafts, Sent, Spam, Trash, Snoozed, All Mail, and custom folders."
+  },
+  "use_gmail_style_right_click_menu_317c7ce": {
+    "message": "Używaj menu kontekstowego w stylu Gmaila",
+    "description": "Use Gmail-style right-click menu"
+  },
+  "replace_the_message_list_right_click_menu_with_gmail_a775cf3": {
+    "message": "Zastępuje menu kontekstowe listy wiadomości pogrupowanymi akcjami Gmaila, z ikonami Material, odkładaniem i wyszukiwaniem nadawcy.",
+    "description": "Replace the message list right-click menu with Gmail’s grouped actions, Material icons, Snooze, and sender search."
+  },
+  "personal_level_indicators_6b93b03": {
+    "message": "Wskaźniki wiadomości osobistych",
+    "description": "Personal level indicators"
+  },
+  "show_for_messages_addressed_to_you_and_others_and_fo_347e399": {
+    "message": "Pokazuje › przy wiadomościach zaadresowanych do Ciebie i innych osób oraz » przy wiadomościach zaadresowanych tylko do Ciebie.",
+    "description": "Show › for messages addressed to you and others, and » for messages addressed only to you."
+  },
+  "show_thread_expand_arrows_2cb0ac9": {
+    "message": "Pokazuj strzałki rozwijania wątków",
+    "description": "Show thread expand arrows"
+  },
+  "contrast_read_and_unread_message_rows_d33aa98": {
+    "message": "Kontrast wierszy przeczytanych i nieprzeczytanych",
+    "description": "Contrast read and unread message rows"
+  },
+  "give_read_messages_a_distinctly_tinted_background_an_793e366": {
+    "message": "Nadaje przeczytanym wiadomościom wyraźnie przyciemnione tło i zwykłą grubość czcionki, aby nieprzeczytane wyróżniały się jak w Gmailu. Domyślnie wyłączone; działa od razu.",
+    "description": "Give read messages a distinctly tinted background and normal weight so unread messages stand out clearly, like Gmail. Disabled by default; applies immediately."
+  },
+  "preferred_address_display_format_f79dd06": {
+    "message": "Preferowany format wyświetlania adresów",
+    "description": "Preferred address display format"
+  },
+  "general_reading_display_message_list_058b3dc": {
+    "message": "Ogólne → Czytanie i wyświetlanie → Lista wiadomości",
+    "description": "General → Reading & Display → Message list"
+  },
+  "choose_full_name_and_email_address_email_only_or_nam_a2bf3d0": {
+    "message": "Wybierz pełną nazwę z adresem e-mail, sam adres e-mail albo samą nazwę w Ustawieniach Thunderbirda (",
+    "description": "Choose Full name and email address, Email only, or Name only in Thunderbird’s Settings ("
+  },
+  "open_thunderbird_settings_b66f715": {
+    "message": "Otwórz Ustawienia Thunderbirda",
+    "description": "Open Thunderbird Settings"
+  },
+  "search_in_the_current_mail_tab_experimental_2a3d190": {
+    "message": "Szukaj w bieżącej karcie poczty (eksperymentalne)",
+    "description": "Search in the current mail tab (experimental)"
+  },
+  "replace_the_message_list_with_progressive_local_sear_4df739c": {
+    "message": "Zastępuje listę wiadomości stopniowo napływającymi wynikami wyszukiwania lokalnego. „Wróć do poczty” przywraca poprzedni folder. Domyślnie wyłączone. Zwykły tekst korzysta z indeksu Thunderbirda, jeśli jest dostępny, a „Wczytaj więcej” pobiera kolejne wyniki. Zapytania zaawansowane używają bieżących lokalnych metadanych. Komunikat informuje o działaniu bez indeksu i możliwych lukach w indeksowaniu.",
+    "description": "Replace the message list with progressive local search results. Back to mail restores the previous folder. Off by default. Plain text uses Thunderbird’s index when available, with Load more for additional results. Advanced queries use live local metadata. A notice identifies disabled-index fallback and possible indexing gaps."
+  },
+  "show_relative_time_in_message_headers_c3307e3": {
+    "message": "Pokazuj czas względny w nagłówkach wiadomości",
+    "description": "Show relative time in message headers"
+  },
+  "append_relative_age_such_as_10_days_ago_beside_recen_f763580": {
+    "message": "Dodaje wiek względny, np. „(10 dni temu)”, obok dat niedawnych wiadomości, jak w Gmailu. Domyślnie włączone.",
+    "description": "Append relative age such as “(10 days ago)” beside recent message timestamps, like Gmail. Enabled by default."
+  },
+  "hide_dkim_badge_when_dkim_verifier_is_unavailable_7bd9078": {
+    "message": "Ukryj znaczek DKIM, gdy DKIM Verifier jest niedostępny",
+    "description": "Hide DKIM badge when DKIM Verifier is unavailable"
+  },
+  "hide_the_dkim_unavailable_pill_in_message_headers_wh_dc517ad": {
+    "message": "Ukrywa znaczek „DKIM niedostępny” w nagłówkach wiadomości, gdy integracja DKIM Verifier nie jest zainstalowana. Stan uwierzytelnienia pozostaje dostępny w szczegółach wiadomości. Domyślnie włączone.",
+    "description": "Hide the “DKIM unavailable” pill in message headers when the DKIM Verifier integration is not installed. Authentication status remains available in message details. Enabled by default."
+  },
+  "compact_gmail_style_inline_reply_header_f1b337c": {
+    "message": "Kompaktowy nagłówek odpowiedzi w oknie w stylu Gmaila",
+    "description": "Compact Gmail-style inline reply header"
+  },
+  "collapse_to_cc_bcc_and_subject_fields_in_inline_repl_495054a": {
+    "message": "Zwija pola Do, DW, UDW i Temat w odpowiedziach w oknie do momentu kliknięcia, z kompaktowym menu trybu odpowiedzi. Domyślnie włączone przy odpowiadaniu w tym oknie.",
+    "description": "Collapse To, Cc, Bcc, and Subject fields in inline replies until clicked, with a compact reply-mode menu. Enabled by default when replying in this window."
+  },
+  "use_your_account_s_drafts_folder_choose_auto_to_save_bab893e": {
+    "message": "Używa folderu Szkice Twojego konta. Wybierz Automatycznie, aby zapisywać po 1,5 sekundy przerwy w edycji, albo stały odstęp. Puste odpowiedzi nie tworzą szkiców. Domyślnie włączone.",
+    "description": "Use your account’s Drafts folder. Choose Auto to save after a 1.5-second editing pause, or a fixed interval. Empty replies do not create drafts. Enabled by default."
+  },
+  "auto_after_1_5_seconds_without_edits_6ffa7de": {
+    "message": "Automatycznie (po 1,5 sekundy bez zmian)",
+    "description": "Auto (after 1.5 seconds without edits)"
+  },
+  "every_1_minute_9550edb": {
+    "message": "Co 1 minutę",
+    "description": "Every 1 minute"
+  },
+  "every_2_minutes_7871b93": {
+    "message": "Co 2 minuty",
+    "description": "Every 2 minutes"
+  },
+  "every_5_minutes_d4f3e0d": {
+    "message": "Co 5 minut",
+    "description": "Every 5 minutes"
+  },
+  "every_10_minutes_e36561e": {
+    "message": "Co 10 minut",
+    "description": "Every 10 minutes"
+  },
+  "autosave_changes_apply_to_open_and_new_composers_dis_a4923bb": {
+    "message": "Zmiany automatycznego zapisu dotyczą otwartych i nowych edytorów. Wyłączenie Thunder-G przywraca wcześniejsze natywne ustawienia automatycznego zapisu, o ile nie zmieniono ich niezależnie.",
+    "description": "Autosave changes apply to open and new composers. Disabling Thunder-G restores prior native autosave settings unless they were changed independently."
+  },
+  "stars_in_use_434e086": {
+    "message": "Używane gwiazdki",
+    "description": "Stars in use"
+  },
+  "stars_not_in_use_4817d44": {
+    "message": "Nieużywane gwiazdki",
+    "description": "Stars not in use"
+  },
+  "recipients_78cbf8e": {
+    "message": "Odbiorcy",
+    "description": "Recipients"
+  },
+  "click_to_edit_recipients_c3d5805": {
+    "message": "Kliknij, aby edytować odbiorców",
+    "description": "Click to edit recipients"
+  },
+  "reply_options_101219d": {
+    "message": "Opcje odpowiedzi",
+    "description": "Reply options"
+  },
+  "edit_subject_3ab4d0b": {
+    "message": "Edytuj temat",
+    "description": "Edit subject"
+  },
+  "pop_out_reply_7e63417": {
+    "message": "Otwórz odpowiedź w osobnym oknie",
+    "description": "Pop out reply"
+  },
+  "could_not_load_conversation_close_this_menu_and_try_5de39f7": {
+    "message": "Nie udało się wczytać konwersacji. Zamknij to menu i spróbuj ponownie.",
+    "description": "Could not load conversation. Close this menu and try again."
+  },
+  "unable_to_load_default_reply_behavior_e93012f": {
+    "message": "Nie udało się wczytać domyślnego zachowania odpowiedzi: ",
+    "description": "Unable to load default reply behavior: "
+  },
+  "saved_applies_to_the_conversation_header_reply_actio_f20efc0": {
+    "message": "Zapisano. Od razu dotyczy akcji odpowiedzi w nagłówku konwersacji.",
+    "description": "Saved. Applies to the conversation header reply action immediately."
+  },
+  "unable_to_save_default_reply_behavior_3f49b4b": {
+    "message": "Nie udało się zapisać domyślnego zachowania odpowiedzi: ",
+    "description": "Unable to save default reply behavior: "
+  },
+  "move_up_b4f57cd": {
+    "message": "Przenieś w górę",
+    "description": "Move up"
+  },
+  "move_down_260ff8a": {
+    "message": "Przenieś w dół",
+    "description": "Move down"
+  },
+  "loading_33ce417": {
+    "message": "Wczytywanie…",
+    "description": "Loading…"
+  },
+  "hide_main_menu_e4721a5": {
+    "message": "Ukryj menu główne",
+    "description": "Hide main menu"
+  },
+  "show_main_menu_06c26df": {
+    "message": "Pokaż menu główne",
+    "description": "Show main menu"
+  },
+  "sent_only_to_me_f76ff3c": {
+    "message": "Wysłane tylko do mnie",
+    "description": "Sent only to me"
+  },
+  "sent_to_me_and_others_ddfe125": {
+    "message": "Wysłane do mnie i innych osób",
+    "description": "Sent to me and others"
+  },
+  "drag_conversation_05db11f": {
+    "message": "Przeciągnij konwersację",
+    "description": "Drag conversation"
+  },
+  "archiving_is_disabled_for_this_account_df5a37d": {
+    "message": "Archiwizowanie jest wyłączone dla tego konta.",
+    "description": "Archiving is disabled for this account."
+  },
+  "show_saved_formatting_attachments_741f975": {
+    "message": "Pokaż zapisane formatowanie / załączniki",
+    "description": "Show saved formatting / attachments"
+  },
+  "show_the_saved_message_inside_this_card_no_separate_ce8a484": {
+    "message": "Pokazuje zapisaną wiadomość w tej karcie. Nie otwiera osobnego okna.",
+    "description": "Show the saved message inside this card. No separate window opens."
+  },
+  "waiting_for_the_saved_sent_copy_before_applying_labe_bdc5901": {
+    "message": "Oczekiwanie na zapisaną kopię w Wysłanych przed nadaniem etykiet.",
+    "description": "Waiting for the saved Sent copy before applying labels."
+  },
+  "open_inbox_f95cf96": {
+    "message": "Otwórz Odebrane",
+    "description": "Open Inbox"
+  },
+  "remove_label_inbox_from_this_conversation_8823ccb": {
+    "message": "Usuń etykietę Odebrane z tej konwersacji",
+    "description": "Remove label Inbox from this conversation"
+  },
+  "could_not_archive_this_conversation_7ea7237": {
+    "message": "Nie udało się zarchiwizować tej konwersacji.",
+    "description": "Could not archive this conversation."
+  },
+  "conversation_includes_the_saved_sent_message_724ba12": {
+    "message": "Konwersacja zawiera zapisaną wiadomość z Wysłanych.",
+    "description": "Conversation includes the saved Sent message."
+  },
+  "to_1_34a49af": {
+    "message": "do $1",
+    "description": "to $1"
+  },
+  "back_to_sent_view_f14bc46": {
+    "message": "Wróć do widoku wysłanej wiadomości",
+    "description": "Back to sent view"
+  },
+  "retry_saved_view_6c03fca": {
+    "message": "Ponów widok zapisanej wiadomości",
+    "description": "Retry saved view"
+  },
+  "save_all_attachments_eedbff9": {
+    "message": "Zapisz wszystkie załączniki",
+    "description": "Save all attachments"
+  },
+  "open_79d37e2": {
+    "message": "Otwórz ",
+    "description": "Open "
+  },
+  "attachment_unavailable_8ae0b4e": {
+    "message": "Załącznik niedostępny.",
+    "description": "Attachment unavailable."
+  },
+  "preview_of_83a006a": {
+    "message": "Podgląd: ",
+    "description": "Preview of "
+  },
+  "select_parent_label_4d64674": {
+    "message": "Wybierz etykietę nadrzędną",
+    "description": "Select parent label"
+  },
+  "saved_applies_to_open_and_new_composers_15b6ee9": {
+    "message": "Zapisano. Dotyczy otwartych i nowych edytorów.",
+    "description": "Saved. Applies to open and new composers."
+  },
+  "current_thunderbird_setting_9e15f0b": {
+    "message": "Bieżące ustawienie Thunderbirda: ",
+    "description": "Current Thunderbird setting: "
+  },
+  "unable_to_open_thunderbird_settings_e7041d0": {
+    "message": "Nie udało się otworzyć Ustawień Thunderbirda.",
+    "description": "Unable to open Thunderbird Settings."
+  },
+  "message_archived_a1354d2": {
+    "message": "Wiadomość zarchiwizowana",
+    "description": "Message archived"
+  },
+  "1_messages_archived_1ff4416": {
+    "message": "Zarchiwizowano wiadomości: $1",
+    "description": "$1 messages archived"
+  },
+  "conversation_added_to_1_68a780c": {
+    "message": "Konwersację dodano do: $1",
+    "description": "Conversation added to $1"
+  },
+  "conversation_removed_from_1_583f935": {
+    "message": "Konwersację usunięto z: $1",
+    "description": "Conversation removed from $1"
+  },
+  "could_not_undo_the_label_change_5db0022": {
+    "message": "Nie udało się cofnąć zmiany etykiety.",
+    "description": "Could not undo the label change."
+  },
+  "undo_39fc721": {
+    "message": "Cofnij",
+    "description": "Undo"
+  },
+  "keyboard_shortcuts_2666954": {
+    "message": "Skróty klawiaturowe",
+    "description": "Keyboard shortcuts"
+  },
+  "esc_close_letter_shortcuts_are_inactive_while_typing_970c985": {
+    "message": "Esc: zamknij · Skróty literowe nie działają podczas pisania.",
+    "description": "Esc: close · Letter shortcuts are inactive while typing."
+  },
+  "back_to_mail_2f66a8f": {
+    "message": "← Wróć do poczty",
+    "description": "← Back to mail"
+  },
+  "return_to_the_previous_folder_8dbf2a1": {
+    "message": "Wróć do poprzedniego folderu",
+    "description": "Return to the previous folder"
+  },
+  "search_f6fe9bb": {
+    "message": "Wyszukiwanie · ",
+    "description": "Search · "
+  },
+  "local_search_23ee728": {
+    "message": "Wyszukiwanie lokalne · ",
+    "description": "Local search · "
+  },
+  "searching_1a6a5ba": {
+    "message": "Wyszukiwanie…",
+    "description": "Searching…"
+  },
+  "load_more_dfe60ca": {
+    "message": "Wczytaj więcej",
+    "description": "Load more"
+  },
+  "today_24345a1": {
+    "message": "Dzisiaj",
+    "description": "Today"
+  },
+  "show_folder_pane_header_c052e08": {
+    "message": "Pokazuj nagłówek panelu folderów",
+    "description": "Show folder pane header"
+  },
+  "full_name_and_email_address_5dfe7a2": {
+    "message": "Pełna nazwa i adres e-mail",
+    "description": "Full name and email address"
+  },
+  "email_only_58142f7": {
+    "message": "Tylko adres e-mail",
+    "description": "Email only"
+  },
+  "name_only_224e65b": {
+    "message": "Tylko nazwa",
+    "description": "Name only"
   }
 }
