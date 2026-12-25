@@ -23,11 +23,16 @@ function snoozeFormatDate(date,locale){
 function snoozeParseDate(value,locale){
   const text=value.trim().toLocaleLowerCase(locale).replace(/[.,]/g,'').replace(/\s+/g,' ');
   let year,month,day,match;
-  if((match=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))){[,year,month,day]=match;}
-  else if((match=text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))){if(/^it\b/.test(locale))[,day,month,year]=match;else [,month,day,year]=match;}
+  // Polish numeric dates are day-first and dot-separated (03.11.2026).
+  if(/^pl\b/.test(locale)&&(match=value.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))){[,day,month,year]=match;}
+  else if((match=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))){[,year,month,day]=match;}
+  else if((match=text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))){if(/^(?:it|pl)\b/.test(locale))[,day,month,year]=match;else [,month,day,year]=match;}
   else {
     for(let i=0;i<12;i++){
-      const names=['short','long'].map(style=>new Intl.DateTimeFormat(locale,{month:style}).format(new Date(2026,i,1)).toLocaleLowerCase(locale).replace(/[.,]/g,''));
+      // Inflecting languages use another month form inside a date (Polish "3 listopada").
+      const names=['short','long'].flatMap(style=>[new Intl.DateTimeFormat(locale,{month:style}).format(new Date(2026,i,1)),
+        new Intl.DateTimeFormat(locale,{day:'numeric',month:style}).formatToParts(new Date(2026,i,1)).find(part=>part.type==='month')?.value||''])
+        .filter(Boolean).map(name=>name.toLocaleLowerCase(locale).replace(/[.,]/g,''));
       for(const name of names){
         const parts=text.split(' '),index=parts.indexOf(name);if(index<0)continue;
         const numbers=parts.filter((_,i)=>i!==index);if(numbers.length!==2||numbers.some(part=>!/^\d+$/.test(part)))continue;
@@ -454,7 +459,7 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     const content=doc.createElement('div');content.className='gm-snooze-calendar-content';
     const calendar=doc.createElement('div'),fields=doc.createElement('div');calendar.className='gm-snooze-calendar';fields.className='gm-snooze-fields';content.append(calendar,fields);panel.append(content);
     let selected=new Date(job?.due||tomorrow.getTime()),month=new Date(selected.getFullYear(),selected.getMonth(),1);
-    const locale=gmLocale()||'en',firstDay=/^it\b/.test(locale)?1:0;
+    const locale=gmLocale()||'en',firstDay=/^(?:it|pl)\b/.test(locale)?1:0;
     const dateInput=doc.createElement('input');dateInput.type='text';dateInput.setAttribute('aria-label',gmText('Date'));dateInput.autocomplete='off';dateInput.spellcheck=false;fields.append(dateInput);
     dateInput.value=snoozeFormatDate(selected,locale);
     const timePicker=createSnoozeTimePicker(doc,panel,selected,locale,()=>{error.hidden=true;});fields.append(timePicker.element);

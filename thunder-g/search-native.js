@@ -1,3 +1,5 @@
+/* Search runs both inside the packaged experiment and in isolated tests. */
+function gmSearchText(s){return typeof gmText==='function'?gmText(s):s;}
 function gmailFolderMatches(folder,value,flags) {
   const aliases={inbox:flags.Inbox,sent:flags.SentMail,drafts:flags.Drafts,
     trash:flags.Trash,spam:flags.Junk,archive:flags.Archive};
@@ -228,14 +230,14 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
     if (active) {active.view.abortSearch();active.status?.close();active.back.remove();active.chips?.remove();active=null;}
     beforeSearch(pane);pane.threadPane.saveSelection();pane.messagePane?.clearAll();pane.gViewWrapper?.close();pane.gFolder=null;
     const back=pane.document.createElement('button');back.type='button';back.className='gm-search-return';
-    back.textContent='← Back to mail';back.title='Return to the previous folder';
+    back.textContent=gmSearchText('← Back to mail');back.title=gmSearchText('Return to the previous folder');
     back.style.cssText='border:0;border-radius:18px;padding:8px 12px;background:transparent;color:inherit;cursor:pointer;';
     back.addEventListener('click',()=>{
       if (!pane._gmNavigationHistory?.backFromSearch()) release(true);
     });
     active={...previous,view,source,back,status:null};
     try {
-      pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:'Search · '+source});
+      pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:gmSearchText('Search · ')+source});
       // Synthetic tabs normally disable sidebar navigation; this pane retains it.
       pane.paneLayout.folderPaneSplitter.isDisabled=false;
       if(replay && back.after){
@@ -609,7 +611,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
     }
     if(targetPane){views.delete(view);view.abortSearch();return false;}
     tabmail.openTab('mail3PaneTab',{folderPaneVisible:false,syntheticView:view,
-      title:'Local search · '+source});
+      title:gmSearchText('Local search · ')+source});
   }
   function search(event){
     if(closed || typeof event.detail!=='string')return;
@@ -658,15 +660,15 @@ function installGmailSearchStatus(win){
   status.style.cssText='margin-inline:12px;font-size:.9em;color:var(--layout-color,CanvasText);';
   const more=view.loadMore?win.document.createElement('button'):null;
   function refresh(active){
-    const info=view.getSearchInfo?.();status.textContent=info?.note ? (active && info.backend!=='index'?'Searching… ':'')+info.note : (active?'Searching…':'');
+    const info=view.getSearchInfo?.();status.textContent=info?.note ? (active && info.backend!=='index'?gmSearchText('Searching…')+' ':'')+info.note : (active?gmSearchText('Searching…'):'');
     status.hidden=!active && !info?.note;
     if(more)more.hidden=!info?.hasMore;
   }
   if(more){
-    more.type='button';more.textContent='Load more';more.hidden=true;
+    more.type='button';more.textContent=gmSearchText('Load more');more.hidden=true;
     more.addEventListener('click',()=>{if(view.loadMore()){more.hidden=true;win.gViewWrapper?.refresh();}});
   }
-  status.textContent='Searching…';host.append(status);if(more)host.append(more);
+  status.textContent=gmSearchText('Searching…');host.append(status);if(more)host.append(more);
   const unsubscribe=view.subscribeProgress(refresh);
   return {close(){unsubscribe();status.remove();more?.remove();}};
 }
