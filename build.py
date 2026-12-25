@@ -34,7 +34,7 @@ with TemporaryDirectory(dir=root) as temporary:
                 data += ('\nvar GMAIL_TYPOGRAPHY_CSS = ' + json.dumps((source / 'typography.css').read_text()) + ';\n').encode()
                 data += ('\nvar GMAIL_SKIN_CSS = ' + json.dumps(skin) + ';\n').encode()
                 data += ('\nvar GMAIL_CONVERSATIONS_CSS = ' + json.dumps((root / 'chrome/gmail-conversations.css').read_text()) + ';\n').encode()
-                catalogs = {language: json.loads((source / '_locales' / language / 'messages.json').read_text()) for language in ['en', 'it']}
+                catalogs = {language: json.loads((source / '_locales' / language / 'messages.json').read_text(encoding='utf-8')) for language in ['en', 'it', 'pl']}
                 data += ('\nvar THUNDER_G_CATALOGS = ' + json.dumps(catalogs) + ';\n').encode()
                 data += b'\n' + (source / 'localization.js').read_bytes()
                 data += b'\n' + (source / 'gmail-import.js').read_bytes()

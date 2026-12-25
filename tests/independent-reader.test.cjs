@@ -105,6 +105,18 @@ test('reader keeps one footer after all cards, restores print, and delegates com
   assert.doesNotMatch(envelopeStyle,/#messageHeader\s*\{[^}]*display:\s*none/);
   f.reader.close();assert.equal(f.zoomClosed,1);assert.equal(f.browsers[0].removed,true);assert.equal(f.removedListener,f.tagListener);
 });
+test('reader footer translates built-in actions and updates them when language changes',async()=>{
+  const f=readerFixture();
+  const catalogs=Object.fromEntries(['en','it','pl'].map(lang=>[lang,JSON.parse(fs.readFileSync(path.join(__dirname,'../thunder-g/_locales',lang,'messages.json'),'utf8'))]));
+  f.scope.gmSetCatalogs(catalogs);f.scope.gmSetLanguage('pl');
+  await f.reader.open(f.anchor);f.loaded();
+  const labels=()=>f.actions.children.map(button=>button.children[1].textContent);
+  assert.deepEqual(labels(),['Odpowiedz wszystkim','Odpowiedz','Przekaż dalej']);
+  f.scope.gmSetLanguage('it');assert.deepEqual(labels(),['Rispondi a tutti','Rispondi','Inoltra']);
+  f.scope.gmSetLanguage('en');assert.deepEqual(labels(),['Reply all','Reply','Forward']);
+  f.reader.close();
+});
+
 test('short messages shrink independently of viewport, growing images and pane resizing refit without retained blank space',async()=>{
   const f=readerFixture();await f.reader.open(f.anchor);f.loaded();const frame=f.browsers[0];
   assert.equal(frame.style.blockSize,'1316px');

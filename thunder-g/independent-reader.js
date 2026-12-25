@@ -1757,8 +1757,8 @@ function installIndependentReader(win, returnToList) {
       if(typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled){
         permanentBodies.add(body);body.style.zoom=String(messageZoom || 1);
         viewControls=text('div','gm-sent-view-controls','');
-        savedButton=text('button','gm-open-saved-message','Show saved formatting / attachments');savedButton.type='button';savedButton.disabled=true;
-        savedButton.setAttribute('aria-expanded','false');savedButton.title='Show the saved message inside this card. No separate window opens.';
+        savedButton=text('button','gm-open-saved-message',gmText('Show saved formatting / attachments'));savedButton.type='button';savedButton.disabled=true;
+        savedButton.setAttribute('aria-expanded','false');savedButton.title=gmText('Show the saved message inside this card. No separate window opens.');
         savedButton.addEventListener('click',()=>{if(!closed && token===ticket && !savedButton.disabled)entry?.showSaved?.();});viewControls.append(savedButton);
       }
       card.append(heading,body);if(viewControls)card.append(viewControls);if(attachmentControls)card.append(attachmentControls);cards.append(card);entry={card,notice,body,savedButton,viewControls,attachmentControls};pendingReplies.set(state.id,entry);
@@ -1818,7 +1818,7 @@ function installIndependentReader(win, returnToList) {
   for(const [label,command,glyph] of [['Reply all','cmd_replyall','reply-all'],['Reply','cmd_replySender','reply'],['Forward','cmd_forwardInline','forward']]) {
     const button=text('button','',label);
     const icon=text('span','action-icon '+glyph,'');icon.setAttribute('aria-hidden','true');
-    button.replaceChildren(icon,gmBindAction(text('span','',''),'textContent',label));button.type='button';button.disabled=true;buttons.push(button);
+    button.replaceChildren(icon,gmBindValue(text('span','',''),'textContent',()=>gmText(label)));button.type='button';button.disabled=true;buttons.push(button);
     button.addEventListener('click',()=>runCommand(command));actions.append(button);
   }
   const footerObserver = observeReaderFooter(win, host, conversation, actions);
@@ -1913,7 +1913,7 @@ function installIndependentReader(win, returnToList) {
         try {
           applyConversationLabel(currentHeaders,tag.key,false,win,refreshTags);
           refreshTags();
-        }catch(_){status.hidden=false;status.textContent='Could not remove the label from every message. Try again.';refreshTags();}
+        }catch(_){status.hidden=false;status.textContent=gmText('Could not remove the label from every message. Try again.');refreshTags();}
       });
       chip.append(remove);titleTags.append(chip);
     }
@@ -2202,7 +2202,7 @@ function installIndependentReader(win, returnToList) {
       },()=>{if(isCurrent()){dkimPending=false;dkimUnavailable=true;renderDkim();}});
     }
     cardHeader.append(toggle,meta,recipientDetails);if(permanent)article.insertBefore(cardHeader,hydration.body);else article.append(cardHeader);
-    const messageTags=doc.createElement('div');messageTags.className='tags';messageTags.setAttribute('aria-label','Labels on this message');
+    const messageTags=doc.createElement('div');messageTags.className='tags';messageTags.setAttribute('aria-label',gmText('Labels on this message'));
     meta.append(messageTags);
     let messageTagSignature=null;
     const renderMessageTags=(byHeader,common)=>{
@@ -2219,7 +2219,7 @@ function installIndependentReader(win, returnToList) {
         remove.addEventListener('click',event=>{
           event.preventDefault();event.stopPropagation();if(closed || token!==ticket)return;
           try{setMessageTag(header,tag.key,false);}
-          catch(_){remove.title='Could not remove label. Try again.';}
+          catch(_){remove.title=gmText('Could not remove label. Try again.');}
         });
         chip.append(label,remove);messageTags.append(chip);
       }
@@ -2251,7 +2251,7 @@ function installIndependentReader(win, returnToList) {
         preserveReaderPosition(host,article,()=>{
           savedView=!savedView;pendingBody.hidden=savedView;
           body.style.position=savedView?'':'absolute';body.style.visibility=savedView?'':'hidden';body.style.blockSize=savedView?'':'0';body.style.overflow=savedView?'':'hidden';body.inert=!savedView;
-          hydration.savedButton.textContent=savedView?'Back to sent view':'Show saved formatting / attachments';hydration.savedButton.setAttribute('aria-expanded',String(savedView));
+          hydration.savedButton.textContent=savedView?gmText('Back to sent view'):gmText('Show saved formatting / attachments');hydration.savedButton.setAttribute('aria-expanded',String(savedView));
         });
         if(browser)zoomResizers.get(browser)?.();
       };
@@ -2274,7 +2274,7 @@ function installIndependentReader(win, returnToList) {
       region.replaceChildren();region.hidden=!attachments.length;
       if(!attachmentHeading){attachmentHeading=text('div','gm-attachment-heading','');article.insertBefore(attachmentHeading,region);}
       attachmentHeading.hidden=!attachments.length;attachmentHeading.replaceChildren(text('span','',attachments.length+' '+(attachments.length===1?'attachment':'attachments')));
-      const saveAll=text('button','','↓');saveAll.type='button';saveAll.title='Save all attachments';saveAll.setAttribute('aria-label','Save all attachments');
+      const saveAll=text('button','','↓');saveAll.type='button';saveAll.title=gmText('Save all attachments');saveAll.setAttribute('aria-label',gmText('Save all attachments'));
       saveAll.disabled=!attachments.some(a=>a.hasFile && a.isAllowedURL) || typeof native.HandleMultipleAttachments!=='function';
       saveAll.addEventListener('click',()=>{if(saveAll.parentNode!==attachmentHeading || !isCurrent() || !ready || browser!==frame || saveAll.disabled)return;
         const current=Array.from(native.currentAttachments || []).filter(a=>attachments.includes(a) && a.hasFile && a.isAllowedURL);
@@ -2284,7 +2284,7 @@ function installIndependentReader(win, returnToList) {
         const row=text('div','gm-sent-attachment',''),name=String(attachment.name || 'Attachment');region.append(row);
         const filename=text('span','gm-sent-attachment-name',name);filename.title=name;filename.insertBefore(nativeAttachmentIcon(doc,attachment,16),filename.firstChild || null);row.append(filename);
         const kind=attachmentPreviewKind(attachment),fileType=attachmentFileType(attachment);row.setAttribute('data-kind',kind);row.setAttribute('data-filetype',fileType.kind);filename.setAttribute('data-badge',fileType.label);
-        const previewBox=text('button','gm-sent-attachment-preview',''),filetype=nativeAttachmentIcon(doc,attachment,32);filetype.className='gm-sent-attachment-filetype';previewBox.type='button';previewBox.setAttribute('aria-label','Open '+name);previewBox.append(filetype);
+        const previewBox=text('button','gm-sent-attachment-preview',''),filetype=nativeAttachmentIcon(doc,attachment,32);filetype.className='gm-sent-attachment-filetype';previewBox.type='button';previewBox.setAttribute('aria-label',gmText('Open ')+name);previewBox.append(filetype);
         const status=text('span','gm-sent-attachment-status','');status.setAttribute('role','status');
         const buttons=[];
         function available(){return row.parentNode===region && isCurrent() && ready && browser===frame && Array.from(native.currentAttachments || []).includes(attachment) && attachment.hasFile && attachment.isAllowedURL;}
@@ -2300,13 +2300,13 @@ function installIndependentReader(win, returnToList) {
           });row.append(button);
         }
         previewBox.disabled=!available() || typeof attachment.open!=='function';previewBox.addEventListener('click',()=>buttons[0].click());
-        if(!available())status.textContent='Attachment unavailable.';row.append(status,previewBox);
+        if(!available())status.textContent=gmText('Attachment unavailable.');row.append(status,previewBox);
         if(attachments.indexOf(attachment)<12)thumbnailQueue=thumbnailQueue.then(async()=>{
           try {
             const thumbnail = await attachmentThumbnail(doc, attachment, available);
             if (thumbnail && available()) {
               const image = doc.createElement('img');
-              image.alt = 'Preview of ' + name;
+              image.alt = gmText('Preview of ') + name;
               image.setAttribute('src', thumbnail);
               previewBox.replaceChildren(image);
             }

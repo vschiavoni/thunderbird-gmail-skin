@@ -1,11 +1,11 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'../thunder-g');
-const catalogs=Object.fromEntries(['en','it'].map(language=>[language,JSON.parse(fs.readFileSync(path.join(root,'_locales',language,'messages.json'),'utf8'))]));
+const catalogs=Object.fromEntries(['en','it','pl'].map(language=>[language,JSON.parse(fs.readFileSync(path.join(root,'_locales',language,'messages.json'),'utf8'))]));
 const source=fs.readFileSync(path.join(root,'localization.js'),'utf8');
 function context(extra={}){const scope=require('./localization-context.cjs').createContext({THUNDER_G_CATALOGS:catalogs,...extra});vm.runInContext(source,scope);return scope}
 test('language resolution follows Thunderbird by default, supports explicit overrides and falls back to English',()=>{
  const scope=context();
- for(const [preference,ui,expected] of [['auto','it-IT','it'],['auto','IT-ch','it'],['auto','en-GB','en'],['auto','fr-FR','en'],['en','it-IT','en'],['it','en-US','it'],['invalid','it','it'],[undefined,undefined,'en']])assert.equal(scope.gmResolveLanguage(preference,ui),expected);
+ for(const [preference,ui,expected] of [['auto','it-IT','it'],['auto','IT-ch','it'],['auto','pl-PL','pl'],['auto','PL_pl','pl'],['auto','pl','pl'],['pl','en-US','pl'],['auto','en-GB','en'],['auto','fr-FR','en'],['en','it-IT','en'],['it','en-US','it'],['invalid','it','it'],[undefined,undefined,'en']])assert.equal(scope.gmResolveLanguage(preference,ui),expected);
 });
 test('English and Italian catalogs have identical keys, nonempty translations and matching substitutions',()=>{
  assert.deepEqual(Object.keys(catalogs.en).sort(),Object.keys(catalogs.it).sort());
@@ -34,9 +34,9 @@ test('count messages use singular and plural forms in both languages',()=>{
  scope.gmSetLanguage('en');assert.equal(scope.gmCount('$1 message','$1 messages',1),'1 message');assert.equal(scope.gmCount('$1 message','$1 messages',0),'0 messages');
 });
 test('locale loading uses packaged resources and persisted preference, independent of browser language',async()=>{
- for(const [preference,ui,expected] of [['auto','it-IT','it'],['en','it-IT','en'],['it','en-US','it'],['auto','de','en']]){
+ for(const [preference,ui,expected] of [['auto','it-IT','it'],['en','it-IT','en'],['it','en-US','it'],['auto','de','en'],['auto','pl-PL','pl'],['pl','en-US','pl']]){
   const requests=[];
-  const scope=context({THUNDER_G_CATALOGS:undefined,browser:{i18n:{getUILanguage:()=>ui},runtime:{getURL:url=>'moz-extension://local/'+url},storage:{local:{get:async()=>({interfaceLanguage:preference})}}},fetch:async url=>{requests.push(url);return {ok:true,json:async()=>catalogs[url.includes('/it/')?'it':'en']}}});
+  const scope=context({THUNDER_G_CATALOGS:undefined,browser:{i18n:{getUILanguage:()=>ui},runtime:{getURL:url=>'moz-extension://local/'+url},storage:{local:{get:async()=>({interfaceLanguage:preference})}}},fetch:async url=>{requests.push(url);return {ok:true,json:async()=>catalogs[url.match(/_locales\/(\w+)\//)[1]]}}});
   await scope.ThunderGI18n.ready;
   assert.equal(scope.ThunderGI18n.language,expected);assert.equal(scope.gmLocale(),expected);
   assert.ok(requests.every(url=>url.startsWith('moz-extension://local/_locales/')));
@@ -52,7 +52,7 @@ test('manifest and settings expose automatic, English and Italian with an Englis
  assert.equal(manifest.default_locale,'en');assert.deepEqual(manifest.background.scripts,['localization.js','background.js']);
  const key=manifest.description.match(/^__MSG_(.+)__$/)[1];assert.ok(catalogs.en[key]);assert.ok(catalogs.it[key]);
  const html=fs.readFileSync(path.join(root,'options.html'),'utf8');
- assert.match(html,/id="interface-language"/);for(const value of ['auto','en','it'])assert.ok(html.includes(`value="${value}"`));
+ assert.match(html,/id="interface-language"/);for(const value of ['auto','en','it','pl'])assert.ok(html.includes(`value="${value}"`));
  assert.ok(!html.includes('<script src="options.js">'),'settings handlers wait for locale initialization');
 });
 test('Italian label navigation translates its tooltip without changing native tag keys',()=>{

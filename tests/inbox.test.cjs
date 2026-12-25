@@ -537,7 +537,9 @@ test('draft references match exact message IDs and collapsed thread children, ne
   assert.equal(!!scope.draftRowTarget({...header,numReferences:1,getStringReference:()=>'<root>'},view,0,ids,isDraft),false);
 });
 
-test('sender draft labels follow local save/delete notifications, locale, row recycling and cleanup',async()=>{
+test('sender draft labels follow local save/delete notifications, add-on language, row recycling and cleanup',async()=>{
+  scope.gmSetCatalogs(Object.fromEntries(['en','it','pl'].map(language=>[language,JSON.parse(fs.readFileSync(path.join(__dirname,`../thunder-g/_locales/${language}/messages.json`),'utf8'))])));
+  scope.gmSetLanguage('it');
   class Node {
     constructor(text=''){this.events={};this.children=[];this.textContent=text;this.className='';this.parent=null;this.dataset={};}
     addEventListener(name,fn){this.events[name]=fn}
@@ -572,7 +574,10 @@ test('sender draft labels follow local save/delete notifications, locale, row re
   const resumed=[];scope.resumeInlineDraft=async(_win,draft,placement)=>{resumed.push([draft,placement])};
   assert.equal(click(),true);assert.equal(opened.length,0,'drafts no longer open the classic window');assert.equal(resumed[0][0],draftFolder.messages[0]);assert.equal(resumed[0][1].presentation,'floating','drafts open in the mini composer');
   draftFolder.messages=[{messageId:'replacement',numReferences:1,getStringReference:()=>'<original>'}];listener.msgAdded();await flush();click();assert.equal(resumed[1][0].messageId,'replacement','autosave opens the replacement draft');
-  win.navigator.language='en-US';controller.render(row);assert.equal(row.querySelector('.gm-sender-draft').textContent,'Draft');
+  scope.gmSetLanguage('pl');assert.equal(row.querySelector('.gm-sender-draft').textContent,'Szkic');
+  assert.equal(win.navigator.language,'it-IT','the add-on language overrides the Thunderbird language');
+  scope.gmSetLanguage('en');assert.equal(row.querySelector('.gm-sender-draft').textContent,'Draft');
+  assert.equal(timers.size,0,'language changes repaint without rescanning Drafts');
   header={messageId:'unrelated',folder:{isSpecialFolder:()=>false}};controller.render(row);
   assert.equal(row.querySelector('.gm-sender-draft'),null);assert.equal(cell.children[0],sender);assert.equal(click(),false,'messages without drafts open normally');
   header.messageId='original';controller.render(row);assert.ok(row.querySelector('.gm-sender-draft'));
