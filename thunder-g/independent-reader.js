@@ -2617,7 +2617,7 @@ function installIndependentReader(win, returnToList) {
             const contentHeight=independentContentHeight(content);
             // Both documents scale with interface zoom. Convert only the
             // difference between message and outer reader CSS pixels.
-            const outerZoom=win.docShell?.contentViewer?.fullZoom || 1;
+            const outerZoom=win.browsingContext?.fullZoom || win.docShell?.contentViewer?.fullZoom || 1;
             const height=Math.ceil(contentHeight*(pane.fullZoom || 1)/outerZoom+chrome);
             preserveVisibleMessage(()=>{
               if(pendingBody && !permanent){frame.style.blockSize=height+'px';revealSavedBody();}

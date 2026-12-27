@@ -358,7 +358,7 @@ test('zoom steps are reversible and menu commands leave other tabs alone',()=>{
 test('embedded composer shortcuts share window zoom even across isolated editor frames',()=>{
   function frame(){
     const events={};
-    return {events,frames:[],docShell:{contentViewer:{fullZoom:1}},
+    return {events,frames:[],browsingContext:{fullZoom:1},docShell:{docViewer:{}},
       addEventListener(k,f){events[k]=f},removeEventListener(k){delete events[k]}};
   }
   const root={...frame(),Event:class{},dispatchEvent(){}},native=frame(),editor=frame();
@@ -366,7 +366,7 @@ test('embedded composer shortcuts share window zoom even across isolated editor 
   const main=scope.installMailZoom(root,{});
   scope.zoomMailInterface(root,'increaseSize');
   const compose=scope.installEmbeddedComposeZoom(root,native);
-  const check=value=>[root,native,editor].forEach(w=>assert.equal(w.docShell.contentViewer.fullZoom,value));
+  const check=value=>[root,native,editor].forEach(w=>assert.equal(w.browsingContext.fullZoom,value));
   check(1.1);
   const key=(w,key)=>w.events.keydown({key,metaKey:true,target:{isContentEditable:true},
     preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){}});

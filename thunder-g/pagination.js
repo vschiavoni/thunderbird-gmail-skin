@@ -42,6 +42,11 @@ function nativeMessagePage(rows,size,page) {
   while(start<end){const mid=(start+end)>>1;if(spans[mid].start<range.end)start=mid+1;else end=mid;}
   return {...range,rowStart,rowEnd:start};
 }
+function mailZoomViewer(win){
+  if(typeof win?.browsingContext?.fullZoom==="number")return win.browsingContext;
+  const shell=win?.docShell;
+  return shell?.docViewer ?? shell?.contentViewer;
+}
 const mailWindowZoom=new WeakMap();
 // Native compose chrome and its messageEditor can both sit outside window.frames.
 const embeddedZoomWindows=new WeakMap();
@@ -60,7 +65,7 @@ function installEmbeddedComposeZoom(main,native){
   const listeners=targets.map(target=>{
     windows.add(target);
     const state=mailWindowZoom.get(root);
-    if(state && target.docShell?.contentViewer)applyMailViewerZoom(state,target.docShell.contentViewer);
+    if(state && mailZoomViewer(target))applyMailViewerZoom(state,mailZoomViewer(target));
     return installMailZoom(target,null,null,root);
   });
   return {close(){
@@ -70,7 +75,7 @@ function installEmbeddedComposeZoom(main,native){
 }
 function zoomMailInterface(win,action){
   const root=win.top || win;
-  const viewer=root.docShell?.contentViewer;
+  const viewer=mailZoomViewer(root);
   if(!viewer)return false;
   let state=mailWindowZoom.get(root);
   if(!state){
@@ -78,7 +83,7 @@ function zoomMailInterface(win,action){
     mailWindowZoom.set(root,state);
     state.onLoad=event=>{
       const child=event.target?.defaultView;
-      const childViewer=child?.docShell?.contentViewer;
+      const childViewer=mailZoomViewer(child);
       if(childViewer){
         applyMailViewerZoom(state,childViewer);
       }
@@ -92,7 +97,7 @@ function zoomMailInterface(win,action){
     : steps.reverse().find(n=>n<state.value) ?? state.value;
   function apply(window){
     try{
-      const contentViewer=window.docShell.contentViewer;
+      const contentViewer=mailZoomViewer(window);
       applyMailViewerZoom(state,contentViewer);
       for(let index=0;index<window.frames.length;index++)apply(window.frames[index]);
     }catch(_){/* A frame may be closing or changing process. */}
