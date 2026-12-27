@@ -394,6 +394,45 @@
   font-weight: 400 !important;
 }
 
+#folderTree [data-mode="tags"] > .mode-container:has(> .gm-sidebar-label-filter) {
+  display: flex !important;
+  justify-content: flex-start;
+  gap: 6px;
+}
+#folderTree [data-mode="tags"] > .mode-container:has(> .gm-sidebar-label-filter) > .mode-name {
+  flex: 0 0 auto;
+}
+#folderTree [data-mode="tags"] > .mode-container:has(> .gm-sidebar-label-filter) > .mode-button {
+  margin-inline-start: auto;
+}
+#folderTree .gm-sidebar-label-filter {
+  box-sizing: border-box;
+  flex: 0 1 124px;
+  min-inline-size: 0;
+  inline-size: 124px;
+  block-size: 24px;
+  margin: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--sidebar-border, #c8cbd0);
+  border-radius: 12px;
+  background: var(--layout-background-0, Field);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+}
+#folderTree .gm-sidebar-label-filter:focus-visible {
+  outline: 2px solid var(--focus-outline-color, #1a73e8);
+  outline-offset: -1px;
+}
+#folderTree .gm-sidebar-filter-open > ul {
+  height: auto !important;
+}
+#folderTree .gm-sidebar-label-empty {
+  margin: 4px 12px 8px;
+  color: var(--layout-color-2, inherit);
+  font-size: 0.9em;
+}
+
 :root:not([data-gm-new-message-symbol]) #threadTree tr.table-layout[data-properties~="new"]:not([data-properties~="replied"]):not([data-properties~="forwarded"]):not([data-properties~="redirected"]) .subject-line > img {
   display: none !important;
 }

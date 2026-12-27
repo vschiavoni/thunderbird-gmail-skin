@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in search field beside Labels that filters the sidebar as you type and reveals matching nested labels.
+
 ## 0.38.0
 
 - Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.

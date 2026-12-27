@@ -156,6 +156,12 @@
   "labels_guide": {
     "message": "Organizzare le etichette"
   },
+  "sidebar_label_filter": {
+    "message": "Mostra la ricerca delle etichette nella barra laterale"
+  },
+  "sidebar_label_filter_help": {
+    "message": "Aggiunge un campo di ricerca accanto a Etichette per filtrare l’albero delle etichette mentre scrivi. Disattivato per impostazione predefinita."
+  },
   "reader_guide": {
     "message": "Guida al lettore"
   },

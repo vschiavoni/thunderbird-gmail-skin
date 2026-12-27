@@ -31,7 +31,7 @@ function labelPickerAnchor(doc,toolbar,button,fallback) {
   return doc.getElementById('threadPaneHeaderBar') || fallback;
 }
 function labelMatchesQuery(name, query) {
-  return name.normalize('NFKC').toLocaleLowerCase().includes(query.trim().normalize('NFKC').toLocaleLowerCase());
+  return nestedLabelSearchKey(name).includes(nestedLabelSearchKey(query.trim()));
 }
 function labelAssignmentState(tag, messages) {
   const count = messages.filter(message => {

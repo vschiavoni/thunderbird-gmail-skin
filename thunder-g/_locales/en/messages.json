@@ -156,6 +156,12 @@
   "labels_guide": {
     "message": "Working with labels"
   },
+  "sidebar_label_filter": {
+    "message": "Show label search in the sidebar"
+  },
+  "sidebar_label_filter_help": {
+    "message": "Add a search field next to Labels to filter the label tree as you type. Off by default."
+  },
   "reader_guide": {
     "message": "Reader guide"
   },

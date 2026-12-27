@@ -15,11 +15,14 @@ function nestedLabelTree(tags) {
   const sort=items=>{items.sort((a,b)=>compare(a.path,b.path));for(const item of items)sort(item.children)};
   sort(roots);return roots;
 }
+function nestedLabelSearchKey(text) {
+  return text.normalize('NFKC').toLocaleLowerCase();
+}
 function nestedLabelRows(tags,query='',collapsed=new Set()) {
-  const needle=query.trim().normalize('NFKC').toLocaleLowerCase(),rows=[];
+  const needle=nestedLabelSearchKey(query.trim()),rows=[];
   function visit(nodes,depth=0) {
     for(const node of nodes) {
-      const match=!needle || node.path.normalize('NFKC').toLocaleLowerCase().includes(needle);
+      const match=!needle || nestedLabelSearchKey(node.path).includes(needle);
       if(match)rows.push({...node,depth,name:node.parent?node.path.slice(node.parent.path.length+1):node.path});
       // Search reveals matches even when their ancestors are collapsed.
       if(needle || !collapsed.has(node.path))visit(node.children,depth+1);
@@ -36,17 +39,25 @@ function nestedLabelName(name,parent,tags) {
   return path;
 }
 // Visibility propagates upward so shown children retain their parent path.
-// A selected label remains accessible even after its last unread message is read.
-function sidebarLabelVisibleKeys(nodes,modes,unread,selectedKey=null) {
+function sidebarLabelPaths(nodes,matches,ancestors) {
   const visible=new Set();
   function visit(node){
-    const mode=modes.get(node.tag.key) || 'show';
-    let childVisible=false;for(const child of node.children)if(visit(child))childVisible=true;
-    const show=node.tag.key===selectedKey || mode==='show' || (mode==='unread' && (unread.get(node.tag.key) || 0)>0) || childVisible;
-    if(show)visible.add(node.tag.key);return show;
+    let childVisible=false;
+    for(const child of node.children)if(visit(child))childVisible=true;
+    if(childVisible)ancestors?.add(node.tag.key);
+    if(!childVisible && !matches(node))return false;
+    visible.add(node.tag.key);
+    return true;
   }
   for(const node of nodes)visit(node);
   return visible;
+}
+function sidebarLabelVisibleKeys(nodes,modes,unread,selectedKey=null) {
+  return sidebarLabelPaths(nodes,({tag:{key}})=>{
+    const mode=modes.get(key) || 'show';
+    // Keep a selected label accessible after its last unread message is read.
+    return key===selectedKey || mode==='show' || (mode==='unread' && (unread.get(key) || 0)>0);
+  });
 }
 // Per-folder label/unread facts survive between counts. A read, an arrival or a
 // label change then rescans only the folder whose counters or keywords changed,
@@ -154,6 +165,8 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
   const saved=new Map(),rowStates=new Map(),vocabulary=new Map(),createButtons=new Map(),uriKeys=new Map(),unread=new Map();
   let closed=false,timer=null,definitionsDirty=true,rowsDirty=true,hierarchy=[],definitions=[],currentList=null,expanded=false,more=null,moreStyle=null;
   let countRevision=0,countTimer=null,counts=null;
+  let filterEnabled=false,filterInput=null,filterEmpty=null,filterQuery='';
+  const filterExpanded=new Map();
   const countCache=createLabelCountCache();
   function showCounts(){
     if(!counts)return;
@@ -203,14 +216,79 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
     }
     if(more.parentNode!==mode.container)mode.container.append(more);
   }
+  function mountFilter(heading,container){
+    if(!filterEnabled || !heading){
+      filterInput?.remove();
+      filterEmpty?.remove();
+      return;
+    }
+    if(!filterInput){
+      filterInput=doc.createElement('input');
+      filterInput.type='search';
+      filterInput.className='gm-sidebar-label-filter';
+      filterInput.autocomplete='off';
+      filterInput.spellcheck=false;
+      gmBindAttribute(filterInput,'aria-label',()=>gmText('Search labels'));
+      gmBindAttribute(filterInput,'placeholder',()=>gmText('Search labels'));
+      filterInput.addEventListener('input',()=>{
+        filterQuery=nestedLabelSearchKey(filterInput.value.trim());
+        applyVisibility();
+      });
+      filterInput.addEventListener('keydown',event=>{
+        event.stopPropagation();
+        if(event.key==='Escape' && filterInput.value){
+          event.preventDefault();
+          filterInput.value='';
+          filterQuery='';
+          applyVisibility();
+        }
+      });
+      for(const type of ['click','dblclick','contextmenu']){
+        filterInput.addEventListener(type,event=>event.stopPropagation());
+      }
+      filterEmpty=doc.createElement('p');
+      filterEmpty.className='gm-sidebar-label-empty';
+      filterEmpty.hidden=true;
+      filterEmpty.setAttribute('role','status');
+      gmBindValue(filterEmpty,'textContent',()=>gmText('No matching labels'));
+    }
+    if(heading.nextElementSibling!==filterInput)heading.after(filterInput);
+    if(filterEmpty.parentNode!==container)container.append(filterEmpty);
+  }
+  function restoreExpansion(row){
+    const state=filterExpanded.get(row);
+    if(!state)return;
+    row.classList.add('collapsed');
+    row.classList.remove('gm-sidebar-filter-open');
+    if(state.expanded===null)row.removeAttribute('aria-expanded');
+    else row.setAttribute('aria-expanded',state.expanded);
+    state.list.hidden=state.hidden;
+    filterExpanded.delete(row);
+  }
+  function revealBranch(row){
+    if(!row.classList.contains('collapsed') || !row.childList)return;
+    // Use the native row state without firing Thunderbird's persisted expansion event.
+    if(!filterExpanded.has(row)){
+      filterExpanded.set(row,{expanded:row.getAttribute('aria-expanded'),list:row.childList,hidden:row.childList.hidden});
+    }
+    row.classList.remove('collapsed');
+    row.classList.add('gm-sidebar-filter-open');
+    row.setAttribute('aria-expanded','true');
+    row.childList.hidden=false;
+  }
   function applyVisibility(){
     if(closed || !currentList?.isConnected)return;
     const selectedKey=tree.selectedRow?.dataset?.tagKey || uriKeys.get(win.gFolder?.URI);
-    const visible=sidebarLabelVisibleKeys(hierarchy,sidebarLabelModes(prefs),unread,selectedKey);
+    const ancestors=new Set();
+    const visible=filterQuery
+      ? sidebarLabelPaths(hierarchy,node=>nestedLabelSearchKey(node.path).includes(filterQuery),ancestors)
+      : sidebarLabelVisibleKeys(hierarchy,sidebarLabelModes(prefs),unread,selectedKey);
     let hiddenCount=0;
     for(const [key,row] of saved){
+      if(ancestors.has(key))revealBranch(row);
+      else restoreExpansion(row);
       const suppressed=!visible.has(key);if(suppressed)hiddenCount++;
-      const hide=suppressed && !expanded;
+      const hide=suppressed && (!!filterQuery || !expanded);
       if(!rowStates.has(row))rowStates.set(row,{unselectable:row.classList.contains('unselectable'),aria:row.getAttribute('aria-hidden')});
       row.classList.toggle('gm-sidebar-hidden',hide);
       // Thunderbird's keyboard row list explicitly skips unselectable rows.
@@ -218,7 +296,9 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       if(hide){if(row.getAttribute('aria-hidden')!=='true')row.setAttribute('aria-hidden','true');}
       else {const original=rowStates.get(row).aria;if(original===null)row.removeAttribute('aria-hidden');else row.setAttribute('aria-hidden',original);}
     }
+    if(filterEmpty)filterEmpty.hidden=!filterQuery || hiddenCount<saved.size;
     if(!more)return;
+    if(filterQuery){more.hidden=true;return;}
     if(!hiddenCount)expanded=false;
     more.hidden=hiddenCount===0;
     const label=expanded?gmText("Less"):gmText("More");
@@ -229,7 +309,9 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
   function refresh(){
     timer=null;if(closed)return;
     const mode=win.folderPane?._modes?.tags;
-    rename(mode?.containerHeader?.querySelector('.mode-name'),gmText("Labels"));
+    const heading=mode?.containerHeader?.querySelector('.mode-name');
+    rename(heading,gmText("Labels"));
+    mountFilter(heading,mode?.container);
     const createButton=mode?.container?.querySelector('.mode-button');rename(createButton,gmText("Create new label"),true);
     if(createButton && !createButtons.has(createButton)){
       const createLabel=event=>{const handled=!win.dispatchEvent(new win.CustomEvent('gm-create-sidebar-label',{cancelable:true,detail:{anchor:createButton}}));if(handled){event.preventDefault();event.stopImmediatePropagation();}};
@@ -240,6 +322,7 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
     const list=mode?.containerList;
     if(!list?.isConnected){
       if (currentList && !currentList.isConnected) {
+        for(const row of filterExpanded.keys())restoreExpansion(row);
         saved.clear();
         rowStates.clear();
         uriKeys.clear();
@@ -260,6 +343,7 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       for(const row of list.querySelectorAll('[data-tag-key]'))saved.set(row.dataset.tagKey,row);
       for(const [key,row] of saved)if(!keys.has(key)){saved.delete(key);rowStates.delete(row);unread.delete(key);}
       const currentRows=new Set(saved.values());for(const [row] of rowStates)if(!currentRows.has(row))rowStates.delete(row);
+      for(const row of filterExpanded.keys())if(!currentRows.has(row))restoreExpansion(row);
       uriKeys.clear();
       for(const [key,row] of saved){if(row.uri)uriKeys.set(row.uri,key);unread.set(key,Math.max(0,row.unreadCount || 0));}
       observer.disconnect();
@@ -311,12 +395,21 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
   const propertyFlag=typeof Ci==='undefined'?null:Ci.nsIMsgFolderNotificationService?.msgPropertyChanged;
   if(propertyFlag!=null)mailServices.mfn?.addListener(keywordListener,propertyFlag);
   tree.addEventListener?.('select',schedule);schedule();
-  return {refresh(){definitionsDirty=true;rowsDirty=true;schedule();},close(){
+  return {refresh(){definitionsDirty=true;rowsDirty=true;schedule();},setFilterEnabled(enabled){
+    if(filterEnabled===enabled)return;
+    filterEnabled=enabled;
+    if(!enabled){
+      filterQuery='';
+      if(filterInput)filterInput.value='';
+    }
+    schedule();
+  },close(){
     closed=true;if(countTimer!==null)win.clearTimeout(countTimer);countCache.clear();observer.disconnect();menu.close();prefs.removeObserver('mailnews.tags.',prefObserver);prefs.removeObserver(visibilityPref,prefObserver);
     if(folderFlag!=null)mailServices.mailSession?.RemoveFolderListener(folderListener);
     if(propertyFlag!=null)mailServices.mfn?.removeListener(keywordListener);
     tree.removeEventListener?.('select',schedule);if(timer!==null)win.clearTimeout(timer);
-    more?.remove();moreStyle?.remove();
+    more?.remove();moreStyle?.remove();filterInput?.remove();filterEmpty?.remove();
+    for(const row of filterExpanded.keys())restoreExpansion(row);
     for(const [row,state] of rowStates){row.classList.remove('gm-sidebar-hidden');row.classList.toggle('unselectable',state.unselectable);if(state.aria===null)row.removeAttribute('aria-hidden');else row.setAttribute('aria-hidden',state.aria);}
     const list=win.folderPane?._modes?.tags?.containerList;
     if (list?.isConnected)

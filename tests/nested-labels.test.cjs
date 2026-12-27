@@ -33,20 +33,23 @@ test('sidebar visibility keeps parent paths and selected labels reachable',()=>{
  assert.equal(visible.has('p'),true);assert.equal(visible.has('c'),true);assert.equal(visible.has('u'),true);
  modes.set('c','hide');assert.equal(scope.sidebarLabelVisibleKeys(tree,modes,new Map(),'u').has('u'),true);
 });
-test('More/Less uses native unread notifications without rebuilding definitions and restores native rows',()=>{
+test('the sidebar supports More/Less and opt-in live filtering without replacing native rows',()=>{
  function node(){
   const attrs=new Map(),classes=new Set();
   return {children:[],dataset:{},events:{},isConnected:true,hidden:false,textContent:'',
    classList:{contains:value=>classes.has(value),add:value=>classes.add(value),remove:value=>classes.delete(value),toggle(value,on){if(on)classes.add(value);else classes.delete(value)}},
    append(item){if(item.parentNode)item.parentNode.children=item.parentNode.children.filter(child=>child!==item);item.parentNode=this;this.children.push(item);item.isConnected=true},
    insertBefore(item,before){if(item===before)return;if(item.parentNode)item.parentNode.children=item.parentNode.children.filter(child=>child!==item);item.parentNode=this;const i=this.children.indexOf(before);this.children.splice(i<0?this.children.length:i,0,item)},
-   remove(){this.isConnected=false;if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(child=>child!==this)},
+   remove(){this.isConnected=false;if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(child=>child!==this);this.parentNode=null},
+   get nextElementSibling(){return this.parentNode?.children[this.parentNode.children.indexOf(this)+1] || null},
+   after(item){if(this.nextElementSibling)this.parentNode.insertBefore(item,this.nextElementSibling);else this.parentNode.append(item)},
    setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key)??null,removeAttribute:key=>attrs.delete(key),
    addEventListener(name,fn){this.events[name]=fn},removeEventListener(name){delete this.events[name]},
    querySelectorAll(){return this.children.flatMap(child=>[...(child.dataset.tagKey?[child]:[]),...child.querySelectorAll()])},querySelector(){return this.querySelectorAll()[0] || null}};
  }
  const definitions=[{key:'p',tag:'Parent',color:'#00aabb'},{key:'c',tag:'Parent/Child',color:''},{key:'u',tag:'Unread'},{key:'s',tag:'Shown'}];
  const list=node(),container=node(),header=node(),name=node(),create=node(),tree=node(),head=node();container.append(header);container.append(list);
+ header.append(name);header.append(create);
  header.querySelector=()=>name;container.querySelector=()=>create;
  const rows=new Map(definitions.map(tag=>{const row=node();row.dataset.tagKey=tag.key;row.uri='tag://'+tag.key;row.unreadCount=0;row.childList=node();row.append(row.childList);list.append(row);return [tag.key,row]}));
  const values=new Map([['extensions.thunderg.sidebarLabelVisibility','{"p":"hide","c":"hide","u":"unread"}']]),prefListeners=new Map();
@@ -80,6 +83,41 @@ test('More/Less uses native unread notifications without rebuilding definitions 
  tree.selectedRow=rows.get('u');folderListener.onFolderIntPropertyChanged({URI:'tag://u'},'TotalUnreadMessages',3,0);flush();
  assert.equal(rows.get('u').classList.contains('gm-sidebar-hidden'),false,'selected label remains reachable');
  tree.selectedRow=null;tree.events.select();flush();assert.equal(rows.get('u').classList.contains('gm-sidebar-hidden'),true);
+
+ assert.deepEqual(header.children,[name,create],'the search field is absent by default');
+ const parent=rows.get('p'),child=rows.get('c'),shown=rows.get('s');
+ parent.classList.add('collapsed');parent.setAttribute('aria-expanded','false');parent.childList.hidden=true;
+ controller.setFilterEnabled(true);flush();
+ const input=header.children[1],empty=container.children.find(node=>node.className==='gm-sidebar-label-empty');
+ assert.deepEqual(header.children,[name,input,create]);
+ assert.equal(input.type,'search');assert.equal(input.getAttribute('aria-label'),'Search labels');
+ const type=value=>{input.value=value;input.events.input();};
+ type(' ＣｈＩｌＤ ');
+ assert.equal(shown.classList.contains('unselectable'),true,'unrelated labels are skipped by the native tree');
+ assert.equal(child.classList.contains('gm-sidebar-hidden'),false,'matches include ordinarily hidden labels');
+ assert.equal(parent.classList.contains('gm-sidebar-hidden'),false,'matches keep their ancestors');
+ assert.equal(parent.classList.contains('collapsed'),false);
+ assert.equal(parent.getAttribute('aria-expanded'),'true');
+ assert.equal(parent.childList.hidden,false);
+ assert.equal(more.hidden,true);
+ type('unmatched');assert.equal(empty.hidden,false);
+ assert.equal(parent.classList.contains('collapsed'),true,'changing the query restores unneeded expansions');
+ type('parent/child');assert.equal(empty.hidden,true);
+ input.events.keydown({...event,key:'Escape'});
+ assert.equal(input.value,'');
+ assert.equal(parent.classList.contains('collapsed'),true);
+ assert.equal(parent.getAttribute('aria-expanded'),'false');
+ assert.equal(parent.childList.hidden,true);
+ assert.equal(child.classList.contains('gm-sidebar-hidden'),true);
+ assert.equal(shown.classList.contains('unselectable'),false);
+ assert.equal(more.hidden,false);
+ type('child');
+ controller.setFilterEnabled(false);flush();
+ assert.deepEqual(header.children,[name,create]);
+ assert.equal(empty.isConnected,false);
+ assert.equal(parent.classList.contains('collapsed'),true);
+ assert.equal(input.value,'');
+ assert.equal(reads,initialReads,'filter edits do not reload label definitions');
  controller.close();assert.equal(removed,true);assert.equal(prefListeners.size,0);assert.equal(more.isConnected,false);
  for(const row of rows.values()){assert.equal(row.dataset.gmUncoloredLabel,undefined,'disable removes the color override marker');assert.equal(row.classList.contains('gm-sidebar-hidden'),false);assert.equal(row.classList.contains('unselectable'),false)}
 });
