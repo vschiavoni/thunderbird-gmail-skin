@@ -1786,7 +1786,10 @@ function installIndependentReader(win, returnToList) {
     const token=ticket;
     try {
       // The local cards can be interactive before Sent and related roots arrive.
-      if(resolving)await query.promise;
+      if(resolving){
+        stopConversationReadTimers(frames);
+        await query.promise;
+      }
       if(closed || token!==ticket || host.hidden)return;
       const key=independentMessageKey(target);
       const start=currentHeaders.findIndex(header=>independentMessageKey(header)===key);
@@ -3232,6 +3235,7 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   const cache=createConversationCountCache(header=>lookups.get(header),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
   function render(row){
     let count,messages=null;
+    row._gmResolvedConversation=null;
     try{
       const view=win.gDBView;
       if(conversationRow(view,row)){

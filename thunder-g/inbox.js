@@ -142,7 +142,8 @@ function threadPreviewHeader(view,index,header,related=[]) {
   function consider(child,native){
     if(!child)return;
     const date=child.dateInSeconds ?? (child.date || 0)/1000000;
-    if(child.isRead===false && date<earliest){unread=child;earliest=date;}
+    // An unread saved draft is yours; it does not make the conversation unread.
+    if(child.isRead===false && date<earliest && !child.folder?.isSpecialFolder?.(0x0400,true)){unread=child;earliest=date;}
     if(native && date>=latestDate){latest=child;latestDate=date;}
   }
   try {
@@ -282,13 +283,13 @@ function nativeThreadMessages(view,index) {
 
 // Fold adjacent rendered rows without changing Thunderbird's message indexes.
 function installConsecutiveInboxRows(win,tree,updatePreview=null){
-  if(!win.requestAnimationFrame)return {schedule(){},close(){}};
+  if(!win.requestAnimationFrame)return {schedule(){},refreshUnread(){},close(){}};
   let frame=null,closed=false;
-  let unreadChanged=false;
   const foldedParticipants=new WeakSet();
+  let readStateChanged=false;
   function refresh(){
     frame=null;
-    const refreshUnread=unreadChanged;unreadChanged=false;
+    const refreshReadState=readStateChanged;readStateChanged=false;
     const view=win.gDBView;
     const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
     const groupedIds=new Map(),combined=new Map(),members=new Set();
@@ -365,21 +366,21 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
     }
     // The visible row must summarize the same messages as its folded count.
     for(const row of rows){
-      const messages=combined.get(row);
+      const messages=combined.get(row) || (resolvedRows.has(row) ? row._gmResolvedConversation : null);
       if(updatePreview && !members.has(row)){
-        const resolved=resolvedRows.has(row) ? row._gmResolvedConversation : null;
-        updatePreview(row,messages || resolved || []);
+        updatePreview(row,messages || []);
       }
       const options=participantSettings.get(row);
       if(!options)continue;
-      if(messages){
+      if(messages && (combined.has(row) || refreshReadState || foldedParticipants.has(row))){
         const summary=renderConversationParticipants(win,row,messages,options);
         if(summary && row.dataset.gmRunCount!==String(summary.count)){
           row.dataset.gmRunCount=String(summary.count);
           renderThreadCount(win,row,summary.count);
         }
-        foldedParticipants.add(row);
-      }else if(foldedParticipants.delete(row) || (refreshUnread && !members.has(row))){
+        if(combined.has(row))foldedParticipants.add(row);
+        else foldedParticipants.delete(row);
+      }else if(foldedParticipants.delete(row) || (refreshReadState && !members.has(row))){
         if(view?.getLevel?.(row.index)>0 || (view?.isContainer?.(row.index) && view.isContainerOpen(row.index)))clearConversationParticipants(row);
         else renderConversationParticipants(win,row,resolvedRows.has(row)?row._gmResolvedConversation:nativeThreadMessages(view,row.index),options);
       }
@@ -388,11 +389,12 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
   function schedule(){
     if(!closed && frame===null)frame=win.requestAnimationFrame(refresh);
   }
+  function refreshUnread(){readStateChanged=true;schedule();}
   // Changing a reply in another folder need not refill the visible root row.
   const folderFlag=typeof Ci==='undefined'?null:Ci.nsIFolderListener?.intPropertyChanged;
   const session=typeof MailServices==='undefined'?null:MailServices.mailSession;
   const folderListener={onFolderIntPropertyChanged(folder,property,oldValue,newValue){
-    if(property==='TotalUnreadMessages' && oldValue!==newValue){unreadChanged=true;schedule();}
+    if(property==='TotalUnreadMessages' && oldValue!==newValue)refreshUnread();
   }};
   if(folderFlag!=null)session?.AddFolderListener?.(folderListener,folderFlag);
   const events=['viewchange','rowcountchange','gm-page-changed','gm-conversation-resolved','scroll'];
@@ -401,7 +403,7 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
     if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.localName==='tr')))schedule();
   });
   observer.observe(tree,{childList:true,subtree:true});
-  return {schedule,close(){
+  return {schedule,refreshUnread,close(){
     closed=true;observer.disconnect();if(frame!==null)win.cancelAnimationFrame(frame);
     if(folderFlag!=null)session?.RemoveFolderListener?.(folderListener);
     for(const event of events)tree.removeEventListener(event,schedule);
@@ -824,7 +826,7 @@ function createPreviewQueue(win) {
     if(!entry.text && (entry.retryAt<=Date.now() || entry.flags!==header.flags))return null;
     cache.delete(key);cache.set(key,entry);return entry;
   }
-  let timer = null, fetchGuard = null, closed = false, fetching = false;
+  let timer = null, fetchGuard = null, closed = false, fetching = false, activeJob = null;
   function clearFetchGuard(){if(fetchGuard!==null){win.clearTimeout?.(fetchGuard);fetchGuard=null;}}
   function armFetchGuard(onTimeout){
     clearFetchGuard();
@@ -853,6 +855,7 @@ function createPreviewQueue(win) {
     return false;
   }
   function schedule(delay=16) {
+    if(!fetching)activeJob=null;
     if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, delay);
   }
   function drain() {
@@ -863,6 +866,7 @@ function createPreviewQueue(win) {
     if (!key) return;
     jobs.delete(key);
     if (job.isCurrent()) {
+      activeJob=job;
       // Another consumer may already have read this message while queued.
       const found=lookup(job.header,key),text=found?found.text:localMessagePreview(job.header,job.settings);
       if(!found){
@@ -915,18 +919,23 @@ function createPreviewQueue(win) {
       const key = header.folder?.URI && header.messageKey !== undefined
         ? header.folder.URI+'#'+header.messageKey+((settings?.enabled || settings?.smartCrop===false)?JSON.stringify(settings):'') : null;
       if (!key) return '';
+      // fillRow invalidates its old callback even when the same body is still loading.
+      if(fetching && activeJob?.key===key && activeJob.stamp===stamp(header) && !activeJob.isCurrent()){
+        activeJob.isCurrent=isCurrent;activeJob.ready=ready;
+        return '';
+      }
       const found=lookup(header,key);
       if(found && (found.text || !fetchMissing || found.fetched))return found.text;
       // Keep the queue bounded when scrolling through many virtual rows.
       if (jobs.size >= 100 && !jobs.has(key)) jobs.delete(jobs.keys().next().value);
-      jobs.set(key,{header,isCurrent,ready,fetchMissing,settings}); schedule();
+      jobs.set(key,{key,stamp:stamp(header),header,isCurrent,ready,fetchMissing,settings}); schedule();
       return '';
     },
     close() {
       if(closed)return;closed = true;
       clearFetchGuard();
       if (timer !== null) win.clearTimeout(timer);
-      timer = null; jobs.clear();
+      timer = null; activeJob=null; jobs.clear();
       if(--shared.users===0){cache.clear();sharedPreviewCaches.delete(win);}
     }
   };
@@ -2132,7 +2141,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   const previewUpdates=new WeakMap();
   const consecutiveRows=installConsecutiveInboxRows(win,tree,(row,messages)=>previewUpdates.get(row)?.(messages));
   const stopReaderUpdates=reader?.onStateChange?.(()=>{
-    if(!reader.isActive())consecutiveRows.schedule();
+    if(!reader.isActive())consecutiveRows.refreshUnread();
   });
   reader?.setDraftOpener?.(drafts.openRow,drafts.getRowDraft);
   const compose = installComposeLabel(doc);
@@ -2420,6 +2429,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     consecutiveRows.schedule();
     actionTargets.delete(row);
     previewUpdates.delete(row);
+    delete row.dataset.gmConversationUnread;
     if ((row.dataset.properties || '').split(' ').includes('dummy')) {
       row._gmMailFeedback?.cancel();
       row.querySelector('.gm-row-actions')?.remove();
@@ -2467,11 +2477,16 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     let previewHeader=null;
     function updatePreview(related){
       if(!isCurrent())return;
-      const next=threadPreviewHeader(view,index,header,related);
+      const collapsed=inboxRowIsConversation(view,index);
+      const next=collapsed ? threadPreviewHeader(view,index,header,related) : header;
+      // The only unread sender may be omitted from a shortened participant list.
+      if(collapsed && next.isRead===false){
+        if(!row.dataset.gmConversationUnread)row.dataset.gmConversationUnread='true';
+      }else delete row.dataset.gmConversationUnread;
       identity.related=related;
       // The preview is the earliest unread, or a read message if none remain.
       // The last reply can change status without changing the preview key.
-      renderActions(line,inboxRowIsConversation(view,index) ? next.isRead : header.isRead);
+      renderActions(line,next.isRead);
       if(previewHeader && next.messageKey===previewHeader.messageKey && next.folder?.URI===previewHeader.folder?.URI)return;
       previewHeader=next;
       // A delayed MIME lookup must still own both the row and its snippet.
@@ -2602,7 +2617,9 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     for (const node of doc.querySelectorAll('.gm-row-actions, .gm-message-snippet, .gm-message-drag-handle, .gm-participants')) node.remove();
     for (const node of doc.querySelectorAll('.gm-native-thread-sender')) node.replaceWith(...node.childNodes);
     for (const line of doc.querySelectorAll('.gm-has-snippet')) line.classList.remove('gm-has-snippet');
-    for (const row of doc.querySelectorAll('#threadTree tr.table-layout')) delete row.dataset.gmThreadGuide;
+    for (const row of doc.querySelectorAll('#threadTree tr.table-layout')) {
+      delete row.dataset.gmThreadGuide;delete row.dataset.gmConversationUnread;
+    }
     style.remove();
     previews.close();
     reader?.setDraftOpener?.(null);

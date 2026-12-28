@@ -133,6 +133,7 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   win.gDBView.getThreadContainingIndex=()=>({numChildren:2,getChildHdrAt:i=>replies[i]});
   row.fillRow();
   assert.equal(delayed.current(),true);
+  assert.equal(row.dataset.gmConversationUnread,'true');
   replies[0].isRead=true;
   row.fillRow();
   assert.equal(delayed.current(),false);
@@ -147,6 +148,8 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   win.gDBView.isContainerOpen=()=>true;
   row.fillRow();
   assert.equal(actions.children[2].dataset.gmCommand,'cmd_markAsUnread','expanded parent keeps its own action');
+  assert.equal(row.dataset.gmConversationUnread,undefined);
+  assert.equal(row.line.querySelector('.gm-message-snippet'),undefined,'expanded root has no body of its own');
   delete win.gDBView.getThreadContainingIndex;
   row.index=1;row.fillRow();assert.equal(row.dataset.gmThreadGuide,'end');
   row.index=2;row.fillRow();assert.equal(row.dataset.gmThreadGuide,undefined,'recycling cannot connect an unrelated message');
@@ -806,9 +809,12 @@ test('uncached unread inbox preview uses native fetch and ignores a recycled row
   timers.shift()();
   assert.ok(listener);
   current=false;
+  let replacement=0;
+  queue.get(header,()=>true,()=>replacement++,true);
   preview='Unread reply body';
   listener.OnStopRunningUrl();
   assert.equal(ready,0);
+  assert.equal(replacement,1,'refilling the same row retains the in-flight result');
   assert.equal(queue.get(header,()=>true,()=>{},true),'Unread reply body');
   queue.close();
 });
@@ -931,7 +937,16 @@ test('participant summaries hide Thunderbird\'s bare sender text, keep the count
   assert.equal(cell.querySelectorAll('.gm-native-thread-sender').length,1);assert.equal(cell.querySelectorAll('.gm-participants').length,1);
   assert.equal(cell.childNodes[0].textContent,'ncrooks@berkeley.edu');
   assert.equal(cell.querySelector('.gm-participants'),list,'unchanged async updates retain participant nodes');
-  messages[1].isRead=true;scope.renderConversationParticipants({document:doc},row,messages,options);
+  let draw;
+  row.index=0;row.hasAttribute=()=>false;row.toggleAttribute=()=>{};
+  row._gmResolvedConversation=messages;
+  const tree={querySelectorAll:()=>[row],addEventListener(){},removeEventListener(){}};
+  const win={document:doc,gDBView:{getMsgHdrAt:()=>messages[0]},
+    requestAnimationFrame(fn){draw=fn;return 1},MutationObserver:class{observe(){}disconnect(){}}};
+  const folded=scope.installConsecutiveInboxRows(win,tree);
+  messages[1].isRead=true;
+  folded.refreshUnread();draw();
+  delete row._gmResolvedConversation;
   assert.notEqual(cell.querySelector('.gm-participants'),list,'read changes update participant emphasis');
   // Six read messages, newest first. The returning sender moves to the end.
   const replies=['Pascal','Queyrut','me','Pascal','me','Queyrut'].map((author,i)=>({
@@ -997,6 +1012,14 @@ test('personal indicators distinguish sole recipients, shared recipients, and ma
   assert.equal(level('other@example.org','me@example.org'),1);
   assert.equal(level('other@example.org'),0);
   assert.equal(level('me@example.org','','list.example.org'),0);
+});
+
+test('an unread saved draft does not make a read conversation unread',()=>{
+  const sent={isRead:true,dateInSeconds:1},draft={isRead:false,dateInSeconds:2,folder:{isSpecialFolder:flag=>flag===0x0400}};
+  const view=list=>({getThreadContainingIndex:()=>({numChildren:list.length,getChildHdrAt:i=>list[i]})});
+  const reply={isRead:false,dateInSeconds:3,folder:{isSpecialFolder:()=>false}};
+  assert.equal(scope.threadPreviewHeader(view([sent,draft,reply]),0,sent),reply);
+  assert.notEqual(scope.threadPreviewHeader(view([sent,draft,{...reply,isRead:true}]),0,sent),draft);
 });
 
 test('Inbox rebound starts and settles continuously at the top edge',()=>{

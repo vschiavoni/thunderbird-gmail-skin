@@ -2246,3 +2246,32 @@ test('immediate reopen after reading the last two replies shows only the newest 
   assert.equal(f.reader.getActiveMessage(),messages[2]);
   f.reader.close();
 });
+
+test('mark unread pauses automatic reads during lookup and ignores a dismissed conversation',async()=>{
+  for(const dismiss of [false,true]){
+    const f=readerFixture();
+    let lookup,collection,cancelled=false;
+    f.scope.Services.prefs.getBoolPref=()=>true;
+    f.scope.ChromeUtils.importESModule=()=>({Gloda:{getMessageCollectionForHeader(header,listener){lookup=listener;return {}}}});
+    const writes=[];
+    f.scope.runConversationContextAction=(_,command,headers)=>{
+      assert.equal(command,'cmd_markAsUnread');
+      writes.push(...headers);
+    };
+    const sent=f.prepare(message(2,'sent-reply','sent'));
+    const opening=f.reader.open(f.anchor);
+    f.loaded();
+    const browser=f.browsers[0];
+    browser.contentWindow.ClearPendingReadTimer=()=>{cancelled=true};
+    const item=browser.messageMenu.children.find(node=>node.id==='gm-message-markUnreadFromHere');
+    item.emit('command',{preventDefault(){},stopImmediatePropagation(){}});
+    assert.ok(cancelled,'do not allow read timers to fire while waiting for Sent');
+    assert.deepEqual(writes,[]);
+    lookup.onQueryCompleted({items:[{conversation:{getMessagesCollection(listener){collection=listener;return {}}}}]});
+    if(dismiss)f.reader.hide(false);
+    collection.onQueryCompleted({items:[{folderMessage:sent},{folderMessage:f.anchor}]});
+    await opening;
+    assert.deepEqual(writes,dismiss ? [] : [f.anchor,sent]);
+    f.reader.close();
+  }
+});
