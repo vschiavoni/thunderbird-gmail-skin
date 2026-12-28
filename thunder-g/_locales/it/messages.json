@@ -2592,5 +2592,17 @@
   },
   "emails_selected_count": {
     "message": "$1 email selezionate"
+  },
+  "personal_only_me": {
+    "message": "Inviato solo a me",
+    "description": "Sent only to me"
+  },
+  "personal_shared": {
+    "message": "Inviato a me e ad altri",
+    "description": "Sent to me and others"
+  },
+  "personal_important": {
+    "message": "Importante",
+    "description": "Important"
   }
 }

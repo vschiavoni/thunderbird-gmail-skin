@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const scope=vm.createContext({Date,Map,Set,AbortController,GM_STAR_MARKERS:[['yellow-star'],['blue-star']]});
-for(const file of ['search-query.js','search-native.js'])
+for(const file of ['addresses.js','search-query.js','search-native.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g',file),'utf8'),scope);
 const parse=source=>scope.parseGmailSearch(source,new Date(2026,10,4,12));
 const atoms=source=>Array.from(scope.gmailSearchAtoms(parse(source)));

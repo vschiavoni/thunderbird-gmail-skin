@@ -1993,9 +1993,24 @@ function personalRecipientLevel(header, identities, parser) {
   if (!header || !identities.size || header.getStringProperty?.('list-id')) return 0;
   const to = parser.parseDecodedHeader(header.mime2DecodedRecipients || header.recipients || '');
   const cc = parser.parseDecodedHeader(header.ccList || '');
-  const recipients = new Set([...to, ...cc].map(address => address.email?.toLowerCase()).filter(Boolean));
-  if (![...recipients].some(email => identities.has(email))) return 0;
+  const recipients = new Set([...to, ...cc].map(address => personalMailbox(address.email)).filter(Boolean));
+  const mine = new Set([...identities].map(personalMailbox));
+  if (![...recipients].some(email => mine.has(email))) return 0;
   return recipients.size === 1 ? 2 : 1;
+}
+
+// Gmail stores its importance marker as a label, which Thunderbird keeps with
+// each message. Returns null for other servers, which have no such marker.
+function gmailImportance(messages) {
+  let known=false;
+  for(const message of messages){
+    if(/\\Important(?!\w)/.test(message?.getStringProperty?.('X-GM-LABELS') || ''))return true;
+    try{
+      const server=message?.folder?.server;
+      known ||= !!(server?.isGMailServer ?? server?.QueryInterface?.(Ci.nsIImapIncomingServer).isGMailServer);
+    }catch(_){ /* Local folders and other server types. */ }
+  }
+  return known?false:null;
 }
 
 // Native range invalidations schedule one animation callback per row. Merge
@@ -2166,11 +2181,18 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       const header = win.gDBView?.getMsgHdrAt(row.index);
       if (!header) return;
       const level = personalRecipientLevel(header, indicatorIdentities, MailServices.headerParser);
+      // The shape says who received the message, the colour whether Gmail marked
+      // it (or any message of a collapsed conversation) as important.
+      const collapsed = !(win.gDBView.isContainer?.(row.index) && win.gDBView.isContainerOpen(row.index)) &&
+        !(win.gDBView.getLevel?.(row.index)>0);
+      const important = gmailImportance(collapsed?[header,...nativeThreadMessages(win.gDBView,row.index)]:[header]);
       const indicator = doc.createElement('span');
       indicator.className = 'gm-personal-indicator';
       indicator.dataset.level = String(level);
-      if (level) {
-        indicator.title = level === 2 ? gmText("Sent only to me") : gmText("Sent to me and others");
+      indicator.dataset.important = String(important ?? level>0);
+      const meaning = [important?gmText("Important"):'',level===2?gmText("Sent only to me"):level?gmText("Sent to me and others"):''].filter(Boolean);
+      if (meaning.length) {
+        indicator.title = meaning.join(' · ');
         indicator.setAttribute('role', 'img');
         indicator.setAttribute('aria-label', indicator.title);
       } else {

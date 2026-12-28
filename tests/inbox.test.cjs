@@ -1106,6 +1106,12 @@ test('personal indicators distinguish sole recipients, shared recipients, and ma
   assert.equal(level('other@example.org','me@example.org'),1);
   assert.equal(level('other@example.org'),0);
   assert.equal(level('me@example.org','','list.example.org'),0);
+  // Gmail ignores dots and +tags; other providers do not.
+  const gmail=recipients=>scope.personalRecipientLevel({recipients,ccList:'',getStringProperty:()=>''},new Set(['first.last@gmail.com']),parser);
+  assert.equal(gmail('firstlast@gmail.com'),2);
+  assert.equal(gmail('f.irst.last+shop@googlemail.com'),2);
+  assert.equal(gmail('firstlast@example.org'),0);
+  assert.equal(level('m.e@example.org'),0);
 });
 
 test('an unread saved draft does not make a read conversation unread',()=>{
@@ -1114,6 +1120,19 @@ test('an unread saved draft does not make a read conversation unread',()=>{
   const reply={isRead:false,dateInSeconds:3,folder:{isSpecialFolder:()=>false}};
   assert.equal(scope.threadPreviewHeader(view([sent,draft,reply]),0,sent),reply);
   assert.notEqual(scope.threadPreviewHeader(view([sent,draft,{...reply,isRead:true}]),0,sent),draft);
+});
+
+test('importance follows the label Gmail stores on the message',()=>{
+  const message=(labels,server)=>({getStringProperty:key=>key==='X-GM-LABELS'?labels:'',folder:{server}});
+  const gmail={isGMailServer:true},other={isGMailServer:false};
+  const stored=String.raw`"\\\\Important" "\\\\Starred"`;
+  assert.match(stored,/^"\\\\/,'the value keeps the backslashes Thunderbird stores');
+  assert.equal(scope.gmailImportance([message(stored,gmail)]),true);
+  assert.equal(scope.gmailImportance([message('',gmail)]),false);
+  assert.equal(scope.gmailImportance([message('"Important"',gmail)]),false,'a label the user named Important is not the marker');
+  assert.equal(scope.gmailImportance([message('',gmail),message(stored,gmail)]),true,'one important reply marks the conversation');
+  assert.equal(scope.gmailImportance([message('',other)]),null);
+  assert.equal(scope.gmailImportance([{getStringProperty:()=>''}]),null);
 });
 
 test('Inbox rebound starts and settles continuously at the top edge',()=>{

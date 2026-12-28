@@ -2138,8 +2138,8 @@ function installIndependentReader(win, returnToList) {
     function headerField(key,fallback=''){return browser?.contentWindow?.currentHeaderData?.[key]?.headerValue || fallback || '';}
     function renderRecipientDetails(){
       const to=headerField('to',header.mime2DecodedRecipients || header.recipients),cc=headerField('cc',header.ccList),bcc=headerField('bcc',header.bccList);
-      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>id.email?.toLowerCase()).filter(Boolean));
-      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(email),meLabel:gmText('me')});
+      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>personalMailbox(id.email)).filter(Boolean));
+      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(personalMailbox(email)),meLabel:gmText('me')});
       recipientLabel.textContent=gmText('to $1',recipients || gmText('undisclosed recipients'));
       if(!recipientDetails.open)return;
       recipientPopup.replaceChildren();
@@ -3205,9 +3205,9 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   function isMe(email){
     if(!myAddresses || Date.now()-myAddressesAt>60000){
       myAddresses=new Set();myAddressesAt=Date.now();
-      try{for(const identity of mail?.accounts?.allIdentities || [])if(identity?.email)myAddresses.add(String(identity.email).toLowerCase());}catch(_){}
+      try{for(const identity of mail?.accounts?.allIdentities || [])if(identity?.email)myAddresses.add(personalMailbox(identity.email));}catch(_){}
     }
-    return myAddresses.has(String(email || '').toLowerCase());
+    return myAddresses.has(personalMailbox(email));
   }
   const draftsFlag=interfaces?.nsMsgFolderFlags?.Drafts ?? 0x0400;
   const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");},
