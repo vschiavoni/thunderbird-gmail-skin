@@ -2604,5 +2604,9 @@
   "personal_important": {
     "message": "Importante",
     "description": "Important"
+  },
+  "conversation_attachment_mark": {
+    "message": "Contiene un allegato",
+    "description": "Has attachment"
   }
 }

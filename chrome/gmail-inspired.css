@@ -501,6 +501,11 @@
   rotate:90deg !important;
 }
 
+/* Thunderbird looks at the first message only; Gmail at the whole conversation. */
+#threadTree [data-gm-conversation-attachment] :is(.attachmentcol-column img, .attachment-icon) {
+  display:inline !important;
+}
+
 /* Show the scheduled return date, without changing native message metadata. */
 #threadTree .datecol-column[data-gm-snoozed] { color:light-dark(#b45309,#ffb86b)!important; font-weight:600!important; }
 #threadTree .datecol-column[data-gm-snoozed="preparing"] { opacity:.8; }

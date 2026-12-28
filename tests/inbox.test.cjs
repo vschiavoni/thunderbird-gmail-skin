@@ -133,6 +133,9 @@ test('virtual row recycling updates actions, avoids duplicates, and cleanup rest
   win.gDBView.getThreadContainingIndex=()=>({numChildren:2,getChildHdrAt:i=>replies[i]});
   row.fillRow();
   assert.equal(delayed.current(),true);
+  row.isConnected=false;
+  assert.equal(delayed.current(),false,'a row removed from the list cannot keep the preview from its replacement');
+  row.isConnected=true;
   assert.equal(row.dataset.gmConversationUnread,'true');
   replies[0].isRead=true;
   row.fillRow();
@@ -588,6 +591,23 @@ test('sender draft labels follow local save/delete notifications, locale, row re
   header={messageId:'new',numReferences:0,recipients:'a@x,b@x,c@x',folder:draftFolder};controller.render(row);
   assert.equal(row.querySelector('.gm-draft-recipient'),null,'new drafts show only the Draft label');assert.equal(row.querySelector('.gm-draft-sender-name').hidden,true);
   header={messageId:'original',folder:{isSpecialFolder:()=>false}};controller.render(row);assert.equal(row.querySelector('.gm-draft-sender-name').hidden,false,'conversation rows keep the native sender');
+  // Where the row lists its people, the draft joins them instead of replacing them.
+  const savedRender=scope.renderConversationParticipants,lists=[];
+  scope.renderConversationParticipants=(_win,target,messages)=>{assert.equal(target,row);lists.push(scope.withSavedDraft(row,messages).map(item=>item.messageId).join());};
+  try{
+    const people=[header,{messageId:'second'}];let changes=0;row._gmDraftChanged=()=>changes++;
+    scope.participantSettings.set(row,{});scope.participantMessages.set(row,people);
+    controller.render(row);assert.equal(row.querySelector('.gm-sender-draft'),null);assert.deepEqual(lists,['original,second,draft']);
+    assert.equal(changes,1,'the preview is chosen again');
+    controller.render(row);assert.equal(lists.length,1,'an unchanged draft is not drawn again');assert.equal(changes,1);
+    assert.equal(scope.withSavedDraft(row,[{messageId:'other'}]).length,1,'a reused row does not inherit the draft');
+    const both=scope.withSavedDraft(row,[{messageId:'draft',folder:{URI:'all mail'}},...people]);
+    assert.equal(both.length,3,'a draft already listed is not repeated');
+    assert.equal(both[0].folder,draftFolder,'the copy in All Mail is recognized as the same draft');
+    draftFolder.messages=[];listener.msgsDeleted();await flush();assert.equal(lists.at(-1),'original,second');
+    draftFolder.messages=[{messageId:'draft',numReferences:1,getStringReference:()=>'<original>'}];
+  }finally{scope.renderConversationParticipants=savedRender;scope.participantSettings.delete(row);scope.participantMessages.delete(row);}
+  listener.msgAdded();await flush();assert.ok(row.querySelector('.gm-sender-draft'));
   row.dataset.properties='dummy';controller.render(row);assert.equal(row.querySelector('.gm-sender-draft'),null);
   row.dataset.properties='';controller.render(row);listener.msgAdded();controller.close();
   assert.equal(removed,true);assert.equal(timers.size,0);assert.equal(head.children.length,0);assert.equal(cell.children[0],sender);assert.equal(row.querySelector('.gm-sender-draft'),null);
@@ -943,6 +963,16 @@ test('previews decode accented entities and drop drawn separators',()=>{
   assert.equal(preview('Learn C++ and wait... then 1+1'),'Learn C++ and wait... then 1+1','ordinary dots and plus signs stay');
 });
 
+test('previews never end in half a character',()=>{
+  const preview=(text,settings)=>scope.cachedMessagePreview({getStringProperty:()=>text},settings);
+  assert.equal(preview('Now available. \u034f\u200c \ufffd'),'Now available.');
+  assert.equal(preview('Now available. \ufffd',{smartCrop:false}),'Now available.');
+  const cropped=preview('a'.repeat(238)+'😀😀 fine');
+  assert.equal(cropped,'a'.repeat(238)+'…');
+  assert.equal(preview('a'.repeat(239)+'😀😀',{smartCrop:false}),'a'.repeat(239));
+  assert.equal(preview('Party 😀'),'Party 😀');
+});
+
 test('participants match the lists Gmail showed for the same conversations and read states',()=>{
   const people={A:'Anna Alfa',B:'Bruno Beta',C:'Carla Ciano',D:'Dario Delta',E:'Elena Eco',F:'Fabio Fox',G:'Gina Golf',H:'Hugo Hotel',
     I:'Ivo Test',L:'Luca Test',Q:'Quinto Quarzo',P:'Piera Pino',M:'Massimiliano Test',N:'Bartolomea Test',O:'Alessandro Test',
@@ -1142,7 +1172,10 @@ test('an unread saved draft does not make a read conversation unread',()=>{
   const view=list=>({getThreadContainingIndex:()=>({numChildren:list.length,getChildHdrAt:i=>list[i]})});
   const reply={isRead:false,dateInSeconds:3,folder:{isSpecialFolder:()=>false}};
   assert.equal(scope.threadPreviewHeader(view([sent,draft,reply]),0,sent),reply);
-  assert.notEqual(scope.threadPreviewHeader(view([sent,draft,{...reply,isRead:true}]),0,sent),draft);
+  // Once all is read, Gmail previews whatever came last, even your own draft.
+  const read={...reply,isRead:true},last={...draft,dateInSeconds:4};
+  assert.equal(scope.threadPreviewHeader(view([sent,draft,read]),0,sent),read);
+  assert.equal(scope.threadPreviewHeader(view([sent,last,read]),0,sent),last);
 });
 
 test('importance follows the label Gmail stores on the message',()=>{
@@ -1787,6 +1820,12 @@ test('the HTML preview replaces the plain one in the background from local mail 
     visible=true;queue.get(header(10),()=>true,()=>ready++,true,settings);run();
     while(later())run();
     assert.equal(reads,8,'one read and three retries at most');
+    // A row redrawn while it waits hands the retry over to its new contents.
+    let oldRow=true,repainted=0;const redrawn=header(11);reads=1;
+    queue.get(redrawn,()=>oldRow,()=>{throw Error('the replaced row must not be repainted');},true,settings);run();
+    oldRow=false;assert.equal(queue.get(redrawn,()=>true,()=>repainted++,true,settings),'Plain text');
+    assert.equal(run(),false,'the pause is respected');later();run();
+    assert.equal(repainted,1);assert.equal(queue.get(redrawn,()=>true,()=>{},true,settings),'Third time lucky');
     queue.get(header(7),()=>true,()=>{},true,settings);queue.close();assert.equal(timers.size,0);
   }finally{scope.ChromeUtils=saved;scope.Date=savedDate;}
 });
@@ -1915,17 +1954,70 @@ test('archive the entire folded Inbox pair and alternate reply from list, hover 
  assert.equal(ctx.archiveInboxSelection(win,[sent]),false);
 });
 
-test('folded preview follows the earliest unread across roots and restores the native fallback',()=>{
+test('a read conversation previews your own reply from Sent when it is the last message',()=>{
+  const root={isRead:true,dateInSeconds:1},reply={isRead:true,dateInSeconds:2},mine={isRead:true,dateInSeconds:3,folder:{URI:'sent'}};
+  const native=[root,reply],view={getThreadContainingIndex:()=>({numChildren:native.length,getChildHdrAt:i=>native[i]})};
+  assert.equal(scope.threadPreviewHeader(view,0,root,[root,mine,reply]),mine);
+  reply.isRead=false;
+  assert.equal(scope.threadPreviewHeader(view,0,root,[root,mine,reply]),reply);
+  assert.equal(scope.threadPreviewHeader({getThreadContainingIndex:()=>({numChildren:1})},0,root,[root,mine]),mine,'a single received message');
+  const deleted={isRead:false,dateInSeconds:9,folder:{isSpecialFolder:flag=>!!(flag&0x100)}};
+  assert.equal(scope.threadPreviewHeader(view,0,root,[root,mine,{...reply,isRead:true},deleted]),reply,'a deleted reply never returns');
+});
+
+test('a conversation has an attachment when any of its messages does',()=>{
+  const file=0x10000000,root={flags:1},reply={flags:file|1},mine={flags:file,folder:{URI:'sent'}},native=[root,reply];
+  const view={getThreadContainingIndex:()=>({numChildren:native.length,getChildHdrAt:i=>native[i]})};
+  assert.equal(scope.conversationHasAttachment(view,0,root),true,'Thunderbird itself looks at the first message only');
+  reply.flags=1;assert.equal(scope.conversationHasAttachment(view,0,root),false);
+  assert.equal(scope.conversationHasAttachment(view,0,root,[mine]),true,'a file you sent counts');
+  mine.folder.isSpecialFolder=flag=>!!(flag&0x100);
+  assert.equal(scope.conversationHasAttachment(view,0,root,[mine]),false,'a deleted one does not');
+  assert.equal(scope.conversationHasAttachment({getThreadContainingIndex(){throw Error('changed');}},0,reply),false);
+});
+
+test('a mail with only pictures has no preview, like in Gmail',()=>{
+  const timers=[],win={setTimeout:fn=>timers.push(fn),clearTimeout(){}},saved=scope.ChromeUtils;
+  const mime=body=>({contentType:'message/rfc822',parts:[{contentType:'text/html',body}],coerceBodyToPlaintext:()=>'Red light photo'});
+  const picture='<p><img src="https://example.com/a.png" alt="Red light photo"></p>';
+  assert.equal(scope.extractMimeBody(mime(picture),{}),null);
+  assert.equal(scope.extractMimeBody(mime(picture+'<p>Hello</p>'),{}).trim(),'Hello');
+  assert.equal(scope.extractMimeBody(mime('<p></p>'),{}),'Red light photo','other unreadable mails keep the fallback');
+  try{
+    scope.ChromeUtils={importESModule:()=>({MsgHdrToMimeMessage:(h,_s,cb)=>cb(h,mime(picture))})};
+    const queue=scope.createPreviewQueue(win),header={messageKey:1,messageSize:500,folder:{URI:'imap://x/INBOX'},getStringProperty:()=>'Red light photo'};let ready=0;
+    queue.get(header,()=>true,()=>ready++,true,{smartCrop:true});timers.shift()();
+    assert.equal(ready,1,'the row drops the text shown while waiting');assert.equal(queue.get(header,()=>true,()=>{},true,{smartCrop:true}),'');
+    queue.close();
+  }finally{scope.ChromeUtils=saved;}
+});
+
+test('messages follow the order they arrived in, not the dates their senders wrote',()=>{
+  const at=(name,date,received,isRead=true)=>({messageId:name,author:name,isRead,dateInSeconds:date,getUint32Property:key=>key==='dateReceived'?received:0});
+  const list=[at('Cal',10,100),at('Deb',90,200),at('Eli',20,300),at('Fay',50,400)];
+  const view={getThreadContainingIndex:()=>({numChildren:4,getChildHdrAt:i=>list[i]})};
+  assert.equal(scope.threadPreviewHeader(view,0,list[0]),list[3]);
+  list[1].isRead=list[2].isRead=false;
+  assert.equal(scope.threadPreviewHeader(view,0,list[0]),list[1]);
+  assert.equal(scope.messageArrival({dateInSeconds:7,getUint32Property:()=>0}),7,'no received time');
+  assert.equal(scope.messageArrival({date:8000000,getUint32Property(){throw Error('gone')}}),8);
+  const parser={parseDecodedHeader:name=>[{name,email:name.toLowerCase()+'@example.com'}]};
+  const people=scope.gmailConversationParticipants([list[3],list[1],list[0],list[2]].map(item=>({...item,isRead:true})),{parser});
+  assert.match(JSON.stringify(people),/Cal.*Deb.*Eli.*Fay/);
+});
+
+test('folded preview follows the earliest unread across roots and the last message once all are read',()=>{
   const messages=[1,2,3,4].map(dateInSeconds=>({dateInSeconds,isRead:dateInSeconds===1}));
   const [root,second,third,last]=messages;
   const native=[root,last,third];
   const view={getThreadContainingIndex:()=>({numChildren:native.length,getChildHdrAt:i=>native[i]})};
-  const preview=()=>scope.threadPreviewHeader(view,0,root,[second,{dateInSeconds:5,isRead:true}]);
+  const newest={dateInSeconds:5,isRead:true};
+  const preview=()=>scope.threadPreviewHeader(view,0,root,[second,newest]);
   assert.equal(preview(),second);
   second.isRead=true;
   assert.equal(preview(),third);
   third.isRead=last.isRead=true;
-  assert.equal(preview(),last);
+  assert.equal(preview(),newest);
 });
 
 test('inbox envelope marks every native and folded reply read without touching another selection',()=>{
