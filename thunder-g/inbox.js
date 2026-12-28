@@ -175,11 +175,18 @@ function gmailParticipantShortName(name,email) {
   if(name.includes(',')){const given=name.split(',').slice(1).join(',').trim().split(/\s+/)[0];if(given)return given;}
   return name.split(/\s+/)[0];
 }
-// Thunderbird's own setting comes before the Gmail look: senders are shortened
-// only with "Name only".
+// Thunderbird's own settings come before the Gmail look: senders are shortened
+// only with "Name only", and people who read mail as plain text (View > Message
+// Body As) get plain text previews.
 function sendersAreNameOnly() {
   try{return typeof Services==='undefined' || Services.prefs.getIntPref('mail.addressDisplayFormat',0)===2;}
   catch(_){return false;}
+}
+function mailIsReadAsPlainText() {
+  try{
+    return typeof Services!=='undefined' && (Services.prefs.getBoolPref('mailnews.display.prefer_plaintext',false) ||
+      Services.prefs.getIntPref('mailnews.display.html_as',0)===1);
+  }catch(_){return false;}
 }
 // Gmail cuts a lone sender at 20 characters and shows a bare address without
 // its domain. The full text stays available as the tooltip.
@@ -695,11 +702,18 @@ function previewTextSettings(value) {
     lines:Math.max(0,Math.min(100,Math.floor(Number(value?.lines)||0))),
     text:typeof value?.text==='string'?value.text.trim().slice(0,2000):''};
 }
+// Latin-1 entity names in code point order, starting at U+00A0.
+const PREVIEW_LATIN1_ENTITIES=new Map(('nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest '+
+  'Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig '+
+  'agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml').split(' ').map((name,i)=>[name,String.fromCharCode(160+i)]));
+for(const [name,value] of Object.entries({euro:'€',bull:'•',trade:'™',lsaquo:'‹',rsaquo:'›',sbquo:'‚',bdquo:'„',OElig:'Œ',oelig:'œ',Scaron:'Š',scaron:'š',Yuml:'Ÿ'}))PREVIEW_LATIN1_ENTITIES.set(name,value);
 function decodePreviewEntities(text) {
   const named={nbsp:' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",rsquo:"'",lsquo:"'",rdquo:'"',ldquo:'"',mdash:'—',ndash:'–',hellip:'…',zwnj:'',zwj:'',shy:'',lrm:'',rlm:'',ensp:' ',emsp:' ',thinsp:' ',hairsp:' ',numsp:' ',puncsp:' '};
-  return text.replace(/&([a-z]+|#\d+|#x[0-9a-f]+);/gi,(full,entity)=>{
+  return text.replace(/&([a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/gi,(full,entity)=>{
     const lower=entity.toLowerCase();
     if(Object.hasOwn(named,lower))return named[lower];
+    // Case matters here: &Eacute; and &eacute; are different letters.
+    if(PREVIEW_LATIN1_ENTITIES.has(entity))return PREVIEW_LATIN1_ENTITIES.get(entity);
     const code=lower.startsWith('#x')?parseInt(lower.slice(2),16):lower.startsWith('#')?parseInt(lower.slice(1),10):NaN;
     return Number.isFinite(code) && code>=32 && code<=0x10FFFF && !(code>=0xD800 && code<=0xDFFF)?String.fromCodePoint(code):full;
   });
@@ -739,7 +753,11 @@ function cleanPreviewBody(text) {
     if(kept.length && (/^--\s*$/.test(line) || /^-{5,}\s*Original Message\s*-{5,}$/i.test(line) || /^On .+wrote:\s*$/i.test(line)))break;
     kept.push(line);
   }
-  return kept.join('\n').replace(/[─━│┃┄┅┆┇┈┉┊┋═║•·∙‣⁃*_=-]{3,}/g,' ');
+  let result=kept.join('\n');
+  // "+++ heading ++" markers. Keep "A+++", "C++" and a lone " ++ ".
+  if(/(?<!\S)\+{3,}(?!\S)/.test(result))result=result.replace(/(?<!\S)\+{2,}(?!\S)/g,' ');
+  // Drop drawn separators: rules and dot leaders.
+  return result.replace(/[─━│┃┄┅┆┇┈┉┊┋═║•·∙‣⁃*_=-]{3,}|\.{4,}|…{2,}|(?<!\S)(?:[-_=*.·•][^\S\n]+){3,}[-_=*.·•]?(?!\S)/g,' ');
 }
 function cropPreviewWordBoundary(text,limit=239) {
   if(text.length<=limit+1)return text;
@@ -756,7 +774,7 @@ function trimPreviewText(text,settings) {
     if(settings.text){
       // Match only a leading literal banner. Whitespace differences introduced
       // by MIME extraction do not prevent a match.
-      const normalized=text.replace(/\s+/g,' ').trimStart();
+      const normalized=decodePreviewEntities(text).replace(/\s+/g,' ').trimStart();
       const prefix=settings.text.replace(/\s+/g,' ');
       if(normalized.startsWith(prefix))text=normalized.slice(prefix.length).trimStart();
     }
@@ -827,28 +845,79 @@ function fetchMessagePreview(header,ready) {
   } catch (_) { return false; }
 }
 
+const PREVIEW_SKIPPED_TAGS=new Set(['head','style','script','title','template','xml']);
+const PREVIEW_BLOCK_TAGS=new Set(('address article aside blockquote body br center dd div dl dt fieldset footer form '+
+  'h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul').split(' '));
+// Text of an HTML body in reading order. Like Gmail, this includes the hidden
+// introduction newsletters put first. One forward pass that stops as soon as
+// there is enough text, so a huge or malformed body stays cheap.
+function previewHtmlText(html,limit=4000) {
+  html=String(html || '');
+  const end=Math.min(html.length,524288),tag=/<(\/?)([a-z][a-z0-9:-]*)/iy;
+  let text='',at=0;
+  while(at<end && text.length<limit){
+    let open=html.indexOf('<',at);
+    if(open<0 || open>end)open=end;
+    text+=html.slice(at,open).replace(/\s+/g,' ');
+    if(open===end)break;
+    if(html.startsWith('<!--',open)){
+      const close=html.indexOf('-->',open+4);
+      if(close<0)break;
+      at=close+3;continue;
+    }
+    tag.lastIndex=open;
+    const match=tag.exec(html),declaration=!match && /[!?]/.test(html[open+1] || '');
+    if(!match && !declaration){text+='<';at=open+1;continue;}
+    // The tag ends at the first ">" outside a quoted attribute value.
+    let close=open+1,quote='';
+    for(;close<end;close++){
+      const char=html[close];
+      if(quote){if(char===quote)quote='';}
+      else if(match && (char==='"' || char==="'") && html[close-1]==='=')quote=char;
+      else if(char==='>')break;
+    }
+    if(close>=end)break;
+    at=close+1;
+    if(!match)continue;
+    const name=match[2].toLowerCase();
+    if(PREVIEW_SKIPPED_TAGS.has(name) && !match[1] && html[close-1]!=='/'){
+      const closing=new RegExp('</'+name+'\\s*>','gi');closing.lastIndex=at;
+      if(!closing.exec(html))break;
+      at=closing.lastIndex;
+    }else if(PREVIEW_BLOCK_TAGS.has(name))text+='\n';
+  }
+  return text;
+}
 function extractMimeBody(message,folder) {
   if(!message)return '';
-  let plain='',html='',count=0;
+  let count=0;
+  const preferHtml=!mailIsReadAsPlainText();
+  const filled=text=>!!cleanPreviewBody(text).replace(/[\s\u0000-\u001f\u007f]/g,'');
+  // Gmail previews the HTML version when a message offers both. Elsewhere the
+  // first part with text wins, so an attached message never hides the real one.
   function visit(part) {
-    if(!part || ++count>100 || part.isEncrypted)return;
+    if(!part || ++count>100 || part.isEncrypted)return null;
     const type=String(part.contentType || '').toLowerCase();
     if(type.startsWith('multipart/') || type==='message/rfc822') {
-      for(const child of part.parts || [])visit(child);
-      return;
+      let first=null;
+      for(const child of part.parts || []){
+        const found=visit(child);
+        if(found && (found.html===preferHtml || type!=='multipart/alternative'))return found;
+        first ||= found;
+      }
+      return first;
     }
-    if(typeof part.body!=='string' || !cleanPreviewBody(part.body).replace(/[\s\u0000-\u001f\u007f]/g,''))return;
-    if(type==='text/plain' && !plain)plain=part.body;
-    else if(type==='text/html' && !html)html=part.body;
+    if(typeof part.body!=='string' || !['text/plain','text/html'].includes(type))return null;
+    const html=type==='text/html',text=html?previewHtmlText(part.body):part.body;
+    return filled(text)?{text,html}:null;
   }
-  visit(message);
-  if(plain)return plain;
+  const found=visit(message);
+  if(found)return found.text;
   const coerced=message.coerceBodyToPlaintext?.(folder) || '';
-  if(cleanPreviewBody(coerced).replace(/[\s\u0000-\u001f\u007f]/g,''))return coerced;
-  return html || message.body || '';
+  return filled(coerced)?coerced:message.body || '';
 }
 
-function mimeMessagePreview(header,settings,done) {
+function mimeMessagePreview(header,settings,done,allowDownload=true) {
   let loader=null;
   const cu=typeof ChromeUtils!=='undefined'?ChromeUtils:globalThis.ChromeUtils;
   try{loader=cu?.importESModule?.('resource:///modules/gloda/MimeMessage.sys.mjs')?.MsgHdrToMimeMessage || null;}
@@ -861,11 +930,11 @@ function mimeMessagePreview(header,settings,done) {
       let text='';
       try{
         const raw=extractMimeBody(message,header.folder);
-        const effective=settings?.smartCrop===false && /<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$))/i.test(raw)?{...settings,smartCrop:true}:settings;
+        const effective=settings?.smartCrop===false && /<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$))|&(?:[a-z][a-z0-9]*|#x?[0-9a-f]+);/i.test(raw)?{...settings,smartCrop:true}:settings;
         text=raw?cachedMessagePreview({getStringProperty:()=>raw,mime2DecodedSubject:header.mime2DecodedSubject,subject:header.subject},effective):'';
       }catch(_){text='';}
       finish(text);
-    },true,{saneBodySize:(header.messageSize || 0)>2097152,examineEncryptedParts:false});
+    },allowDownload,{saneBodySize:(header.messageSize || 0)>2097152,examineEncryptedParts:false});
     return true;
   }catch(_){return false;}
 }
@@ -873,7 +942,7 @@ function mimeMessagePreview(header,settings,done) {
 var sharedPreviewCaches=new WeakMap();
 function createPreviewQueue(win) {
   let shared=sharedPreviewCaches.get(win);
-  if(!shared){shared={cache:new Map(),users:0};sharedPreviewCaches.set(win,shared);}
+  if(!shared){shared={cache:new Map(),html:new Map(),users:0};sharedPreviewCaches.set(win,shared);}
   shared.users++;
   const cache=shared.cache,jobs=new Map();
   const stamp=header=>JSON.stringify([header.messageId || '',header.messageSize || 0,header.dateInSeconds || 0]);
@@ -887,6 +956,68 @@ function createPreviewQueue(win) {
     cache.delete(key);cache.set(key,entry);return entry;
   }
   let timer = null, fetchGuard = null, closed = false, fetching = false, activeJob = null;
+  // Second pass: rows first show the preview Thunderbird already has, then the
+  // text of the HTML version, which is what Gmail shows. It reads only messages
+  // stored on this computer, one at a time, after all missing previews.
+  const htmlCache=shared.html,htmlJobs=new Map();
+  let htmlTimer=null,htmlBusy=null;
+  const htmlRetries=new Set();
+  function htmlEntry(header,key){
+    const entry=htmlCache.get(key);
+    if(!entry || entry.stamp!==stamp(header) || (!entry.text && entry.expiresAt<=Date.now()))return null;
+    htmlCache.delete(key);htmlCache.set(key,entry);return entry;
+  }
+  function queueHtml(key,job){
+    const {header,settings}=job;
+    // Skipping lines counts those of the plain text, and raw previews are a choice.
+    if(closed || mailIsReadAsPlainText() || (settings?.enabled && settings.lines>0) || settings?.smartCrop===false || !(header.messageSize<=1048576) || htmlEntry(header,key))return;
+    if(htmlBusy?.key===key && htmlBusy.stamp===stamp(header)){
+      if(!htmlBusy.isCurrent()){htmlBusy.isCurrent=job.isCurrent;htmlBusy.ready=job.ready;}
+      return;
+    }
+    const waiting=htmlJobs.get(key);
+    if(waiting?.isCurrent())return;
+    if(htmlJobs.size>=100 && !waiting)htmlJobs.delete(htmlJobs.keys().next().value);
+    htmlJobs.set(key,{key,stamp:stamp(header),header,settings,isCurrent:job.isCurrent,ready:job.ready,failures:job.failures || 0});
+    scheduleHtml();
+  }
+  function scheduleHtml(delay=16){
+    if(!closed && htmlTimer===null && !htmlBusy && htmlJobs.size)htmlTimer=win.setTimeout(drainHtml,delay);
+  }
+  function drainHtml(){
+    htmlTimer=null;
+    if(closed)return;
+    if(fetching || jobs.size || metadataOpeningPaused(win)){scheduleHtml(50);return;}
+    for(const [key,job] of htmlJobs){
+      htmlJobs.delete(key);
+      if(!job.isCurrent())continue;
+      htmlBusy=job;
+      let guard=null;
+      const finish=text=>{
+        if(htmlBusy!==job)return;
+        htmlBusy=null;
+        if(guard!==null)win.clearTimeout(guard);
+        if(closed)return;
+        if(htmlCache.size>=300)htmlCache.delete(htmlCache.keys().next().value);
+        // Reading can fail for a moment, for example while the folder is being
+        // synchronized. Try again after 2, 8 and 32 seconds if still on screen.
+        const delay=!text && job.failures<3?2000*4**job.failures:0;
+        htmlCache.set(key,{text,stamp:job.stamp,expiresAt:Date.now()+(delay || 300000)});
+        if(text && job.isCurrent())job.ready();
+        if(delay){
+          const retry=win.setTimeout(()=>{
+            htmlRetries.delete(retry);
+            if(job.isCurrent())queueHtml(key,{...job,failures:job.failures+1});
+          },delay+50);
+          htmlRetries.add(retry);
+        }
+        scheduleHtml();
+      };
+      if(!mimeMessagePreview(job.header,job.settings,finish,false))finish('');
+      else if(htmlBusy===job)guard=win.setTimeout(()=>{guard=null;finish('');},5000);
+      return;
+    }
+  }
   function clearFetchGuard(){if(fetchGuard!==null){win.clearTimeout?.(fetchGuard);fetchGuard=null;}}
   function armFetchGuard(onTimeout){
     clearFetchGuard();
@@ -946,6 +1077,8 @@ function createPreviewQueue(win) {
             const entry=cache.get(key);
             if(entry)entry.text=localMessagePreview(job.header,job.settings);
             if(entry && !entry.text && runMimeFallback(key,job,entry))return;
+            // Queue with this callback: refreshing the row below cannot repaint it later.
+            if(entry?.text)queueHtml(key,job);
           }
           if(!closed && job.isCurrent())job.ready();
           schedule();
@@ -967,6 +1100,7 @@ function createPreviewQueue(win) {
           if(runMimeFallback(key,job,entry))return;
         }
       }
+      if(text)queueHtml(key,job);
       if (!closed && job.isCurrent()) job.ready();
     }
     schedule();
@@ -974,10 +1108,15 @@ function createPreviewQueue(win) {
   return {
     get(header, isCurrent, ready, fetchMissing=false,settings=null) {
       if (closed) return '';
-      const native = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
-      if (native && !isTruncatedNativePreview(header,native,settings)) return native;
       const key = header.folder?.URI && header.messageKey !== undefined
         ? header.folder.URI+'#'+header.messageKey+((settings?.enabled || settings?.smartCrop===false)?JSON.stringify(settings):'') : null;
+      const html = key && !mailIsReadAsPlainText() && htmlEntry(header,key);
+      if (html?.text) return html.text;
+      const native = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
+      if (native && !isTruncatedNativePreview(header,native,settings)) {
+        if (key) queueHtml(key,{header,settings,isCurrent,ready});
+        return native;
+      }
       if (!key) return '';
       // fillRow invalidates its old callback even when the same body is still loading.
       if(fetching && activeJob?.key===key && activeJob.stamp===stamp(header) && !activeJob.isCurrent()){
@@ -985,6 +1124,7 @@ function createPreviewQueue(win) {
         return '';
       }
       const found=lookup(header,key);
+      if(found?.text)queueHtml(key,{header,settings,isCurrent,ready});
       if(found && (found.text || !fetchMissing || found.fetched))return found.text;
       // Keep the queue bounded when scrolling through many virtual rows.
       if (jobs.size >= 100 && !jobs.has(key)) jobs.delete(jobs.keys().next().value);
@@ -996,7 +1136,10 @@ function createPreviewQueue(win) {
       clearFetchGuard();
       if (timer !== null) win.clearTimeout(timer);
       timer = null; activeJob=null; jobs.clear();
-      if(--shared.users===0){cache.clear();sharedPreviewCaches.delete(win);}
+      if(htmlTimer!==null)win.clearTimeout(htmlTimer);
+      for(const retry of htmlRetries)win.clearTimeout(retry);
+      htmlRetries.clear();htmlTimer=null;htmlBusy=null;htmlJobs.clear();
+      if(--shared.users===0){cache.clear();htmlCache.clear();sharedPreviewCaches.delete(win);}
     }
   };
 }
