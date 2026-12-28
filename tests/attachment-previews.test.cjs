@@ -69,6 +69,14 @@ test('compressed embedded Office thumbnails decode through a bounded deflate str
  const result=await scope.officeAttachmentThumbnail(zip,{Blob,DecompressionStream});assert.deepEqual(Buffer.from(result),raster);
 });
 
+test('PDF attachments show the red PDF mark by their name and a grey one without a preview',()=>{
+ const doc={createElement:()=>({attrs:{},setAttribute(key,value){this.attrs[key]=value}})};
+ const source=(attachment,size)=>decodeURIComponent(scope.nativeAttachmentIcon(doc,attachment,size).attrs.src);
+ assert.match(source({name:'log.pdf',contentType:'application/pdf'}),/^data:image\/svg\+xml,<svg.*#ea4335.*PDF/);
+ assert.match(source({name:'LOG.PDF',contentType:'application/octet-stream'}),/#ea4335/);
+ assert.match(source({name:'log.pdf'},32),/#dadce0/);
+});
+
 test('native attachment icons use Thunderbird’s icon helper with extension, MIME type and display size',()=>{
  const calls=[],doc={createElement:()=>({attrs:{},setAttribute(key,value){this.attrs[key]=value}})};
  scope.ChromeUtils={importESModule(uri){assert.equal(uri,'resource:///modules/MozIconUtils.mjs');return {makeMozIconSrcSet:(...args)=>{calls.push(args);return 'native-icon-srcset'}}}};

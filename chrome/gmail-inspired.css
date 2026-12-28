@@ -269,7 +269,7 @@
     padding-block: 4px !important;
   }
 
-  #threadTree tbody > tr.table-layout:where([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"], :has(.gm-participant[data-gm-unread="true"])) {
+  #threadTree tbody > tr.table-layout:where([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"], [data-gm-conversation-unread="true"], :has(.gm-participant[data-gm-unread="true"])) {
     background: var(--gm-surface) !important;
     font-weight: 700 !important;
   }
@@ -347,7 +347,7 @@
     color: var(--gm-muted) !important;
   }
 
-  #threadTree tr:is([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"]) .datecol-column {
+  #threadTree tr:is([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"], [data-gm-conversation-unread="true"]) .datecol-column {
     color: var(--gm-ink) !important;
     font-weight: 700 !important;
   }
@@ -447,7 +447,7 @@
     background-color: var(--gm-hover) !important;
   }
 
-  #threadTree tbody > tr:is(.table-layout, .card-layout):where([data-properties~="unread"], [data-properties~="new"]:not([data-properties~="read"]), .children.collapsed[data-properties~="hasUnread"], :has(.gm-participant[data-gm-unread="true"])) {
+  #threadTree tbody > tr:is(.table-layout, .card-layout):where([data-properties~="unread"], [data-properties~="new"]:not([data-properties~="read"]), .children.collapsed[data-properties~="hasUnread"], [data-gm-conversation-unread="true"], :has(.gm-participant[data-gm-unread="true"])) {
     &:not(.selected) {
       background: var(--gm-unread) !important;
     }
@@ -499,6 +499,11 @@
 /* Attachment indicators in the message list, including its column heading. */
 #threadTree :is(#attachmentColButton img, .attachmentcol-column img, .attachment-icon) {
   rotate:90deg !important;
+}
+
+/* Thunderbird looks at the first message only; Gmail at the whole conversation. */
+#threadTree [data-gm-conversation-attachment] :is(.attachmentcol-column img, .attachment-icon) {
+  display:inline !important;
 }
 
 /* Show the scheduled return date, without changing native message metadata. */

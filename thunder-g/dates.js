@@ -36,7 +36,7 @@ function installCompactDates(win) {
   let saved = new WeakMap();
   const formatters = new Map();
   const snooze=typeof thunderGSnooze!=='undefined'?thunderGSnooze:null;
-  let locale = gmLocale() || win.Services?.locale?.appLocalesAsBCP47 || win.navigator.languages;
+  let locale = gmDateLocale() || win.Services?.locale?.appLocalesAsBCP47 || win.navigator.languages;
   function returnedNotice(row,notice){
     const existing=row.querySelector('.gm-snooze-returned');
     if(!notice){existing?.remove?.();return;}
@@ -96,7 +96,7 @@ function installCompactDates(win) {
   function refresh() {
     if (closed) return;
     // Pick up locale or system timezone changes after returning to the app.
-    locale=gmLocale() || win.Services?.locale?.appLocalesAsBCP47 || win.navigator.languages;
+    locale=gmDateLocale() || win.Services?.locale?.appLocalesAsBCP47 || win.navigator.languages;
     formatters.clear();
     for (const row of doc.querySelectorAll('#threadTree tr.table-layout, #threadTree tr.card-layout')) render(row);
   }

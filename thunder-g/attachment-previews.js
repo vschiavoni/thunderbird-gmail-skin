@@ -1,6 +1,13 @@
 function nativeAttachmentIcon(doc,attachment,size=16){
   const icon=doc.createElement('img');icon.alt='';icon.setAttribute('aria-hidden','true');
   if(attachment.contentType==='text/x-moz-deleted'){icon.setAttribute('src','chrome://messenger/skin/icons/attachment-deleted.svg');return icon;}
+  if(attachmentPreviewKind(attachment)==='pdf'){
+    // The system icon depends on the installed apps. Red next to the name and
+    // grey in place of a missing preview, as in Gmail.
+    icon.setAttribute('src','data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="2" fill="'+
+      (size>16?'#dadce0':'#ea4335')+'"/><text x="8" y="10.6" font-family="Arial,Helvetica,sans-serif" font-size="6.6" font-weight="700" text-anchor="middle" fill="#fff">PDF</text></svg>'));
+    return icon;
+  }
   const extension=String(attachment.name || '').match(/\.([a-z0-9]{1,16})$/i)?.[1] || '';
   const name='attachment'+(extension?'.'+extension:'');
   try{const {makeMozIconSrcSet}=ChromeUtils.importESModule('resource:///modules/MozIconUtils.mjs');

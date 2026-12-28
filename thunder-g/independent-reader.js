@@ -336,7 +336,7 @@ function independentMessages(messages, anchor) {
     const key=message.messageId || independentMessageKey(message);
     if(!logical.has(key)) logical.set(key,message);
   }
-  return [...logical.values()].sort((a,b)=>(a.dateInSeconds || 0)-(b.dateInSeconds || 0));
+  return gmailMessageOrder([...logical.values()]);
 }
 // about:message clones a supplied view into its own command context. Without
 // one it opens and threads the entire folder again before loading this message.
@@ -1150,6 +1150,8 @@ function acquireConversationLookups(win,mail=globalThis.MailServices,interfaces=
       return state.sent.get(folders);
     },
     get(header,options) {
+      // The caller saw the thread change: drop results from before that.
+      if (options?.fresh) state.cache.invalidateMessages([header]);
       return state.cache.get(header, win.gFolder?.URI || '',options);
     },
     close() {
@@ -1528,7 +1530,10 @@ function installIndependentReader(win, returnToList) {
     .sender > .name { grid-column:1; grid-row:1; }
     .sender > :is(.address,.preview) { grid-column:1 / -1; grid-row:2; }
     .sender > .tags { grid-column:2; grid-row:1; align-self:center; margin:0 0 0 8px; }
-    .message-meta > .tags { order:-1; justify-content:flex-end; margin:0; max-inline-size:100%; }
+    .message-meta > .attachment-mark { order:-1; inline-size:16px; block-size:16px; rotate:90deg; opacity:.7;
+      background:var(--icon-attachment-sm,url("chrome://messenger/skin/icons/new/attachment-sm.svg")) center / contain no-repeat;
+      -moz-context-properties:fill,stroke,fill-opacity; fill:transparent; stroke:currentColor; }
+    .message-meta > .tags { order:-2; justify-content:flex-end; margin:0; max-inline-size:100%; }
     .message-meta { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px 10px; max-inline-size:45%; }
     .dkim-status { display:inline-flex; align-items:center; font-size:.8em; line-height:1.5; padding:1px 7px; border-radius:4px; white-space:nowrap; }
     .dkim-status[data-tone="success"] { background:light-dark(#ceead6,#183e29); color:light-dark(#137333,#a8dab5); }
@@ -1666,7 +1671,7 @@ function installIndependentReader(win, returnToList) {
   function refreshSnooze(){
     const reminder=typeof snoozeDisplayReminder==='function'?snoozeDisplayReminder(snoozeService,currentHeaders):null;
     snoozeNotice.hidden=!reminder;
-    snoozeNotice.textContent=reminder?snoozeReminderText(reminder,gmLocale()):'';
+    snoozeNotice.textContent=reminder?snoozeReminderText(reminder,gmDateLocale()):'';
   }
   const stopSnooze=snoozeService?.subscribe(refreshSnooze);
   const zoomResizers=new Map(),permanentBodies=new Set();let savedViewSequence=0;
@@ -1727,8 +1732,8 @@ function installIndependentReader(win, returnToList) {
       if(photo){const image=doc.createElement('img');image.alt='';image.setAttribute('src',photo);image.addEventListener('error',()=>avatar.replaceChildren(doc.createTextNode(initials)),{once:true});avatar.replaceChildren(image);}
       sender.append(text('span','name',name),text('span','address',address));toggle.append(avatar,sender);
       const meta=text('div','message-meta',''),date=new Date(state.date || Date.now());
-      const time=text('time','',conversationDateText(date,gmLocale()));
-      time.dateTime=date.toISOString();time.title=date.toLocaleString(gmLocale());
+      const time=text('time','',conversationDateText(date,gmDateLocale()));
+      time.dateTime=date.toISOString();time.title=date.toLocaleString(gmDateLocale());
       const notice=text('span','dkim-status','');notice.setAttribute('role','status');meta.append(time,notice);heading.append(toggle,meta);
       const body=text('div','body gm-pending-body',''),recipients=text('div','gm-pending-recipients','');
       recipients.append(gmBindValue(text('strong', '', ''), 'textContent', () => gmText("To ")),text('span','',state.to || ''));
@@ -1786,7 +1791,10 @@ function installIndependentReader(win, returnToList) {
     const token=ticket;
     try {
       // The local cards can be interactive before Sent and related roots arrive.
-      if(resolving)await query.promise;
+      if(resolving){
+        stopConversationReadTimers(frames);
+        await query.promise;
+      }
       if(closed || token!==ticket || host.hidden)return;
       const key=independentMessageKey(target);
       const start=currentHeaders.findIndex(header=>independentMessageKey(header)===key);
@@ -2105,7 +2113,7 @@ function installIndependentReader(win, returnToList) {
     }
     toggle.append(avatar,sender);
     const date=new Date((header.dateInSeconds || 0)*1000);
-    const time=text('time','',conversationDateText(date,gmLocale()));time.dateTime=date.toISOString();time.title=date.toLocaleString(gmLocale());
+    const time=text('time','',conversationDateText(date,gmDateLocale()));time.dateTime=date.toISOString();time.title=date.toLocaleString(gmDateLocale());
     const meta=doc.createElement('div');meta.className='message-meta';
     const dkim=text('span','dkim-status','');dkim.setAttribute('role','status');
     let bimiTicket=0;
@@ -2126,6 +2134,7 @@ function installIndependentReader(win, returnToList) {
     function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ');dkim.hidden=shouldHideDkimStatus(dkimUnavailable,hideUnavailableDkimEnabled);}
     independentDkimListeners.add(renderDkim);cleanups.add(()=>{independentDkimListeners.delete(renderDkim);});
     securityRenderers.add(renderDkim);renderDkim();meta.append(time,dkim);
+    if(header.flags&0x10000000){const mark=text('span','attachment-mark','');mark.setAttribute('role','img');mark.setAttribute('aria-label',gmText('Has attachment'));meta.append(mark);}
     const recipientDetails=doc.createElement('details');recipientDetails.className='recipient-details';
     const recipientSummary=doc.createElement('summary');recipientSummary.className='recipient-summary';
     gmBindAttribute(recipientSummary,'aria-label',()=>gmText('Show message details'));recipientSummary.setAttribute('aria-expanded','false');
@@ -2135,15 +2144,15 @@ function installIndependentReader(win, returnToList) {
     function headerField(key,fallback=''){return browser?.contentWindow?.currentHeaderData?.[key]?.headerValue || fallback || '';}
     function renderRecipientDetails(){
       const to=headerField('to',header.mime2DecodedRecipients || header.recipients),cc=headerField('cc',header.ccList),bcc=headerField('bcc',header.bccList);
-      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>id.email?.toLowerCase()).filter(Boolean));
-      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(email),meLabel:gmText('me')});
+      const myEmails=new Set(Array.from(MailServices.accounts?.allIdentities || [],id=>personalMailbox(id.email)).filter(Boolean));
+      const recipients=independentRecipientSummary([to,cc,bcc].filter(Boolean).join(', '),MailServices.headerParser,{isMe:email=>myEmails.has(personalMailbox(email)),meLabel:gmText('me')});
       recipientLabel.textContent=gmText('to $1',recipients || gmText('undisclosed recipients'));
       if(!recipientDetails.open)return;
       recipientPopup.replaceChildren();
       const addresses=value=>independentUniqueAddresses(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');
       for(const [label,value] of [['From',addresses(headerField('from',header.mime2DecodedAuthor || header.author))],
         ['To',addresses(to)],['Cc',addresses(cc)],['Bcc',addresses(bcc)],['Reply-To',addresses(headerField('reply-to',header.replyTo))],
-        ['Date',date.toLocaleString(gmLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})],
+        ['Date',date.toLocaleString(gmDateLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})],
         ['Subject',headerField('subject',header.mime2DecodedSubject || header.subject)],
         ['Mailed-by',independentEnvelopeDetails.get(header)?.mailedBy],
         ['Signed-by (header)',independentEnvelopeDetails.get(header)?.signedBy],
@@ -3139,7 +3148,7 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
       const entry=queue.shift();if(entry.stale || entry.generation!==generation)continue;
       running++;entry.active=true;
       let job;
-      try{job=resolve(entry.header);entry.cancel=()=>job.cancel?.()}
+      try{job=resolve(entry.header,entry.fresh);entry.cancel=()=>job.cancel?.()}
       catch(_){job={promise:Promise.reject(_)}}
       Promise.resolve(job.promise).then(result=>{
         if(closed || entry.stale || entry.generation!==generation)return;
@@ -3156,9 +3165,17 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
     }
   }
   return {
-    get(header){
+    // size: messages in the native thread now, when known. Not every change is
+    // notified (copies into IMAP folders, for example), so a thread whose size
+    // changed since it was requested is looked up again.
+    get(header,size=null){
       if(closed || !header?.folder)return undefined;
-      const id=key(header);let entry=entries.get(id);
+      const id=key(header),folder=header.folder.URI;let entry=entries.get(id),fresh=false;
+      if(entry && size!==null){
+        const known=entry.sizes.get(folder);
+        if(known!==undefined && known!==size){discard(id,entry);entry=null;fresh=true;}
+        else entry.sizes.set(folder,size);
+      }
       if(!entry || (!entry.pending && entry.expires<=now())){
         if(!entry){
           // Evict settled entries first; never retain an unbounded scroll queue.
@@ -3166,7 +3183,8 @@ function createConversationCountCache(resolve,changed,now=()=>Date.now(),limit=5
             const victim=[...entries].find(([,item])=>!item.pending);
             if(victim)discard(...victim);else return undefined;
           }
-          entry={header,alias:aliasKey(header),count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([header.folder?.URI])};entries.set(id,entry);
+          entry={header,alias:aliasKey(header),count:undefined,ids:new Set(independentReferenceIds(header)),folders:new Set([folder]),
+            fresh,sizes:new Map(size===null?[]:[[folder,size]])};entries.set(id,entry);
         }
         entry.pending=true;entry.generation=generation;queue.push(entry);pump();
       }
@@ -3202,9 +3220,9 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   function isMe(email){
     if(!myAddresses || Date.now()-myAddressesAt>60000){
       myAddresses=new Set();myAddressesAt=Date.now();
-      try{for(const identity of mail?.accounts?.allIdentities || [])if(identity?.email)myAddresses.add(String(identity.email).toLowerCase());}catch(_){}
+      try{for(const identity of mail?.accounts?.allIdentities || [])if(identity?.email)myAddresses.add(personalMailbox(identity.email));}catch(_){}
     }
-    return myAddresses.has(String(email || '').toLowerCase());
+    return myAddresses.has(personalMailbox(email));
   }
   const draftsFlag=interfaces?.nsMsgFolderFlags?.Drafts ?? 0x0400;
   const participantOptions={parser,isMe,addressCache:new Map(),get meLabel(){return gmText("me");},
@@ -3229,14 +3247,16 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
     gloda=ChromeUtils.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs').Gloda}catch(_){}
   const sentCache=createSentCandidateCache(win,Date.now,10000,30000,true);
   const lookups=acquireConversationLookups(win,mail,interfaces);
-  const cache=createConversationCountCache(header=>lookups.get(header),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
+  const cache=createConversationCountCache((header,fresh)=>lookups.get(header,{fresh}),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
   function render(row){
     let count,messages=null;
+    row._gmResolvedConversation=null;
     try{
       const view=win.gDBView;
       if(conversationRow(view,row)){
         const header=view?.getMsgHdrAt(row.index);
-        count=cache.get(header);
+        let size=null;try{size=view.getThreadContainingIndex?.(row.index)?.numChildren ?? null;}catch(_){}
+        count=cache.get(header,size);
         // Until the whole conversation resolves, show the native thread's people.
         messages=cache.messages(header) || nativeThreadMessages(view,row.index);
         row._gmResolvedConversation=cache.messages(header) || null;
@@ -3271,12 +3291,17 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
     if(invalidation!==null)return;
     invalidation=win.setTimeout(()=>{
       invalidation=null;if(closed)return;
-      sentCache.invalidateFolders(unknown?null:[...changedFolders]);
-      let affected=null;
-      if(unknown)cache.invalidate();else affected=cache.invalidateMessages([...changedMessages]);
-      for(const folder of deletedFolders){const entries=cache.invalidateFolder(folder);if(!entries)affected=null;else if(affected)affected.push(...entries);}
-      if(affected){for(const header of [...affected,...changedMessages])schedule(header);}else schedule();
+      const messages=[...changedMessages],folders=[...changedFolders],deleted=[...deletedFolders],all=unknown;
+      // Start clean first: a header that can no longer be read must not make
+      // every later update fail.
       changedMessages.clear();changedFolders.clear();deletedFolders.clear();unknown=false;
+      try{
+        sentCache.invalidateFolders(all?null:folders);
+        let affected=null;
+        if(all)cache.invalidate();else affected=cache.invalidateMessages(messages);
+        for(const folder of deleted){const entries=cache.invalidateFolder(folder);if(!entries)affected=null;else if(affected)affected.push(...entries);}
+        if(affected){for(const header of [...affected,...messages])schedule(header);}else schedule();
+      }catch(_){cache.invalidate();schedule();}
     },200);
   }
   const listener={

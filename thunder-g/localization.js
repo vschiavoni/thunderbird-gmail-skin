@@ -39,6 +39,22 @@ function gmSetLanguage(language) {
 function gmLocale() {
   return gmSourceKeys.size ? gmCurrentLanguage : undefined;
 }
+// Plain "en" always means US dates (Dec 24, 11:41 AM). For English, follow the
+// day/month order and clock Thunderbird itself uses, which depend on its "Date
+// and Time Formatting" setting and on the operating system.
+function gmDateLocale() {
+  const language=gmLocale();
+  if(language!=='en' || typeof Cc==='undefined' || typeof Ci==='undefined')return language;
+  try{
+    const system=Cc['@mozilla.org/intl/ospreferences;1'].getService(Ci.mozIOSPreferences);
+    // Quoted parts are literal text, such as "de" in Spanish dates.
+    const format=typeof Services!=='undefined' && Services.locale?.regionalPrefsLocales?.[0] || '';
+    const pattern=(date,time)=>system.getDateTimePattern(date,time,format).replace(/'[^']*'/g,'');
+    const date=pattern(system.dateTimeFormatStyleShort ?? 1,0),time=pattern(0,system.dateTimeFormatStyleShort ?? 1);
+    const dayFirst=date.search(/d/)<date.search(/[ML]/);
+    return `${dayFirst?'en-GB':'en-US'}-u-hc-${/[Hk]/.test(time)?'h23':'h12'}`;
+  }catch(_){return language;}
+}
 function gmText(source, ...substitutions) {
   const key = gmSourceKeys.get(source);
   const message = gmCatalogs[gmCurrentLanguage]?.[key]?.message || gmCatalogs.en?.[key]?.message || source;
