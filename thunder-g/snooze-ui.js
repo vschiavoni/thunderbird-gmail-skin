@@ -204,26 +204,115 @@ function installSnoozedFolderMode(win,service,mail=globalThis.MailServices,prefs
   const name='gmSnoozed',pref='extensions.thunderg.snooze.folderMode';
   let closed=false,updating=false,unified=null,unifiedRow=null;
   let hiddenURIs=new Set();
+  const accountRows=new Map(),smartChildRows=new Map();
   function hideStorageRows(){
     if(closed)return;
-    for(const row of tree.querySelectorAll?.('li')||[])row.toggleAttribute('data-gm-snooze-storage',mode.active&&hiddenURIs.has(row.uri)&&row.modeName!==name);
+    for(const row of tree.querySelectorAll?.('li')||[])row.toggleAttribute('data-gm-snooze-storage',mode.active&&hiddenURIs.has(row.uri)&&row.modeName!==name&&!row.classList?.contains('gm-unified-snoozed-row'));
+  }
+  function accountListForRow(accountRow){return accountRow?.childList||accountRow?.querySelector?.('ul')||null;}
+  function serverForAccountRow(accountRow){
+    if(!accountRow)return null;
+    const rootFolder=accountRow._folder||mail?.folderLookup?.getFolderForURL?.(accountRow.uri);
+    if(rootFolder?.server)return rootFolder.server;
+    for(const server of mail?.accounts?.allServers||[])if(server?.rootFolder?.URI&&server.rootFolder.URI===accountRow.uri)return server;
+    return null;
+  }
+  function snoozeFolderForServer(server){
+    if(!server||server.hidden||!server.rootFolder?.containsChildNamed?.('Thunder-G Snoozed'))return null;
+    return server.rootFolder.getChildNamed('Thunder-G Snoozed');
+  }
+  function snoozeCountForServer(server,singleAccount){
+    const jobs=service.list();
+    if(singleAccount)return jobs.length;
+    return jobs.filter(job=>job.server===server||job.account===server?.key||job.folder?.server===server).length;
+  }
+  function ensureSnoozeRow(existingRow,target,destinationMode,folder,count,anchorNext,displayName=gmText('Snoozed')){
+    let row=existingRow;
+    if(!row||row.parentNode!==target||row.modeName!==destinationMode||row.uri!==folder.URI){
+      row?.remove();row=pane._createFolderRow(destinationMode,folder,'folder');
+      row.name=displayName;row.classList?.add('gm-unified-snoozed-row');target.append(row);
+      row.updateUnreadMessageCount=()=>{row.unreadCount=0;};
+      row.updateTotalMessageCount=()=>{row.totalCount=row._gmSnoozeCount??0;};
+    }
+    row._gmSnoozeCount=count;
+    if(row.name!==displayName)row.name=displayName;
+    // A snooze job represents one conversation, even when it holds several messages.
+    row.unreadCount=0;
+    row.totalCount=count;
+    if(anchorNext!==undefined&&anchorNext!==row){
+      if(anchorNext&&row.nextElementSibling!==anchorNext)target.insertBefore(row,anchorNext);
+      else if(!anchorNext&&target.lastElementChild!==row)target.append(row);
+    }
+    return row;
+  }
+  function clearAccountRows(){for(const row of accountRows.values())row?.remove();accountRows.clear();}
+  function clearSmartChildren(){for(const row of smartChildRows.values())row?.remove();smartChildRows.clear();}
+  function anchorAfterInboxAll(target){
+    const children=[...target.children];
+    const idx=children.findIndex(row=>{
+      const folder=row._folder||mail?.folderLookup?.getFolderForURL?.(row.uri);
+      return Boolean(folder?.isSpecialFolder?.(typeof Ci!=='undefined'?Ci.nsMsgFolderFlags?.Inbox||0x1000:0x1000,false))||/\/inbox$/i.test(row.uri||'');
+    });
+    return idx>=0?(children[idx+1]||null):undefined;
+  }
+  function syncSmartChildren(parentRow){
+    const childList=parentRow?.childList||parentRow?.querySelector?.('ul')||null;
+    if(!childList)return;
+    const servers=[...(mail?.accounts?.allServers||[])].filter(server=>snoozeFolderForServer(server));
+    if(servers.length<=1){clearSmartChildren();return;}
+    const hadChildren=childList.children.length>0;
+    const activeURIs=new Set();
+    servers.forEach((server,index)=>{
+      const folder=snoozeFolderForServer(server);
+      if(!folder?.URI)return;
+      activeURIs.add(folder.URI);
+      const displayName=server.prettyName||server.hostName||gmText('Snoozed');
+      const row=ensureSnoozeRow(smartChildRows.get(folder.URI),childList,'smart',folder,snoozeCountForServer(server,false),childList.children[index]||null,displayName);
+      smartChildRows.set(folder.URI,row);
+    });
+    for(const [uri,row] of smartChildRows.entries()){
+      if(!activeURIs.has(uri)){row?.remove();smartChildRows.delete(uri);}
+    }
+    if(!hadChildren&&smartChildRows.size>0)parentRow.classList?.add?.('collapsed');
+    parentRow.classList?.toggle?.('children',smartChildRows.size>0);
   }
   function placeUnifiedRow(){
     if(closed)return;
-    const smart=pane._modes.smart,integrated=!!(mode.active&&smart?.active&&smart.containerList);
+    const smart=pane._modes.smart,all=pane._modes.all;
+    const smartActive=!!(mode.active&&smart?.active&&smart.containerList);
+    const allChildren=[...(all?.containerList?.children||[])];
+    const allActive=!!(mode.active&&all?.active&&all.containerList&&allChildren.length);
+    const integrated=smartActive||allActive;
     mode.container?.toggleAttribute('data-gm-snooze-integrated',integrated);
-    if(!mode.active||!unified){unifiedRow?.remove();unifiedRow=null;return;}
-    const target=integrated?smart.containerList:mode.containerList,destinationMode=integrated?'smart':name;
-    if(!unifiedRow||unifiedRow.parentNode!==target||unifiedRow.modeName!==destinationMode||unifiedRow.uri!==unified.URI){
-      unifiedRow?.remove();unifiedRow=pane._createFolderRow(destinationMode,unified,'folder');
-      unifiedRow.name=gmText('Snoozed');unifiedRow.classList?.add('gm-unified-snoozed-row');target.append(unifiedRow);
-      unifiedRow.updateUnreadMessageCount=()=>{unifiedRow.unreadCount=0;};
-      unifiedRow.updateTotalMessageCount=()=>{unifiedRow.totalCount=service.list().length;};
+    if(!mode.active){unifiedRow?.remove();unifiedRow=null;clearSmartChildren();clearAccountRows();return;}
+    if(allActive){
+      const activeLists=new Set(),singleAccount=allChildren.length===1;
+      for(const accountRow of allChildren){
+        const accountList=accountListForRow(accountRow);
+        if(!accountList)continue;
+        const server=serverForAccountRow(accountRow);
+        const folder=snoozeFolderForServer(server);
+        if(!folder)continue;
+        activeLists.add(accountList);
+        const row=ensureSnoozeRow(accountRows.get(accountList),accountList,'all',folder,snoozeCountForServer(server,singleAccount),anchorAfterInboxAll(accountList));
+        accountRows.set(accountList,row);
+      }
+      for(const [accountList,row] of accountRows.entries()){
+        if(!activeLists.has(accountList)){row?.remove();accountRows.delete(accountList);}
+      }
+    }else{clearAccountRows();}
+    if(smartActive&&unified){
+      const inboxURI=smart._folderTypes?.find(type=>type.type==='inbox')?.folderURI;
+      const children=[...smart.containerList.children],index=children.findIndex(row=>row.uri===inboxURI);
+      const next=index>=0?(children[index+1]||null):undefined;
+      unifiedRow=ensureSnoozeRow(unifiedRow,smart.containerList,'smart',unified,service.list().length,next);
+      syncSmartChildren(unifiedRow);
+    }else if(!integrated&&unified&&mode.containerList){
+      clearSmartChildren();
+      unifiedRow=ensureSnoozeRow(unifiedRow,mode.containerList,name,unified,service.list().length,undefined);
+    }else{
+      clearSmartChildren();unifiedRow?.remove();unifiedRow=null;
     }
-    // A snooze job represents one conversation, even when it holds several messages.
-    unifiedRow.unreadCount=0;
-    unifiedRow.totalCount=service.list().length;
-    if(integrated){const inboxURI=smart._folderTypes?.find(type=>type.type==='inbox')?.folderURI;const children=[...target.children],index=children.findIndex(row=>row.uri===inboxURI);const next=index>=0?children[index+1]:null;if(next&&next!==unifiedRow)target.insertBefore(unifiedRow,next);}
     if(mode.containerHeader)mode.containerHeader.hidden=true;
   }
   const mode={name,active:false,canBeCompact:false,
@@ -275,6 +364,8 @@ function installSnoozedFolderMode(win,service,mail=globalThis.MailServices,prefs
     observer?.disconnect();
     unifiedRow?.remove();
     unifiedRow = null;
+    clearSmartChildren();
+    clearAccountRows();
     for (const row of tree.querySelectorAll?.('[data-gm-snooze-storage]') || [])
       row.removeAttribute('data-gm-snooze-storage');
     unsubscribe();
