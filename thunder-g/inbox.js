@@ -157,10 +157,17 @@ function threadPreviewHeader(view,index,header,related=[]) {
 }
 
 // Gmail lists the people in a conversation instead of one sender. With one
-// participant it shows the full name. With several it shows short names: the
-// people in order of their latest message; above three
-// people it keeps the earliest and the two most recent, joined by "..". Your own
-// messages appear as "me", and only people with unread messages are bold.
+// participant it shows the full name. With several it shows short names, in
+// message order, as many as fit in 20 characters. Checked against Gmail in
+// December 2026, the places go to:
+//   1. the first message's sender;
+//   2. the first unread message's sender;
+//   3. the last message's sender, then the previous ones, newest first.
+// Two names always fit; long ones are cut ("Massimi. .. Alessan."). ".." stands
+// for messages the list did not reach. Each name is bold only when the message
+// it stands for is unread, so whoever started a conversation and has a new
+// reply appears twice: "Al, me, **Al**". Your own messages appear as "me".
+const gmailParticipantBudget=20;
 function gmailParticipantShortName(name,email) {
   name=String(name || '').replace(/^["'\s]+|["'\s]+$/g,'');
   if(!name || name.includes('@'))return String(email || name).split('@')[0] || name;
@@ -168,8 +175,33 @@ function gmailParticipantShortName(name,email) {
   if(name.includes(',')){const given=name.split(',').slice(1).join(',').trim().split(/\s+/)[0];if(given)return given;}
   return name.split(/\s+/)[0];
 }
+// Thunderbird's own setting comes before the Gmail look: senders are shortened
+// only with "Name only".
+function sendersAreNameOnly() {
+  try{return typeof Services==='undefined' || Services.prefs.getIntPref('mail.addressDisplayFormat',0)===2;}
+  catch(_){return false;}
+}
+// Gmail cuts a lone sender at 20 characters and shows a bare address without
+// its domain. The full text stays available as the tooltip.
+function gmailSenderLabel(text) {
+  const value=String(text || '').trim(),label=/^[^\s@,]+@[^\s@,]+\.[^\s@.,]+$/.test(value)?value.split('@')[0]:value;
+  return gmailCutName(label,gmailParticipantBudget);
+}
+// Shorten to at most `limit` characters, "." included, without splitting an
+// emoji or an accented letter.
+var gmailNameSegmenter=null;
+function gmailCutName(text,limit) {
+  if(text.length<=limit)return text;
+  gmailNameSegmenter ||= new Intl.Segmenter(undefined,{granularity:'grapheme'});
+  let kept='';
+  for(const {segment} of gmailNameSegmenter.segment(text)){
+    if(kept && kept.length+segment.length>limit-1)break;
+    kept+=segment;
+  }
+  return kept+'.';
+}
 function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='me',isDraft=()=>false,draftLabel='Draft',addressCache=new Map()}={}) {
-  const seen=new Map(),people=new Map();let drafts=0;
+  const seen=new Map(),people=new Map(),entries=[];let drafts=0;
   for(const message of messages || []){
     if(!message)continue;
     const key=message.messageId || JSON.stringify([message.folder?.URI,message.messageKey]);
@@ -196,11 +228,10 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
       }catch(_){address=null;}
     }
     const email=String(address?.email || item.message.author || '').trim().toLowerCase();
-    const person=people.get(email) || {email,name:address?.name?.trim() || '',me:isMe(email),unread:false,first:index,last:index};
-    if(index!==person.first && item.unread)person.unreadReply=true;
+    const person=people.get(email) || {email,name:address?.name?.trim() || '',me:isMe(email),unread:false,last:index};
     person.unread=person.unread || item.unread;person.last=index;
     if(!person.name && address?.name)person.name=address.name.trim();
-    people.set(email,person);
+    people.set(email,person);entries.push({person,unread:item.unread});
   });
   const count=ordered.length;
   const draftItems=drafts?[{label:draftLabel,draft:true}]:[];
@@ -208,28 +239,45 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
   const full=person=>person.me?meLabel:(person.name || person.email);
   const everyone=[...people.values()].sort((a,b)=>a.last-b.last);
   const title=everyone.map(full).join(', ');
-  if(everyone.length===1){const [person]=everyone;return {count,title,items:[{label:full(person),unread:person.unread},...draftItems]};}
-  const label=person=>person.me?meLabel:gmailParticipantShortName(person.name,person.email);
-  let shown=everyone;
-  if(everyone.length>3){
-    // In a shortened list the opening slot represents the original message.
-    // Later unread mail from that author belongs in the reply portion.
-    const opener=people.values().next().value;
-    const first=ordered[opener.first];
-    const replies=everyone.filter(person=>person!==opener || person.last!==person.first)
-      .map(person=>person===opener?{...person,unread:!!person.unreadReply}:person);
-    const unread=replies.filter(person=>person.unread);
-    const tail=replies.slice(-2);
-    shown=[{...opener,unread:first.unread},null];
-    if(opener.unreadReply || unread.length>=2){
-      shown.push(...unread.slice(-2));
-      if(unread.at(-1)!==replies.at(-1))shown.push(null);
-    }else{
-      if(unread.length && !tail.includes(unread[0]))tail[0]=unread[0];
-      shown.push(...tail);
-    }
-  }
-  return {count,title,items:[...shown.map(person=>person?{label:label(person),unread:person.unread}:{gap:true}),...draftItems]};
+  if(everyone.length===1){const [person]=everyone;return {count,title,items:[{label:sendersAreNameOnly()?gmailSenderLabel(full(person)):full(person),unread:person.unread},...draftItems]};}
+  for(const person of everyone)person.label=person.me?meLabel:gmailParticipantShortName(person.name,person.email);
+  return {count,title,items:[...gmailVisibleParticipants(entries),...draftItems]};
+}
+// entries: one {person,unread} per message, oldest first, from several people.
+function gmailVisibleParticipants(entries) {
+  const end=entries.length;
+  let shown=[],reached=end;
+  // Messages between two names were skipped only if the walk back from the
+  // newest one has not reached them; repeated senders leave no "..".
+  const gapAfter=(list,i,from)=>Math.min(list[i+1] ?? end,from)-list[i]>1;
+  const width=(list,from,size)=>list.reduce((total,index,i)=>total+size(entries[index].person)+
+    (gapAfter(list,i,from)?(i+1<list.length?4:3):(i+1<list.length?2:0)),0);
+  // Gmail does not charge "me" to the budget when choosing names.
+  const cost=person=>person.me?0:person.label.length;
+  const add=(index,from)=>{
+    const {person,unread}=entries[index];
+    // A sender is repeated only to show an unread message beside a read one.
+    if(shown.some(i=>entries[i].person===person && (entries[i].unread || !unread))){reached=from;return true;}
+    const next=[...shown,index].sort((a,b)=>a-b);
+    if(shown.length>=2 && width(next,from,cost)>gmailParticipantBudget)return false;
+    shown=next;reached=from;return true;
+  };
+  add(0,end);
+  const firstUnread=entries.findIndex(entry=>entry.unread);
+  if(firstUnread>0)add(firstUnread,end);
+  for(let i=end-1;i>0 && (shown.includes(i) || add(i,i));i--)reached=i;
+  // Cut every name to the longest common length that fits.
+  let longest=Math.max(...shown.map(i=>entries[i].person.label.length));
+  const cut=person=>person.me?person.label.length:Math.min(person.label.length,longest);
+  while(longest>2 && width(shown,reached,cut)>gmailParticipantBudget)longest--;
+  const items=[];
+  shown.forEach((index,i)=>{
+    const {person,unread}=entries[index];
+    const label=person.me?person.label:gmailCutName(person.label,longest);
+    items.push({label,unread});
+    if(gapAfter(shown,i,reached))items.push({gap:true});
+  });
+  return items;
 }
 function clearConversationParticipants(row) {
   row.querySelector('.gm-participants')?.remove();
@@ -241,12 +289,24 @@ function renderConversationParticipants(win,row,messages,options={}) {
   participantSettings.set(row,options);
   const cell=row.querySelector('.sendercol-column, .correspondentcol-column');
   if(!cell || cell.querySelector('.gm-draft-sender-content')){clearConversationParticipants(row);return null;}
-  const summary=gmailConversationParticipants(messages,options);
-  // A single message keeps Thunderbird's own sender text.
-  if(summary.count<2 || !summary.items.length){clearConversationParticipants(row);return null;}
+  let summary=gmailConversationParticipants(messages,options);
+  const single=summary.count<2;
+  if(single){
+    // A single message keeps the name Thunderbird chose (an address book name,
+    // or the recipient of sent mail), only shortened the way Gmail does it.
+    const native=(cell.querySelector('.gm-native-thread-sender')?.textContent ??
+      [...cell.childNodes].filter(node=>node.nodeType===3).map(node=>node.textContent).join('')).trim();
+    const item=summary.items[0],mine=!item?.draft && !!options.meLabel && summary.title===options.meLabel;
+    // The Sender column names the author; Correspondent can name a recipient.
+    const sender=cell.matches?.('.sendercol-column');
+    // A list of recipients is not one long name: leave it to the column width.
+    const label=mine && sender?options.meLabel:!sender && native.includes(',')?native:gmailSenderLabel(native);
+    if(!item || item.draft || label===native || !sendersAreNameOnly()){clearConversationParticipants(row);return null;}
+    summary={count:1,title:native,items:[{label,unread:item.unread}]};
+  }else if(!summary.items.length){clearConversationParticipants(row);return null;}
   const signature=JSON.stringify([summary.title,summary.items]);
   const previous=cell.querySelector('.gm-participants');
-  if(previous && previous._gmSignature===signature)return summary;
+  if(previous && previous._gmSignature===signature)return single?null:summary;
   clearConversationParticipants(row);
   const doc=win.document;
   // Native fillRow writes the sender as plain text straight into the cell
@@ -271,7 +331,7 @@ function renderConversationParticipants(win,row,messages,options={}) {
   // Keep the list before the message count, which is appended after it.
   const count=cell.querySelector('.gm-thread-count');
   if(count)cell.insertBefore(list,count);else cell.append(list);
-  return summary;
+  return single?null:summary;
 }
 function nativeThreadMessages(view,index) {
   try{

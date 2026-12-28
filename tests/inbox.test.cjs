@@ -867,35 +867,104 @@ test('conversation participants follow Gmail: full name alone, short names, ".."
   const view=summary=>summary.items.map(item=>item.gap?'..':(item.unread?item.label.toUpperCase():item.label)).join(' ');
   const summary=messages=>scope.gmailConversationParticipants(messages,options);
   // One person: full display name, bold while anything is unread.
-  assert.equal(view(summary([message('bare'),message('bare',false)])),'NOREPLY@HOTCRP.EXAMPLE','without a display name the address is shown');
+  assert.equal(view(summary([message('bare'),message('bare',false)])),'NOREPLY','without a display name the address is shown without its domain');
   assert.equal(view(summary([message('rabellino'),message('rabellino')])),'Rabellino Sergio');
-  // Short names follow each participant's latest message.
+  // Whoever started the conversation stays first; the others follow by latest message.
   assert.equal(view(summary([message('sonia'),message('mathis',false)])),'Sonia MATHIS');
-  assert.equal(view(summary([message('mathis'),message('sonia'),message('mathis')])),'Sonia Mathis');
+  assert.equal(view(summary([message('mathis'),message('sonia'),message('mathis')])),'Mathis Sonia');
   assert.equal(view(summary([message('christos'),message('rabellino')])),'Christos Rabellino','surname-first names use the given name after the comma');
   assert.equal(view(summary([message('mathis'),message('sonia'),message('me'),message('mathis',false)])),
-    'Sonia me MATHIS','the original sender moves to the right when replying last');
-  // Above three: first, "..", then the two most recent, including "me".
+    'Mathis .. me MATHIS','a new reply from whoever started the conversation repeats the name in bold');
+  // First, "..", then the most recent that fit, including "me".
   const long=[message('sonia'),message('etienne'),message('matthieu'),message('me'),message('mathis',false)];
   const result=summary(long);
   assert.equal(view(result),'Sonia .. me MATHIS');assert.equal(result.count,5);
   assert.equal(result.title,'Sonia Ben Mokhtar, Etienne Riviere, Matthieu Bettinger, me, Mathis Morais');
   const exchange=[message('sonia'),message('matthieu'),message('etienne'),message('sonia',false),message('me')];
-  assert.equal(view(summary(exchange)),'Sonia .. SONIA ..');
+  // Gmail still lists later read messages that fit, as in "Anna .. **Hugo** .. Luca".
+  assert.equal(view(summary(exchange)),'Sonia .. SONIA me');
   exchange[3].isRead=true;
-  assert.equal(view(summary(exchange)),'Sonia .. Sonia me');
+  assert.equal(view(summary(exchange)),'Sonia .. Etienne me','a read reply does not repeat the opening sender: Gmail shows "Quinto, Piera, me"');
   exchange[0].isRead=false;
-  assert.equal(view(summary(exchange)),'SONIA .. Sonia me');
+  assert.equal(view(summary(exchange)),'SONIA .. Etienne me');
   // A saved draft appears as a trailing "Draft" marker, never as "me", and still counts.
   const draftFolder={isSpecialFolder:()=>true};
   const withDraft=scope.gmailConversationParticipants([message('bare'),message('me',true,{folder:draftFolder})],{...options,isDraft:m=>!!m.folder?.isSpecialFolder(),draftLabel:'Draft'});
-  assert.equal(withDraft.items.map(item=>item.label).join(', '),'noreply@hotcrp.example, Draft');assert.equal(withDraft.items[1].draft,true);assert.equal(withDraft.count,2);
+  assert.equal(withDraft.items.map(item=>item.label).join(', '),'noreply, Draft');assert.equal(withDraft.items[1].draft,true);assert.equal(withDraft.count,2);
   // Copies of one message in several folders count once; any unread copy counts.
   const copy={...long[1],isRead:false};
   assert.equal(summary([...long,copy]).count,5);
   assert.equal(view(summary([long[0],copy,long[1]])),'Sonia ETIENNE');
   // Order follows dates, not the order the folders returned them.
   assert.equal(view(summary([message('mathis'),{...message('sonia'),dateInSeconds:0}])),'Sonia Mathis');
+});
+
+test('lone senders use Gmail\'s 20 character limit and drop the domain of a bare address',()=>{
+  for(const [name,label] of [
+    ['Ricardo Info','Ricardo Info'],['hello@milicia.dev','hello'],
+    ['NO-REPLY-postcardcreator@post.ch','NO-REPLY-postcardcr.'],
+    ['Valerio Schiavoni (Google Docs)','Valerio Schiavoni (.'],['Twenty characters ok','Twenty characters ok'],['',''],
+    ['a@b','a@b'],['😀'.repeat(11),'😀'.repeat(9)+'.'],
+  ])assert.equal(scope.gmailSenderLabel(name),label);
+});
+
+test('Thunderbird settings for sender names are respected',()=>{
+  const saved=scope.Services,values={};
+  const prefs=(name,fallback)=>values[name] ?? fallback;
+  const one=[{author:'x',messageId:'a',dateInSeconds:1},{author:'x',messageId:'b',dateInSeconds:2}];
+  const name=()=>scope.gmailConversationParticipants(one,{parser:{parseDecodedHeader:()=>[{name:'Valerio Schiavoni (Docs)',email:'v@example.org'}]}}).items[0].label;
+  try{
+    scope.Services={prefs:{getIntPref:prefs}};
+    for(const format of [0,1]){values['mail.addressDisplayFormat']=format;assert.equal(name(),'Valerio Schiavoni (Docs)');}
+    values['mail.addressDisplayFormat']=2;assert.equal(name(),'Valerio Schiavoni (.');
+  }finally{if(saved===undefined)delete scope.Services;else scope.Services=saved;}
+});
+
+test('participants match the lists Gmail showed for the same conversations and read states',()=>{
+  const people={A:'Anna Alfa',B:'Bruno Beta',C:'Carla Ciano',D:'Dario Delta',E:'Elena Eco',F:'Fabio Fox',G:'Gina Golf',H:'Hugo Hotel',
+    I:'Ivo Test',L:'Luca Test',Q:'Quinto Quarzo',P:'Piera Pino',M:'Massimiliano Test',N:'Bartolomea Test',O:'Alessandro Test',
+    a:'Al Test',b:'Bo Test',c:'Cy Test',d:'Di Test',e:'Ed Test',f:'Fi Test',g:'Gu Test',h:'Hu Test',i:'Ix Test',j:'Jo Test',k:'Ko Test',m:'Me Myself'};
+  const options={parser:{parseDecodedHeader:value=>[{name:people[value],email:value.charCodeAt(0)+'@example.com'}]},
+    isMe:email=>email==='109@example.com',meLabel:'me'};
+  // One letter per message, oldest first; unread lists message positions from 1.
+  const show=(senders,unread=[])=>{
+    const {items}=scope.gmailConversationParticipants([...senders].map((author,i)=>(
+      {author,messageId:'m'+i,dateInSeconds:i+1,isRead:!unread.includes(i+1)})),options);
+    return items.map((item,i)=>item.gap?' ..':(i?(items[i-1].gap?' ':', '):'')+(item.unread?`*${item.label}*`:item.label)).join('');
+  };
+  const from=(first,last)=>Array.from({length:last-first+1},(_,i)=>first+i);
+  for(const [senders,unread,expected] of [
+    ['ABCDEFGH',[],'Anna .. Gina, Hugo'],
+    ['ABCDEFGH',from(1,8),'*Anna* .. *Gina*, *Hugo*'],
+    ['ABCDEFGH',from(3,8),'Anna .. *Carla* ..'],
+    ['ABCDEFGH',from(6,8),'Anna .. *Fabio* ..'],
+    ['ABCDEFGH',from(7,8),'Anna .. *Gina*, *Hugo*'],
+    ['ABCDEFGH',[8],'Anna .. Gina, *Hugo*'],
+    ['ABCDEFGHIL',[8],'Anna .. *Hugo* .. Luca'],
+    ['ABCD',from(1,4),'*Anna* .. *Carla*, *Dario*'],
+    ['ABCD',from(2,4),'Anna, *Bruno* .. *Dario*'],
+    ['ABCADmBE',[],'Anna .. Bruno, Elena'],
+    ['QmPmQP',[],'Quinto, me, Piera'],
+    ['QmPmQP',from(1,6),'*Quinto*, *me*, *Piera*'],
+    ['QmPmQP',from(4,6),'Quin. .. *me* .. *Piera*'],
+    ['QmPmQP',from(5,6),'Quinto .. *Quinto* ..'],
+    ['QmPmQ',[],'Quinto, Piera, me'],
+    ['QmPmQ',from(4,5),'Quinto .. *me*, *Quinto*'],
+    ['abcdefgh',[],'Al .. Ed, Fi, Gu, Hu'],
+    ['abcdefgh',from(3,8),'Al .. *Cy* .. *Gu*, *Hu*'],
+    ['abcdefghijk',from(3,8),'Al .. *Cy* .. Jo, Ko'],
+    ['MNO',[],'Massimi. .. Alessan.'],
+    ['MmN',[],'Massimi. .. Bartolo.'],
+    ['ama',[],'Al, me'],
+    ['ama',[3],'Al, me, *Al*'],
+    ['abab',[],'Al, Bo'],
+    ['abab',[4],'Al, *Bo*'],
+    ['abcb',[],'Al, Cy, Bo'],
+    ['abcb',[4],'Al, Cy, *Bo*'],
+    ['abcb',from(2,4),'Al, *Bo*, *Cy*'],
+    ['aab',from(2,3),'Al, *Al*, *Bo*'],
+    ['aa',[2],'*Al Test*'],
+  ])assert.equal(show(senders,unread),expected,`${senders} with ${unread.join() || 'nothing'} unread`);
 });
 
 test('participant summaries hide Thunderbird\'s bare sender text, keep the count last and restore the cell',()=>{
@@ -948,12 +1017,12 @@ test('participant summaries hide Thunderbird\'s bare sender text, keep the count
   folded.refreshUnread();draw();
   delete row._gmResolvedConversation;
   assert.notEqual(cell.querySelector('.gm-participants'),list,'read changes update participant emphasis');
-  // Six read messages, newest first. The returning sender moves to the end.
+  // Six read messages, newest first. Whoever started the conversation stays first.
   const replies=['Pascal','Queyrut','me','Pascal','me','Queyrut'].map((author,i)=>({
     author,messageId:'reply'+i,dateInSeconds:6-i,isRead:true
   }));
   scope.renderConversationParticipants({document:doc},row,replies,options);
-  assert.equal(cell.querySelector('.gm-participants').textContent,'me, Queyrut, Pascal');
+  assert.equal(cell.querySelector('.gm-participants').textContent,'Queyrut, me, Pascal');
   assert.equal(cell.querySelector('.gm-participants').title,'me, Queyrut Crooks, Pascal Crooks');
   const boldNames=()=>Array.from(cell.querySelectorAll('.gm-participant'))
     .filter(node=>node.attributes.has('data-gm-unread')).map(node=>node.textContent);
@@ -964,7 +1033,9 @@ test('participant summaries hide Thunderbird\'s bare sender text, keep the count
   const redraw=()=>scope.renderConversationParticipants({document:doc},row,thread,
     {...options,isDraft:message=>message.draft});
   redraw();
+  assert.equal(cell.querySelector('.gm-participants').textContent,'Alice, Alice, Bob');
   assert.deepEqual(boldNames(),['Alice','Bob']);
+  assert.equal(cell.querySelectorAll('.gm-participant')[0].attributes.has('data-gm-unread'),false,'the read first message stays regular');
   thread[3].isRead=true;
   redraw();
   assert.deepEqual(boldNames(),['Alice'],'the latest sender has no unread messages');
@@ -979,9 +1050,32 @@ test('participant summaries hide Thunderbird\'s bare sender text, keep the count
   thread[4].isRead=false;
   redraw();
   assert.deepEqual(boldNames(),['me']);
-  // A recycled row showing a single message gets its plain native text back.
+  // A recycled row showing a single message shortens the native text like Gmail.
+  assert.equal(scope.renderConversationParticipants({document:doc},row,[{...messages[0],isRead:false}],options),null);
+  assert.equal(cell.querySelector('.gm-native-thread-sender').textContent,'ncrooks@berkeley.edu');
+  assert.equal(cell.querySelector('.gm-participants').textContent,'ncrooks');
+  assert.equal(cell.querySelector('.gm-participants').title,'ncrooks@berkeley.edu');
+  assert.deepEqual(boldNames(),['ncrooks']);
+  // Other address formats keep exactly what Thunderbird shows.
+  scope.Services={prefs:{getIntPref:()=>0}};cell.textContent='Natacha Crooks <ncrooks@berkeley.edu>';
   scope.renderConversationParticipants({document:doc},row,[messages[0]],options);
-  assert.equal(cell.childNodes[0].nodeType,3);assert.equal(cell.childNodes[0].textContent,'ncrooks@berkeley.edu');
+  assert.equal(cell.textContent,'Natacha Crooks <ncrooks@berkeley.edu>');assert.equal(cell.querySelector('.gm-participants'),null);
+  delete scope.Services;
+  // A name that already fits stays plain native text.
+  cell.textContent='Valerio Schiavoni';
+  scope.renderConversationParticipants({document:doc},row,[messages[0]],options);
+  assert.equal(cell.childNodes[0].nodeType,3);assert.equal(cell.textContent,'Valerio Schiavoni');
+  // Mail you sent yourself is from "me", unless the column names its recipient.
+  const own=[{author:'me@example.org',isRead:true,dateInSeconds:1,messageId:'own'}],byAddress={...options,isMe:email=>/^me(@|$)/.test(email)};
+  cell.textContent='My Full Name';
+  scope.renderConversationParticipants({document:doc},row,own,byAddress);
+  assert.equal(cell.querySelector('.gm-participants').textContent,'me');
+  cell.className='correspondentcol-column';cell.textContent='Recipient';
+  scope.renderConversationParticipants({document:doc},row,own,byAddress);
+  assert.equal(cell.textContent,'Recipient');
+  cell.textContent='Alice Rossi, Bob Bianchi, Carol Verdi';
+  scope.renderConversationParticipants({document:doc},row,own,byAddress);
+  assert.equal(cell.textContent,'Alice Rossi, Bob Bianchi, Carol Verdi','recipient lists are not shortened');cell.className='sendercol-column';
   assert.equal(cell.querySelector('.gm-participants'),null);
   // Native fillRow replacing the text drops every added node by itself.
   scope.renderConversationParticipants({document:doc},row,messages,options);cell.textContent='Someone else';
