@@ -71,10 +71,16 @@
   font-size: 0.86rem !important;
 }
 
+/* Dates line up on the right edge, like Gmail. */
+#threadTree tbody .datecol-column {
+  text-align: end !important;
+  padding-inline-end: 16px !important;
+}
+
 /* Adapt to the mail pane, including changes to the folder/reading splitters. */
 #threadPane { container-type:inline-size; container-name:gm-inbox; min-inline-size:0; }
 @container gm-inbox (max-width:1000px) {
-  #threadTree .datecol-column { white-space:nowrap; padding-inline-end:10px !important; }
+  #threadTree tbody .datecol-column { white-space:nowrap; padding-inline-end:10px !important; }
   #threadTree .subject-line > span:not(.gm-inline-labels) { min-width:0 !important; }
 }
 @container gm-inbox (max-width:700px) {

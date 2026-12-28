@@ -135,3 +135,23 @@ test('installCompactDates fetches each collapsed thread once and skips thread ex
  assert.equal(threadReads,1,'collapsed thread row reads its thread once and child row skips thread lookup');
  controller.close();
 });
+test('English dates follow the day order and clock Thunderbird uses',()=>{
+  const asked=[];
+  const context=(date,time,fail=false)=>{
+    const local=require('./localization-context.cjs').createContext({Services:{locale:{regionalPrefsLocales:['en-US','it-IT']}},Ci:{mozIOSPreferences:{}},Cc:{'@mozilla.org/intl/ospreferences;1':{
+      getService:()=>({dateTimeFormatStyleShort:1,getDateTimePattern(dateStyle,timeStyle,locale){asked.push(locale);if(fail)throw new Error('unavailable');return dateStyle?date:time}})}}});
+    local.gmSetCatalogs({en:{today:{message:'Today'}}});
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/dates.js'),'utf8'),local);
+    return local;
+  };
+  const now=new Date(2026,11,28,12),time=new Date(2026,11,28,11,41).getTime(),day=new Date(2026,11,24).getTime();
+  const show=local=>[time,day].map(value=>local.compactMessageDate(value,now,local.gmDateLocale()).short);
+  assert.deepEqual(show(context('dd.MM.y','HH:mm')),['11:41','24 Dec'],'English with an Italian region, like Gmail');
+  assert.deepEqual(show(context('M/d/yy','h:mm a')),['11:41 AM','Dec 24']);
+  assert.deepEqual(show(context('M/d/yy','HH:mm')),['11:41','Dec 24']);
+  assert.deepEqual(show(context("d 'de' MMM",'h:mm a')),['11:41 am','24 Dec']);
+  assert.deepEqual(show(context('','',true)),['11:41 AM','Dec 24'],'an unavailable service keeps the previous format');
+  assert.deepEqual([...new Set(asked)],['en-US'],'the format chosen in Thunderbird is used, not always the system one');
+  const italian=context('M/d/yy','h:mm a');italian.gmSetLanguage('it');
+  assert.equal(italian.gmDateLocale(),'it','an explicit Italian interface keeps Italian dates');
+});

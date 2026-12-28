@@ -24,10 +24,11 @@ function snoozeParseDate(value,locale){
   const text=value.trim().toLocaleLowerCase(locale).replace(/[.,]/g,'').replace(/\s+/g,' ');
   let year,month,day,match;
   if((match=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))){[,year,month,day]=match;}
-  else if((match=text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))){if(/^it\b/.test(locale))[,day,month,year]=match;else [,month,day,year]=match;}
+  else if((match=text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))){if(/^(?:it|en-GB)\b/.test(locale))[,day,month,year]=match;else [,month,day,year]=match;}
   else {
     for(let i=0;i<12;i++){
-      const names=['short','long'].map(style=>new Intl.DateTimeFormat(locale,{month:style}).format(new Date(2026,i,1)).toLocaleLowerCase(locale).replace(/[.,]/g,''));
+      // Plain English names too: British English abbreviates September as "Sept".
+      const names=[locale,'en'].flatMap(language=>['short','long'].map(style=>new Intl.DateTimeFormat(language,{month:style}).format(new Date(2026,i,1)).toLocaleLowerCase(locale).replace(/[.,]/g,'')));
       for(const name of names){
         const parts=text.split(' '),index=parts.indexOf(name);if(index<0)continue;
         const numbers=parts.filter((_,i)=>i!==index);if(numbers.length!==2||numbers.some(part=>!/^\d+$/.test(part)))continue;
@@ -412,7 +413,7 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     const add=(label,date)=>{
       const row=doc.createElement('button');row.type='button';row.className='gm-snooze-option';row.setAttribute('role','menuitem');
       const name=doc.createElement('span'),time=doc.createElement('span');name.textContent=gmText(label);time.className='gm-snooze-option-time';
-      time.textContent=new Intl.DateTimeFormat(gmLocale(),{weekday:'short'}).format(date)+', '+new Intl.DateTimeFormat(gmLocale(),{hour:'2-digit',minute:'2-digit'}).format(date);
+      time.textContent=new Intl.DateTimeFormat(gmLocale(),{weekday:'short'}).format(date)+', '+new Intl.DateTimeFormat(gmDateLocale(),{hour:'2-digit',minute:'2-digit'}).format(date);
       row.append(name,time);row.onclick=()=>apply(menu,date);menu.append(row);
     };
     const today=new Date(),later=new Date();later.setHours(18,0,0,0);
@@ -454,7 +455,7 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     const content=doc.createElement('div');content.className='gm-snooze-calendar-content';
     const calendar=doc.createElement('div'),fields=doc.createElement('div');calendar.className='gm-snooze-calendar';fields.className='gm-snooze-fields';content.append(calendar,fields);panel.append(content);
     let selected=new Date(job?.due||tomorrow.getTime()),month=new Date(selected.getFullYear(),selected.getMonth(),1);
-    const locale=gmLocale()||'en',firstDay=/^it\b/.test(locale)?1:0;
+    const locale=gmDateLocale()||'en',firstDay=/^(?:it|en-GB)\b/.test(locale)?1:0;
     const dateInput=doc.createElement('input');dateInput.type='text';dateInput.setAttribute('aria-label',gmText('Date'));dateInput.autocomplete='off';dateInput.spellcheck=false;fields.append(dateInput);
     dateInput.value=snoozeFormatDate(selected,locale);
     const timePicker=createSnoozeTimePicker(doc,panel,selected,locale,()=>{error.hidden=true;});fields.append(timePicker.element);
@@ -555,7 +556,7 @@ function installSnoozeUI(win,service,{onMoveAccepted=()=>{}}={}) {
     if(!jobs.length){const empty=doc.createElement('p');empty.textContent=gmText('No snoozed conversations.');panel.append(empty);}
     for(const job of jobs){
       const row=doc.createElement('div'),title=doc.createElement('p');row.style.cssText='border-top:1px solid #8884;padding:12px 0';
-      title.textContent=(job.subject||gmText('(no subject)'))+' — '+new Date(job.due).toLocaleString();row.append(title);
+      title.textContent=(job.subject||gmText('(no subject)'))+' — '+new Date(job.due).toLocaleString(gmDateLocale(),{dateStyle:'medium',timeStyle:'short'});row.append(title);
       if(job.error){const error=doc.createElement('p');error.setAttribute('role','alert');error.textContent=gmText(job.error);row.append(error);}
       addButton(row,gmText('Change time'),()=>choose([],job));
       addButton(row,gmText('Unsnooze'),()=>execute(panel,(ready,shouldProceed)=>service.cancel(job.id,ready,shouldProceed),{pending:'Returning conversation to Inbox…',success:'Snooze removed'}));panel.append(row);

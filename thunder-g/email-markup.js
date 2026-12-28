@@ -227,7 +227,7 @@ function gmMarkupDisplay(value) {
   if (!date) return value;
   const day = new Date(date[1] + 'T00:00Z');
   if (isNaN(day) || day.toISOString().slice(0, 10) !== date[1]) return value;
-  return day.toLocaleDateString(typeof gmLocale === 'function' ? gmLocale() : undefined, { day:'numeric', month:'short', year:'numeric', timeZone:'UTC' }) +
+  return day.toLocaleDateString(typeof gmDateLocale === 'function' ? gmDateLocale() : undefined, { day:'numeric', month:'short', year:'numeric', timeZone:'UTC' }) +
     (date[2] ? ' · ' + date[2] : '');
 }
 

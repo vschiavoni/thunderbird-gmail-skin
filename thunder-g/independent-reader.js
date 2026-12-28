@@ -1666,7 +1666,7 @@ function installIndependentReader(win, returnToList) {
   function refreshSnooze(){
     const reminder=typeof snoozeDisplayReminder==='function'?snoozeDisplayReminder(snoozeService,currentHeaders):null;
     snoozeNotice.hidden=!reminder;
-    snoozeNotice.textContent=reminder?snoozeReminderText(reminder,gmLocale()):'';
+    snoozeNotice.textContent=reminder?snoozeReminderText(reminder,gmDateLocale()):'';
   }
   const stopSnooze=snoozeService?.subscribe(refreshSnooze);
   const zoomResizers=new Map(),permanentBodies=new Set();let savedViewSequence=0;
@@ -1727,8 +1727,8 @@ function installIndependentReader(win, returnToList) {
       if(photo){const image=doc.createElement('img');image.alt='';image.setAttribute('src',photo);image.addEventListener('error',()=>avatar.replaceChildren(doc.createTextNode(initials)),{once:true});avatar.replaceChildren(image);}
       sender.append(text('span','name',name),text('span','address',address));toggle.append(avatar,sender);
       const meta=text('div','message-meta',''),date=new Date(state.date || Date.now());
-      const time=text('time','',conversationDateText(date,gmLocale()));
-      time.dateTime=date.toISOString();time.title=date.toLocaleString(gmLocale());
+      const time=text('time','',conversationDateText(date,gmDateLocale()));
+      time.dateTime=date.toISOString();time.title=date.toLocaleString(gmDateLocale());
       const notice=text('span','dkim-status','');notice.setAttribute('role','status');meta.append(time,notice);heading.append(toggle,meta);
       const body=text('div','body gm-pending-body',''),recipients=text('div','gm-pending-recipients','');
       recipients.append(gmBindValue(text('strong', '', ''), 'textContent', () => gmText("To ")),text('span','',state.to || ''));
@@ -2108,7 +2108,7 @@ function installIndependentReader(win, returnToList) {
     }
     toggle.append(avatar,sender);
     const date=new Date((header.dateInSeconds || 0)*1000);
-    const time=text('time','',conversationDateText(date,gmLocale()));time.dateTime=date.toISOString();time.title=date.toLocaleString(gmLocale());
+    const time=text('time','',conversationDateText(date,gmDateLocale()));time.dateTime=date.toISOString();time.title=date.toLocaleString(gmDateLocale());
     const meta=doc.createElement('div');meta.className='message-meta';
     const dkim=text('span','dkim-status','');dkim.setAttribute('role','status');
     let bimiTicket=0;
@@ -2146,7 +2146,7 @@ function installIndependentReader(win, returnToList) {
       const addresses=value=>independentUniqueAddresses(value,MailServices.headerParser).map(item=>item.email && item.name!==item.email?`${item.name} <${item.email}>`:item.name).join(',\n');
       for(const [label,value] of [['From',addresses(headerField('from',header.mime2DecodedAuthor || header.author))],
         ['To',addresses(to)],['Cc',addresses(cc)],['Bcc',addresses(bcc)],['Reply-To',addresses(headerField('reply-to',header.replyTo))],
-        ['Date',date.toLocaleString(gmLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})],
+        ['Date',date.toLocaleString(gmDateLocale(),{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})],
         ['Subject',headerField('subject',header.mime2DecodedSubject || header.subject)],
         ['Mailed-by',independentEnvelopeDetails.get(header)?.mailedBy],
         ['Signed-by (header)',independentEnvelopeDetails.get(header)?.signedBy],
