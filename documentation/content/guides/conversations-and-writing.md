@@ -126,6 +126,14 @@ sending format. In an HTML message, **⋮ → Plain text mode** removes the form
 and inline images from your text and sends plain text only; undoing that step
 restores both. **⋮ → Print** prints the message with its full quote.
 
+## Replying to all as a hidden recipient
+
+If a message reached you as a hidden copy (Bcc), replying to all tells everyone
+that you received it. A yellow notice above the buttons says so when none of your
+addresses is among the visible recipients. Close it, or switch to **Reply** in the
+reply options. Messages from mailing lists show no notice. An alias that is not
+one of your Thunderbird identities counts as someone else's address.
+
 ## Multiple minimized drafts
 
 You can keep multiple embedded composers open in the same mail tab. Opening a different draft, composing another message or opening another conversation minimizes the current composer into a bottom bar. Select its title to restore it; other open composers minimize automatically. Text, attachments, undo history and native autosave remain intact. Closing a minimized message saves it through the usual draft workflow.

@@ -69,7 +69,7 @@ function independentEnvelopeSummary(headers={}){
   const values=key=>{const value=headers[key];return (Array.isArray(value)?value:[value]).filter(Boolean).map(value=>String(value).slice(0,16384));};
   const domain=value=>value?.match(/@([a-z0-9.-]+\.[a-z]{2,})/i)?.[1]?.toLowerCase() || '';
   const signed=[...new Set(values('dkim-signature').map(value=>value.match(/(?:^|;)\s*d=([a-z0-9.-]+)/i)?.[1]?.toLowerCase()).filter(Boolean))].join(', ');
-  return {mailedBy:domain(values('return-path')[0]),signedBy:signed,
+  return {mailedBy:domain(values('return-path')[0]),signedBy:signed,mailingList:!!(headers['list-id'] || headers['list-post']),
     tls:values('received').some(value=>/\b(?:ESMTPS|TLS(?:v?1[._][0-3])?)\b/i.test(value))};
 }
 const independentEnvelopeRequests=new WeakMap();
@@ -82,7 +82,7 @@ function independentRawEnvelope(raw){
     const match=line.match(/^([^:]+):\s*(.*)$/);name='';
     if(!match)continue;
     const key=match[1].toLowerCase();
-    if(!['return-path','dkim-signature','received'].includes(key))continue;
+    if(!['return-path','dkim-signature','received','list-id','list-post'].includes(key))continue;
     name=key;(headers[name] ||= []).push(match[2]);
   }
   return independentEnvelopeSummary(headers);

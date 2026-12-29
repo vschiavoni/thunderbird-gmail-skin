@@ -2621,5 +2621,9 @@
   "compose_print": {
     "message": "Print",
     "description": "Print"
+  },
+  "compose_hidden_recipient": {
+    "message": "You weren't among the visible recipients. Replying to all lets everyone know that you received this message.",
+    "description": "You weren't among the visible recipients. Replying to all lets everyone know that you received this message."
   }
 }

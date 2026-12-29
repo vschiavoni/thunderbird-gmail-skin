@@ -69,6 +69,7 @@ with TemporaryDirectory(dir=root) as temporary:
                 data += b'\n' + (source / 'conversation.js').read_bytes()
                 data += b'\n' + (source / 'recipient-chips.js').read_bytes()
                 data += b'\n' + (source / 'compose-options.js').read_bytes()
+                data += b'\n' + (source / 'compose-notices.js').read_bytes()
                 data += b'\n' + (source / 'compose.js').read_bytes()
                 data += b'\n' + (source / 'pagination.js').read_bytes()
                 data += b'\n' + (source / 'attachment-previews.js').read_bytes()

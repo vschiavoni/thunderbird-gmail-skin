@@ -11,6 +11,7 @@
 - Open in-window replies small and grow them with the text, as in Gmail, with a single scroll bar: once a long reply reaches the top, its recipients stay in place while the text scrolls with the conversation. Long links and wide plain text wrap at the edge.
 - Remove the lines above the reply buttons and around attachments, and replace the border of a focused reply with Gmail's soft shadow.
 - Match Gmail's text size, icons and spacing in the recipients line and buttons of in-window replies, with the same arrows as the reply buttons.
+- Warn, as Gmail does, when replying to all would reveal that you received a hidden copy (Bcc) of the message; messages from mailing lists show no warning.
 - Open Thunderbird's message header settings from **More actions → Customize…**; the panel closed at once in conversations. Conversations now follow its options to hide or enlarge sender pictures; the standard size, which matches Gmail, stays recommended.
 - Stop showing Thunderbird's red and green editing guides around borderless tables, forms and labels in embedded composers and reopened drafts.
 

@@ -2624,5 +2624,9 @@
   "compose_print": {
     "message": "Stampa",
     "description": "Print"
+  },
+  "compose_hidden_recipient": {
+    "message": "Non eri tra i destinatari visibili. Se rispondi a tutti, tutti sapranno che hai ricevuto questo messaggio.",
+    "description": "You weren't among the visible recipients. Replying to all lets everyone know that you received this message."
   }
 }

@@ -1666,6 +1666,10 @@ test('details use the header-only stream, coalesce requests and cache completed 
  const value=await first;assert.equal(value.mailedBy,'example.org');assert.equal(value.signedBy,'signer.example.org');assert.equal(value.tls,true);
  await scope.loadIndependentEnvelope(header);assert.equal(calls,1);
 });
+test('the raw envelope tells mailing list messages apart',()=>{
+ const scope=context(),list=raw=>scope.independentRawEnvelope(raw+'\r\n\r\nList-Id: in the body').mailingList;
+ assert.equal(list('List-Id: <news.example.com>'),true);assert.equal(list('list-post: <mailto:news@example.com>'),true);assert.equal(list('From: a@example.com'),false);
+});
 test('failed and oversized header streams are recoverable and do not become successful cache entries',async()=>{
  const scope=context();let listener,calls=0,canceled=false;
  scope.ChromeUtils={generateQI:()=>()=>{}};scope.MailServices={};

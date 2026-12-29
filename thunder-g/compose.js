@@ -1277,14 +1277,14 @@ function createInlineCompose(win,hooks={}) {
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
   let restoreChrome=null,loadingTimer=null,inlineContainer=null,hasConversation=false,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
   let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,composeBodyReady=null,bodySheet=null,composeContentBridge=null;
-  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null,recipientChips=null,replyInsets=null,quoteFold=null,composeOptions=null,autoHeight=null,openingIdentity=null,styleBody=null;
+  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null,recipientChips=null,replyInsets=null,quoteFold=null,composeOptions=null,hiddenRecipientNotice=null,autoHeight=null,openingIdentity=null,styleBody=null;
   const main=win.browsingContext.topChromeWindow;
   function stopObserver(){if(observer){Services.obs.removeObserver(observer,'chrome-document-global-created');observer=null;}}
   function dispose(){
     pendingForward=null;
     bodyReadyWatcher?.close();bodyReadyWatcher=null;composeBodyReady=null;bodySheet?.close();bodySheet=null;
     composeShortcuts?.close();composeShortcuts=null;syncInlineReplyChrome=null;
-    styleBody=null;autoHeight?.close();autoHeight=null;composeOptions?.close();composeOptions=null;quoteFold?.close();quoteFold=null;recipientChips?.close();recipientChips=null;replyInsets?.disconnect();replyInsets=null;
+    styleBody=null;autoHeight?.close();autoHeight=null;composeOptions?.close();composeOptions=null;hiddenRecipientNotice?.close();hiddenRecipientNotice=null;quoteFold?.close();quoteFold=null;recipientChips?.close();recipientChips=null;replyInsets?.disconnect();replyInsets=null;
     changeAutosave?.close();changeAutosave=null;
     sendStatus?.close();sendStatus=null;
     draftStatus?.close();draftStatus=null;floatingResize?.close();floatingResize=null;
@@ -1596,6 +1596,7 @@ function createInlineCompose(win,hooks={}) {
         }else{return false;}
         originalCommand=nextCommand;command=nextCommand;
         updateReplyModeIcon(nextCommand);updatePanelTitle(nextCommand);updateRecipientChip();
+        hiddenRecipientNotice?.update(nextCommand);
         return true;
       }
       function switchReplyMode(nextCommand){
@@ -1878,7 +1879,7 @@ function createInlineCompose(win,hooks={}) {
           #gm-show-quote:hover{background:light-dark(#dadce0,#5f6368)}
           #gm-show-quote:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
           #MsgHeadersToolbar{border:0!important;padding:4px 8px!important}
-        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();style.textContent+=inlineReplyHeaderCSS(headerGrid);if(typeof RECIPIENT_CHIP_CSS==='string')style.textContent+=RECIPIENT_CHIP_CSS;if(typeof COMPOSE_OPTIONS_CSS==='string')style.textContent+=COMPOSE_OPTIONS_CSS;frame.contentDocument.documentElement.append(style);
+        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();style.textContent+=inlineReplyHeaderCSS(headerGrid);if(typeof RECIPIENT_CHIP_CSS==='string')style.textContent+=RECIPIENT_CHIP_CSS;if(typeof COMPOSE_OPTIONS_CSS==='string')style.textContent+=COMPOSE_OPTIONS_CSS;if(typeof COMPOSE_NOTICES_CSS==='string')style.textContent+=COMPOSE_NOTICES_CSS;frame.contentDocument.documentElement.append(style);
         const cDoc=frame.contentDocument;
         const headersToolbar=cDoc.getElementById('MsgHeadersToolbar');
         cDoc.addEventListener?.('mousedown',event=>{
@@ -1951,6 +1952,17 @@ function createInlineCompose(win,hooks={}) {
                     print: () => printEmbeddedMessage(native, main.PrintUtils)
                   })
                 : null;
+            hiddenRecipientNotice =
+              typeof installHiddenRecipientNotice === 'function'
+                ? installHiddenRecipientNotice(native, {
+                    header: originalHeader,
+                    identities: MailServices.accounts?.allIdentities || [],
+                    parser: MailServices.headerParser,
+                    envelope:
+                      typeof loadIndependentEnvelope === 'function' ? loadIndependentEnvelope : null
+                  })
+                : null;
+            hiddenRecipientNotice?.update(originalCommand);
             recipientChips =
               typeof installRecipientChips === 'function'
                 ? installRecipientChips(native, {
