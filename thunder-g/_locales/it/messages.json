@@ -2608,5 +2608,21 @@
   "conversation_attachment_mark": {
     "message": "Contiene un allegato",
     "description": "Has attachment"
+  },
+  "remove_recipient": {
+    "message": "Rimuovi $1",
+    "description": "Remove $1"
+  },
+  "compose_more_options": {
+    "message": "Altre opzioni",
+    "description": "More options"
+  },
+  "compose_plain_text_mode": {
+    "message": "Modalità testo normale",
+    "description": "Plain text mode"
+  },
+  "compose_print": {
+    "message": "Stampa",
+    "description": "Print"
   }
 }

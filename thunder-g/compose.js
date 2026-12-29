@@ -495,7 +495,7 @@ function installInlineSendStatus(native,clock,onState,saveDraft=()=>saveInlineRe
   }
   function snapshot() {
     const fields=compose.compFields;
-    let body='',richBody=null;try{const editor=native.GetCurrentEditor();body=editor.outputToString('text/plain',0);if(typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled && compose.composeHTML)richBody=captureSentRichContent(editor)}catch(_){}
+    let body='',richBody=null;try{const editor=native.GetCurrentEditor();body=editor.outputToString('text/plain',0);if(typeof permanentSentCardsEnabled!=='undefined' && permanentSentCardsEnabled && compose.composeHTML && fields.deliveryFormat!==1)richBody=captureSentRichContent(editor)}catch(_){}
     ++sequence;return {id:{},from:displayAddress(fields.from || native.gCurrentIdentity?.email),to:displayAddress(fields.to),
       subject:fields.subject || '',date:Date.now(),cc:displayAddress(fields.cc),body,richBody,messageId:fields.messageId || '',attachments:Array.from(native.gAttachmentBucket?.itemChildren || [],item=>item.attachment?.name || '').filter(Boolean)};
   }
@@ -855,9 +855,9 @@ function installEmbeddedComposeContent(native) {
 }
 // An editor object can exist before native body/signature initialization ends.
 // Observe the native completion event before exposing an editable composer.
-function watchInlineComposeBodyReady(native) {
+function watchInlineComposeBodyReady(native,onReady) {
   let ready=false,compose=null,closed=false;
-  const listener={NotifyComposeFieldsReady(){},ComposeProcessDone(){},SaveInFolderDone(){},NotifyComposeBodyReady(){if(!closed)ready=true}};
+  const listener={NotifyComposeFieldsReady(){},ComposeProcessDone(){},SaveInFolderDone(){},NotifyComposeBodyReady(){if(closed)return;ready=true;onReady?.()}};
   function init(){
     if(closed || compose)return;
     compose=native.gMsgCompose;compose?.RegisterStateListener(listener);
@@ -865,17 +865,246 @@ function watchInlineComposeBodyReady(native) {
   native.addEventListener('compose-window-init',init,true);
   return {get ready(){return ready},close(){if(closed)return;closed=true;native.removeEventListener('compose-window-init',init,true);compose?.UnregisterStateListener(listener);}};
 }
-function styleComposeBody(native, inline = false) {
+// The same arrows as the reply buttons below a conversation.
+const REPLY_MODE_ICONS={
+  cmd_replySender:'M9 5 3 11l6 6 M3 11h9a7 7 0 0 1 7 7',
+  cmd_replyall:'M7 5 1 11l6 6 M12 5l-6 6 6 6 M6 11h8a7 7 0 0 1 7 7',
+  cmd_forwardInline:'M15 5l6 6-6 6 M21 11h-9a7 7 0 0 0-7 7'
+};
+// Thunderbird outlines borderless tables, forms and labels in red and green for
+// page editing, with an agent sheet. A user sheet hides these guides while any
+// border that belongs to the message still wins.
+const HIDE_EDITING_GUIDES='table:is([empty-cells],[border="0"],:not([border])),table:is([border="0"],:not([border]))>tr>:is(td,th),table:is([border="0"],:not([border]))>:is(thead,tbody,tfoot)>tr>:is(td,th),form,label{border:0 none}';
+// Under a reply's own recipients line the text starts right below, as in Gmail.
+function styleComposeBody(native, inline = false, compact = false) {
   const utils=native.document.getElementById?.('messageEditor')?.contentWindow?.windowUtils;
   if(!utils)return {close(){}};
   const typography = 'font:small/1.5 Arial,Helvetica,sans-serif;letter-spacing:normal;';
-  const css = (inline ? 'body{margin:12px 20px;}' : '') + 'body{' + typography + '}' +
-    (native.gMsgCompose.composeHTML ? '' : 'body>pre,pre.moz-signature{' + typography + '}');
+  const css = // Long links and Thunderbird's 72-column text wrap at the edge of the panel.
+    (inline
+      ? `body{margin:${compact ? 0 : 12}px 16px 12px;max-width:calc(100vw - 32px);overflow-wrap:break-word;}${HIDE_EDITING_GUIDES}`
+      : '') + 'body{' + typography + '}' +
+    (native.gMsgCompose.composeHTML
+      ? ''
+      : 'body>pre,pre.moz-signature{' + typography + '}') +
+    // Thunderbird makes plain text quotes 98vw wide, which overflows the margins.
+    (inline && !native.gMsgCompose.composeHTML ? 'body>span[style*="98vw"]{width:auto!important}' : '') +
+    // Match the panel in the dark theme, unless the message sets its own background.
+    (inline ? '@media screen and (prefers-color-scheme:dark){body:not([bgcolor],[background],[style*="background"]){background-color:#18181b!important}}' : '');
   const uri='data:text/css;charset=utf-8,'+encodeURIComponent(css);
   // Sheet loading is presentation-only. Inserting <style> into an editable
   // document marks it modified and can interfere with native startup/autosave.
   utils.loadSheetUsingURIString(uri,utils.USER_SHEET);
   return {close(){try{utils.removeSheetUsingURIString(uri,utils.USER_SHEET)}catch(_){}}};
+}
+// Like Gmail, an inline reply starts small and grows with its text, and only the
+// conversation scrolls. The panel itself is never taller than the conversation:
+// it sticks to the top, an empty element after it stands for the text that does
+// not fit, and scrolling over that element scrolls the text. So the recipients
+// and the buttons stay put, and very long replies need no huge editor surface.
+const INLINE_COMPOSE_HEIGHT=226,INLINE_BODY_HEIGHT=104;
+function installComposeAutoHeight(win,panel,browser,native,host,isInline,focus=Services.focus) {
+  const inert={update(){},close(){}},area=native.document.getElementById?.('messageEditor');
+  const content=native.GetCurrentEditor?.()?.document,view=content?.defaultView;
+  if(!host || !win.ResizeObserver || !native.ResizeObserver || !view?.ResizeObserver || !area)return inert;
+  const room=panel.ownerDocument.createElement('div');room.className='gm-inline-compose-room';room.setAttribute('aria-hidden','true');
+  const barSheet='data:text/css;charset=utf-8,'+encodeURIComponent('html{scrollbar-width:none!important}');
+  let closed=false,inline=false,hidden=0,applied=0;
+  // :focus-within does not see focus inside the embedded documents.
+  const focused=()=>[native,view].includes(focus.focusedWindow);
+  const showFocus=()=>{if(!closed)panel.toggleAttribute('data-gm-focused',focused());};
+  // Either embedded document can be zoomed separately from the conversation.
+  const outer=()=>browser.clientWidth/native.innerWidth;
+  const text=()=>outer()*(view.innerHeight?area.clientHeight/view.innerHeight:1);
+  const bodyHeight=()=>{
+    // A wide quoted table can add a horizontal scroll bar, which needs room too.
+    const bar=Math.max(0,view.innerHeight-(content.scrollingElement?.clientHeight || view.innerHeight));
+    return Math.ceil((content.documentElement.getBoundingClientRect().height+bar)*(view.innerHeight?area.clientHeight/view.innerHeight:1));
+  };
+  // How far the panel is stuck below its own place, which is the text scrolled away.
+  const gap=()=>room.getBoundingClientRect().top-panel.getBoundingClientRect().bottom;
+  const stuck=()=>Math.max(0,Math.min(hidden,-gap()));
+  const panelTop=()=>panel.getBoundingClientRect().top-host.getBoundingClientRect().top;
+  function scrollText(){
+    const top=stuck()/text();
+    if(Math.abs(view.scrollY-top)>.5)view.scrollTo(view.scrollX,top);
+    applied=view.scrollY;
+  }
+  // The editor scrolled its own text, for example to follow the caret.
+  function followText(){
+    const by=view.scrollY*text()-stuck();
+    // Before the panel sticks, its text cannot be scrolled.
+    host.scrollTop+=by>0?by+Math.max(0,panelTop()):by;
+    applied=view.scrollY;
+  }
+  const moved=()=>Math.abs(view.scrollY-applied)>.5;
+  const onHostScroll=()=>{if(!closed && inline && !moved())scrollText();};
+  const onTextScroll=()=>{if(!closed && inline && moved())followText();};
+  function setInline(next){
+    if(next===inline)return false;
+    inline=next;
+    if(next)view.windowUtils.loadSheetUsingURIString(barSheet,view.windowUtils.USER_SHEET);
+    else{view.windowUtils.removeSheetUsingURIString(barSheet,view.windowUtils.USER_SHEET);room.remove();hidden=0;}
+    return true;
+  }
+  function update(){
+    if(closed || !browser.clientWidth || !native.innerWidth)return;
+    const entered=setInline(isInline());
+    if(inline){
+      if(room.previousSibling!==panel)panel.after(room);
+      const before=panel.offsetHeight,edge=host.getBoundingClientRect().top+host.clientHeight;
+      const wasVisible=panel.getBoundingClientRect().bottom<=edge+1;
+      const body=Math.max(INLINE_BODY_HEIGHT,bodyHeight()+1),rest=native.innerHeight-area.clientHeight;
+      // Leave the space below the panel visible at the end of the conversation.
+      const below=Math.max(0,panel.parentNode.getBoundingClientRect().bottom-room.getBoundingClientRect().bottom);
+      const limit=Math.max(INLINE_COMPOSE_HEIGHT,Math.floor(host.clientHeight-Math.min(below,40)));
+      const height=Math.min(limit,Math.ceil(before-browser.clientHeight+(rest+body)*outer()));
+      const typed=moved() || entered;
+      if(height!==before)panel.style.height=`${height}px`;
+      const next=Math.max(0,view.scrollMaxY*text());
+      if(Math.abs(next-hidden)>.5){hidden=next;room.style.height=`${hidden}px`;}
+      if(typed)followText();else scrollText();
+      if(height>before && wasVisible && focused()){
+        const over=panel.getBoundingClientRect().bottom+Math.min(below,12)-edge;
+        if(over>0)host.scrollTop+=Math.min(over,Math.max(0,panelTop()));
+      }
+    }
+    native.document.documentElement.toggleAttribute('data-gm-body-scrolls',bodyHeight()>area.clientHeight+1);
+  }
+  // Writing where the conversation hides the text brings the caret into view.
+  function revealCaret(){
+    if(closed || !inline || !focused())return;
+    const selection=content.getSelection?.();
+    if(!selection?.rangeCount)return;
+    const range=selection.getRangeAt(0).cloneRange();range.collapse(false);
+    let rect=range.getBoundingClientRect();
+    if(!rect.height){
+      const node=range.startContainer,near=node.childNodes?.[range.startOffset] || node.childNodes?.[range.startOffset-1] || node;
+      rect=(near.getBoundingClientRect?near:near.parentElement)?.getBoundingClientRect?.() || rect;
+    }
+    const top=browser.getBoundingClientRect().top+area.getBoundingClientRect().top*outer(),scale=text();
+    const frame=host.getBoundingClientRect(),end=top+rect.bottom*scale+8-(frame.top+host.clientHeight),start=top+rect.top*scale-8-frame.top;
+    if(end>0)host.scrollTop+=end;else if(start<0 && stuck()<=0)host.scrollTop+=start;
+  }
+  const onInput=()=>{update();revealCaret();};
+  const onKey=event=>{if(/^(Arrow|Page|Home|End)/.test(event.key))win.requestAnimationFrame(()=>{if(closed)return;if(inline && moved())followText();revealCaret();});};
+  // The conversation takes the wheel over the whole reply, except in its menus.
+  const wheels=typeof installIndependentScrollBridge==='function'?[
+    installIndependentScrollBridge(content,host,false,()=>!isInline()),
+    installIndependentScrollBridge(native.document,host,true,event=>!isInline() || !!event.target?.closest?.('menupopup,panel'))
+  ]:[];
+  const observers=[[win,[host]],[native,[area,...['MsgHeadersToolbar','attachmentArea','FormatToolbox','compose-toolbox'].map(id=>native.document.getElementById(id))]],[view,[content.documentElement]]]
+    .map(([owner,nodes])=>{const observer=new owner.ResizeObserver(update);for(const node of nodes)if(node)observer.observe(node);return observer;});
+  host.addEventListener('scroll',onHostScroll);
+  content.addEventListener('scroll',onTextScroll);
+  // Resize before the next paint, so a new line never moves the text first.
+  content.addEventListener('input',onInput);content.addEventListener('keydown',onKey);
+  for(const target of [native,view])for(const type of ['focus','blur'])target.addEventListener(type,showFocus,true);
+  update();showFocus();
+  return {update,close(){
+    if(closed)return;
+    closed=true;for(const observer of observers)observer.disconnect();for(const stop of wheels)stop();
+    host.removeEventListener('scroll',onHostScroll);content.removeEventListener('scroll',onTextScroll);
+    content.removeEventListener('input',onInput);content.removeEventListener('keydown',onKey);
+    for(const target of [native,view])for(const type of ['focus','blur'])target.removeEventListener(type,showFocus,true);
+    room.remove();
+  }};
+}
+// Like Gmail, start a reply with the quoted message folded behind a "…" button.
+// Only a style sheet hides it, with the display values Thunderbird itself uses:
+// the document, and so every draft and sent message, always keeps the full quote.
+const REPLY_QUOTE='body>.moz-cite-prefix:not(.moz-cite-prefix~.moz-cite-prefix)';
+const REPLY_QUOTE_PARTS=`${REPLY_QUOTE},${REPLY_QUOTE}+:is(span,blockquote[type=cite])`;
+// The button is there from the start; ready() runs as soon as the body is filled,
+// before it is painted, so the quote never flashes and the button never pops in.
+function installReplyQuoteFold(native,params,types=Ci.nsIMsgCompType) {
+  const inert={ready(){},close(){}},frame=native.document.getElementById?.('messageEditor');
+  const replies=['Reply','ReplyAll','ReplyToSender','ReplyToGroup','ReplyToSenderAndGroup','ReplyToList'];
+  if(!frame || !replies.some(name=>types[name]!==undefined && types[name]===params?.type))return inert;
+  // The other settings put the cursor after the quote, or select it.
+  const folds=identity=>identity?.replyOnTop===1 && identity.autoQuote!==false;
+  if(params.identity && !folds(params.identity))return inert;
+  let doc=null,utils=null,closed=false;
+  // This runs on every key press: look at the top level only, not inside the quote.
+  function parts(){
+    for(let node=doc.body?.firstElementChild;node;node=node.nextElementSibling){
+      if(!node.classList.contains('moz-cite-prefix'))continue;
+      const next=node.nextElementSibling;
+      return next?.matches('span,blockquote[type=cite]')?[node,next]:[node];
+    }
+    return [];
+  }
+  const uri='data:text/css;charset=utf-8,'+encodeURIComponent(
+    `@media screen{:is(${REPLY_QUOTE_PARTS}){display:block!important;height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important}}`);
+  const button=native.document.createElementNS('http://www.w3.org/1999/xhtml','button');
+  button.type='button';button.id='gm-show-quote';button.textContent='•••';
+  gmBindValue(button,'title',()=>gmText('Show quoted text'));gmBindAttribute(button,'aria-label',()=>gmText('Show quoted text'));
+  function close(){
+    if(closed)return;closed=true;button.remove();
+    if(!doc)return;
+    try{utils.removeSheetUsingURIString(uri,utils.USER_SHEET)}catch(_){}
+    doc.removeEventListener('selectionchange',keepSelectionVisible);
+    doc.removeEventListener('beforeinput',protectQuote,true);
+    doc.removeEventListener('input',sync);
+    doc.removeEventListener('click',clickBlankArea);
+  }
+  // Deleting everything also deletes the quote; undo brings both back.
+  function sync(){button.hidden=!parts().length;}
+  function caretBeforeQuote(selection,quote){
+    let node=quote.previousSibling;
+    if(!node){selection.collapse(quote.parentNode,0);return;}
+    if(node.nodeType===3){selection.collapse(node,node.length);return;}
+    if(node.localName==='br'){selection.collapse(node.parentNode,[...node.parentNode.childNodes].indexOf(node));return;}
+    const last=node.lastChild;
+    selection.collapse(node,node.childNodes.length-(last?.localName==='br'?1:0));
+  }
+  // The empty lines after the quote look like the end of the reply, but text
+  // typed there would be sent below the quote.
+  function inBlankAfter(selection,quote){
+    const {focusNode:node,focusOffset:offset}=selection,range=doc.createRange();range.setStartAfter(quote);
+    if(range.comparePoint(node,offset)<0 || node.parentElement?.closest('.moz-signature') || node.classList?.contains('moz-signature'))return false;
+    range.setEnd(node,offset);return !range.toString().trim();
+  }
+  // Clicking the empty area below the text continues the reply, not the signature.
+  function clickBlankArea(event){
+    const selection=doc.getSelection(),quote=parts();
+    if(![doc.body,doc.documentElement].includes(event.target) || !quote.length || !selection?.rangeCount || !selection.isCollapsed)return;
+    const range=doc.createRange();range.setStartAfter(quote.at(-1));
+    if(range.comparePoint(selection.focusNode,selection.focusOffset)>=0)caretBeforeQuote(selection,quote[0]);
+  }
+  function keepSelectionVisible(){
+    const selection=doc.getSelection(),quote=parts();
+    const inside=node=>quote.some(part=>part.contains(node));
+    if(!quote.length || !selection?.rangeCount)return;
+    if(selection.isCollapsed && inBlankAfter(selection,quote.at(-1))){caretBeforeQuote(selection,quote[0]);return;}
+    if(!inside(selection.focusNode))return;
+    if(selection.isCollapsed)caretBeforeQuote(selection,quote[0]);
+    // Something selected hidden text, such as the find bar.
+    else if(inside(selection.anchorNode))close();
+  }
+  // Delete at the end of the reply must not eat a quote the user cannot see.
+  function protectQuote(event){
+    if(!event.inputType?.startsWith('delete') || !doc.getSelection()?.isCollapsed)return;
+    const quote=parts();
+    if(event.getTargetRanges().some(target=>{
+      const range=doc.createRange();range.setStart(target.startContainer,target.startOffset);range.setEnd(target.endContainer,target.endOffset);
+      return quote.some(part=>range.intersectsNode(part));
+    }))event.preventDefault();
+  }
+  function ready(){
+    if(closed || doc)return;
+    doc=native.GetCurrentEditor?.()?.document;utils=doc?.defaultView?.windowUtils;
+    if(!utils || !folds(native.gCurrentIdentity) || parts().length<2){doc=null;close();return;}
+    utils.loadSheetUsingURIString(uri,utils.USER_SHEET);
+    doc.addEventListener('selectionchange',keepSelectionVisible);
+    doc.addEventListener('beforeinput',protectQuote,true);
+    doc.addEventListener('input',sync);
+    doc.addEventListener('click',clickBlankArea);
+  }
+  button.addEventListener('mousedown',event=>event.preventDefault());
+  button.addEventListener('click',()=>{close();frame.contentWindow?.focus();});
+  frame.after(button);
+  return {ready,close};
 }
 // Parse the saved MIME directly: opening a native window merely to obtain its
 // arguments causes a visible flash and creates two editors for the same draft.
@@ -914,6 +1143,9 @@ async function inlineDraftParams(header,services=MailServices,interfaces=Ci,clas
   const info=value('x-mozilla-draft-info');
   fields.attachVCard=/\bvcard=1\b/.test(info);fields.returnReceipt=/\breceipt=1\b/.test(info);
   fields.DSN=/\bDSN=1\b/i.test(info);
+  // Keep the format chosen for this draft instead of the default for new messages.
+  const format=/\bdeliveryformat=([0-4])\b/i.exec(info);
+  if(format && !forward)fields.deliveryFormat=Number(format[1]);
   const attachments=mime.allUserAttachments || [],seen=new Set();
   for(const part of attachments) {
     if(!part.url || seen.has(part.url))continue;seen.add(part.url);
@@ -980,6 +1212,45 @@ function inlineComposeGridCSS() {
     #msgSubjectBox,#msgSubject { width:100%!important; min-width:0!important; }
   `;
 }
+// Replies follow Gmail: recipients come first and the sender stays below them in
+// a quieter size. Inline, the reply bar shares the line of the To row, which
+// leaves room for the bar's controls (--gm-reply-*, see syncReplyInsets).
+function inlineReplyHeaderCSS(headerGrid) {
+  return `
+    :root[data-gm-reply] #MsgHeadersToolbar{row-gap:0!important;min-height:0!important}
+    /* The format toolbar must not widen the column: chips wrap to the panel. */
+    :root[data-gm-reply] #composeContentBox{grid-template-columns:auto auto minmax(0,1fr)!important}
+    :root[data-gm-reply] #recipientsContainer{order:0!important;row-gap:0!important;margin:0!important;padding:0!important}
+    :root[data-gm-reply] #top-gradient-box{order:1!important;min-height:28px!important;margin:0!important}
+    :root[data-gm-reply] #subject-box{order:2!important}
+    :root[data-gm-reply] #identityLabel{text-align:start!important;font-size:12px!important;color:light-dark(#5e5e5e,#9aa0a6)!important}
+    :root[data-gm-reply] #msgIdentity{flex:0 1 auto!important;max-width:100%!important;min-height:0!important;height:24px!important;margin-inline:-6px 0!important;font-size:12px!important;color:light-dark(#5e5e5e,#9aa0a6)!important}
+    :root[data-gm-reply] #msgIdentity:hover{color:light-dark(#1f1f1f,#e3e3e3)!important;background:light-dark(#f2f2f2,#2d2e30)!important}
+    :root[data-gm-reply] #msgIdentity::part(description){display:none!important}
+    :root[data-gm-reply] .address-label-container label{font-size:14px!important;text-align:start!important;color:light-dark(#444746,#c4c7c5)!important}
+    :root[data-gm-reply] .address-label-container{align-self:flex-start!important;height:28px!important;align-items:center!important;margin-block:6px!important}
+    :root[data-gm-reply] #recipientsContainer .address-row{min-height:0!important;margin:0!important;padding:0!important}
+    :root[data-gm-reply] .address-container{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important;margin:0!important;padding:6px 0!important;border:0!important;min-height:0!important}
+    :root[data-gm-reply] .address-container .address-input{min-height:28px!important;margin:0!important;padding-block:0!important;font-size:14px!important}
+    /* An idle input must not wrap onto a blank line of its own. */
+    :root[data-gm-reply] .address-row:not(:focus-within) mail-address-pill ~ .address-input{flex:0 0 0!important;width:0!important;min-width:0!important;margin-inline-start:-6px!important;padding:0!important}
+    :root[data-gm-reply] #extraAddressRowsArea{align-self:flex-start!important;height:28px!important;margin-block:6px!important;color:light-dark(#444746,#c4c7c5)!important}
+    :root[data-gm-reply] :is(#addressRowCc,#addressRowBcc) .remove-field-button{display:none!important}
+    :root[data-gm-reply] #extraAddressRowsArea::before{display:none!important}
+    :root[data-gm-reply] #recipientsContainer .address-row{border-bottom:0!important}
+    :root[data-gm-inline-reply]:not([data-gm-collapsed-headers]) #MsgHeadersToolbar{padding:4px 16px 8px var(--gm-reply-start,60px)!important}
+    :root[data-gm-inline-reply]:not([data-gm-collapsed-headers]) #MsgHeadersToolbar:-moz-locale-dir(rtl){padding:4px var(--gm-reply-start,60px) 8px 16px!important}
+    :root[data-gm-inline-reply][data-gm-collapsed-headers] #MsgHeadersToolbar{padding:0!important}
+    :root[data-gm-inline-reply] #extraAddressRowsArea{margin-inline-end:var(--gm-reply-end,120px)!important}
+    ${headerGrid?`
+      :root[data-gm-reply] #MsgHeadersToolbar{grid-template-columns:0 max-content minmax(0,1fr) auto!important}
+      :root[data-gm-reply] #addressRowTo:has(> #extraAddressRowsArea){grid-template-columns:subgrid!important}
+      :root[data-gm-reply] :is(#identityLabel-box,.address-label-container){width:auto!important;min-width:0!important;max-width:none!important;justify-self:start!important;margin-inline-end:10px!important}
+      :root[data-gm-reply] :is(#identity-container,.address-container){grid-column:3 / -1!important}
+      :root[data-gm-reply] #toAddrContainer{grid-column:3!important}
+    `:''}
+  `;
+}
 // Wait for the embedded editor's final layout before positioning its header.
 function revealInlineDraft(win,panel,isCurrent) {
   let stopped=false,observer=null,timer=null;
@@ -1005,14 +1276,15 @@ function createInlineCompose(win,hooks={}) {
   let api;
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
   let restoreChrome=null,loadingTimer=null,inlineContainer=null,hasConversation=false,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
-  let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,bodySheet=null,composeContentBridge=null;
-  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
+  let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,composeBodyReady=null,bodySheet=null,composeContentBridge=null;
+  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null,recipientChips=null,replyInsets=null,quoteFold=null,composeOptions=null,autoHeight=null,openingIdentity=null,styleBody=null;
   const main=win.browsingContext.topChromeWindow;
   function stopObserver(){if(observer){Services.obs.removeObserver(observer,'chrome-document-global-created');observer=null;}}
   function dispose(){
     pendingForward=null;
-    bodyReadyWatcher?.close();bodyReadyWatcher=null;bodySheet?.close();bodySheet=null;
+    bodyReadyWatcher?.close();bodyReadyWatcher=null;composeBodyReady=null;bodySheet?.close();bodySheet=null;
     composeShortcuts?.close();composeShortcuts=null;syncInlineReplyChrome=null;
+    styleBody=null;autoHeight?.close();autoHeight=null;composeOptions?.close();composeOptions=null;quoteFold?.close();quoteFold=null;recipientChips?.close();recipientChips=null;replyInsets?.disconnect();replyInsets=null;
     changeAutosave?.close();changeAutosave=null;
     sendStatus?.close();sendStatus=null;
     draftStatus?.close();draftStatus=null;floatingResize?.close();floatingResize=null;
@@ -1115,8 +1387,10 @@ function createInlineCompose(win,hooks={}) {
     if(!panel)return;
     presentation=next;minimized=false;panel.setAttribute('data-presentation',next);if(scrim)scrim.hidden=next!=='full';
     const common='display:flex;flex-direction:column;min-height:320px;box-sizing:border-box;isolation:isolate;background:light-dark(#ffffff,#18181b);border:1px solid var(--layout-border-0,#dadce0);border-radius:12px;overflow:hidden;';
-    panel.style.cssText=common+(next==='inline'?'position:relative;height:460px;margin:16px 0 20px 56px;box-shadow:0 1px 3px #0002;':next==='full'?'position:fixed;z-index:1000;inset:12px;width:auto;height:calc(100% - 24px);min-height:0;border:0;border-radius:12px;box-shadow:0 8px 32px #0004;':'position:fixed;z-index:1000;inset:auto 16px 12px auto;width:min(600px,calc(100vw - 32px));height:min(640px,80vh);box-shadow:0 4px 22px #0003;');
-    if(typeof syncInlineReplyChrome==='function')syncInlineReplyChrome(next);
+    // The reader's style sheet draws the inline border, which depends on focus.
+    // Open at the final size: the format toolbar and the quote button add rows.
+    const inlineHeight=INLINE_COMPOSE_HEIGHT+(originalCommand!=='cmd_editDraft'?24:0)+(openingIdentity?.composeHtml?34:0);
+    panel.style.cssText=next==='inline'?`display:flex;flex-direction:column;min-height:0;box-sizing:border-box;isolation:isolate;background:light-dark(#ffffff,#18181b);border-radius:16px;overflow:hidden;position:sticky;top:0;z-index:1;height:${inlineHeight}px;margin:16px 0 0 var(--message-inset,56px);scroll-margin-block:12px;`:common+(next==='full'?'position:fixed;z-index:1000;inset:12px;width:auto;height:calc(100% - 24px);min-height:0;border:0;border-radius:12px;box-shadow:0 8px 32px #0004;':'position:fixed;z-index:1000;inset:auto 16px 12px auto;width:min(600px,calc(100vw - 32px));height:min(640px,80vh);box-shadow:0 4px 22px #0003;');
     if(originalCommand==='cmd_newMessage') {
       labelControl(floatButton,next==='full'?'detach':'window',next==='full'?gmText("Detach message"):gmText("Expand in this window"));
       floatButton.hidden=false;
@@ -1129,7 +1403,9 @@ function createInlineCompose(win,hooks={}) {
     windowButton.style.display=windowButton.hidden?'none':'inline-flex';
     floatButton.style.display=floatButton.hidden?'none':'inline-flex';
     if(minimizeButton){labelControl(minimizeButton,'minimize',gmText("Minimize"));minimizeButton.style.order='-1';}
-    fitComposeToContent();
+    // labelControl resets the buttons' inline styles, so hide controls after it.
+    if(typeof syncInlineReplyChrome==='function')syncInlineReplyChrome(next);
+    styleBody?.();fitComposeToContent();autoHeight?.update();
     hooks.changed?.();
   }
   function float(){
@@ -1263,11 +1539,7 @@ function createInlineCompose(win,hooks={}) {
       function updateReplyModeIcon(cmd){
         const pathEl=replyModeBtn?.querySelector?.('path');
         if(!pathEl)return;
-        const iconPaths={
-          cmd_replyall:'M7 8V5l-7 7 7 7v-3l-4-4 4-4zm6 1V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
-          cmd_forwardInline:'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z'
-        };
-        pathEl.setAttribute('d',iconPaths[cmd] || 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z');
+        pathEl.setAttribute('d',REPLY_MODE_ICONS[cmd] || REPLY_MODE_ICONS.cmd_replySender);
       }
       function updatePanelTitle(cmd){
         if(!title)return;
@@ -1349,6 +1621,7 @@ function createInlineCompose(win,hooks={}) {
         const cDoc=browser?.contentDocument;
         cDoc?.documentElement?.toggleAttribute?.('data-gm-collapsed-headers',collapsed);
         cDoc?.documentElement?.toggleAttribute?.('data-gm-inline-reply',presentation==='inline' && compactReplyMode);
+        cDoc?.documentElement?.toggleAttribute?.('data-gm-reply',compactReplyMode);
         if(floatingRecipients){
           const showFloatingChip=presentation==='floating' && collapsed;
           floatingRecipients.hidden=!showFloatingChip;
@@ -1359,13 +1632,48 @@ function createInlineCompose(win,hooks={}) {
           recipientChip.hidden=!showInlineChip;
           recipientChip.style.display=showInlineChip?'inline-block':'none';
         }
-        if(bar && presentation==='inline' && compactReplyMode){
-          bar.style.borderBottom=headersExpanded?'1px solid light-dark(#e8eaed,#3c4043)':'0';
+        if(senderChip)senderChip.style.display=showInlineChip && senderChip.textContent?'inline-block':'none';
+        // Expanded recipients share the bar's line. The bar floats above them and
+        // only its controls take clicks.
+        const overlay=presentation==='inline' && compactReplyMode && headersExpanded;
+        if(bar){
+          bar.style.position=overlay?'absolute':'relative';bar.style.inset=overlay?'0 0 auto 0':'';
+          bar.style.minHeight=presentation==='inline' && compactReplyMode?'48px':'40px';
+          bar.style.background=overlay?'transparent':presentation==='inline' && compactReplyMode?'light-dark(#ffffff,#18181b)':'light-dark(#f2f6fc,#292a2d)';
+          bar.style.pointerEvents=overlay?'none':'';
+          for(const control of [replyModeBtn,save,floatButton,windowButton,close,minimizeButton])if(control)control.style.pointerEvents='auto';
+        }
+        syncReplyInsets();
+      }
+      // The bar and the embedded header are separate documents that can differ in
+      // zoom, so convert the space taken by the bar's controls.
+      function syncReplyInsets(){
+        const root=browser?.contentDocument?.documentElement,native=browser?.contentWindow;
+        if(!root?.style || !bar?.offsetWidth || !browser.clientWidth || !native?.innerWidth)return;
+        // In a narrow pane the recipients need the space more than the draft status.
+        savedStatus.style.display=bar.style.position==='absolute' && bar.offsetWidth<520?'none':'';
+        const scale=native.innerWidth/browser.clientWidth;
+        const start=12+replyModeBtn.offsetWidth+9;
+        const end=bar.offsetWidth-titleGroup.offsetWidth+savedStatus.offsetWidth-4;
+        root.style.setProperty('--gm-reply-start',`${Math.round(start*scale)}px`);
+        root.style.setProperty('--gm-reply-end',`${Math.max(0,Math.round(end*scale)-16)}px`);
+      }
+      // Gmail drops an unused Cc or Bcc line once you leave the recipients. The
+      // native call also brings back the button that adds the line again.
+      function hideEmptyCopyRows(){
+        const native=browser?.contentWindow;
+        if(typeof native?.addressRowSetVisibility!=='function')return;
+        for(const id of ['addressRowCc','addressRowBcc']){
+          const row=native.document.getElementById(id);
+          if(row && !row.classList.contains('hidden') && !row.querySelector('mail-address-pill') && !row.querySelector('.address-row-input')?.value.trim())
+            native.addressRowSetVisibility(row,false);
         }
       }
       function setHeadersExpanded(expanded,focusId=null,select=false){
+        const folding=headersExpanded && !expanded;
         headersExpanded=!!expanded;
         if(!headersExpanded)updateRecipientChip();
+        if(folding)hideEmptyCopyRows();
         syncHeaderChrome();
         if(expanded && focusId){
           const target=browser?.contentDocument?.getElementById(focusId);
@@ -1397,14 +1705,16 @@ function createInlineCompose(win,hooks={}) {
           recipientChip.style.color=raw.trim()?'light-dark(#202124,#e8eaed)':'light-dark(#5f6368,#9aa0a6)';
         }
         if(floatingRecipientsText)floatingRecipientsText.textContent=summary;
+        const sender=browser?.contentDocument?.getElementById('msgIdentity')?.value || '';
+        const address=sender.match(/<([^<>]+)>\s*$/)?.[1] || sender;
+        if(senderChip){
+          senderChip.textContent=address?`${gmText("From")} ${address}`:'';
+          senderChip.title=sender;
+        }
       }
       function syncInlineReplyChromeImpl(next){
         const isInlineCompact=next==='inline' && compactReplyMode;
         const showReplyModeBtn=compactReplyMode && (next==='inline' || next==='floating');
-        if(bar){
-          bar.style.background=isInlineCompact?'light-dark(#ffffff,#18181b)':'light-dark(#f2f6fc,#292a2d)';
-          bar.style.borderBottom=isInlineCompact && headersExpanded?'1px solid light-dark(#e8eaed,#3c4043)':'0';
-        }
         if(title)title.hidden=isInlineCompact;
         if(replyModeBtn)replyModeBtn.style.display=showReplyModeBtn?'inline-flex':'none';
         if(minimizeButton)minimizeButton.style.display=isInlineCompact?'none':'inline-flex';
@@ -1413,35 +1723,31 @@ function createInlineCompose(win,hooks={}) {
         syncHeaderChrome();
       }
       syncInlineReplyChrome=syncInlineReplyChromeImpl;
-      const params=placement.params || (isNew?inlineNewMessageParams(placement.folder):inlineReplyParams(header,command));originalHeader=header;originalCommand=command;
+      const params=placement.params || (isNew?inlineNewMessageParams(placement.folder):inlineReplyParams(header,command));originalHeader=header;originalCommand=command;openingIdentity=params.identity || null;
       // A draft opened from the Drafts list has no conversation to return to.
       inlineContainer=placement.container || doc.documentElement;hasConversation=!!placement.container;scrollHost=placement.scrollHost || null;
       scrim=doc.createElement('div');scrim.className='gm-compose-scrim';scrim.hidden=true;scrim.style.cssText='position:fixed;inset:0;background:#0005;z-index:999;';doc.documentElement.append(scrim);
       panel=doc.createElement('section');panel.className='gm-inline-compose';gmBindAttribute(panel, 'aria-label', () => isNew?gmText("New message in this window"):gmText("Reply in this window"));
       bar=doc.createElement('div');bar.style.cssText='display:flex;align-items:center;gap:4px;padding:6px 12px;min-height:40px;box-sizing:border-box;flex:none;border-radius:11px 11px 0 0;background:light-dark(#f2f6fc,#292a2d);color:light-dark(#16345c,#e8eaed);position:relative;z-index:20;';
       const replyModeBtn=doc.createElement('button');replyModeBtn.type='button';replyModeBtn.className='gm-inline-reply-mode';
-      replyModeBtn.style.cssText='display:none;align-items:center;gap:4px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font-size:13px;flex:none;';
+      replyModeBtn.style.cssText='display:none;align-items:center;gap:5px;height:28px;min-width:0;padding:0 6px;border:0;border-radius:6px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font-size:13px;flex:none;';
       replyModeBtn.setAttribute('aria-haspopup','menu');
       gmBindAttribute(replyModeBtn,'aria-label',()=>gmText("Reply options"));
       {
-        const iconPaths={
-          cmd_replyall:'M7 8V5l-7 7 7 7v-3l-4-4 4-4zm6 1V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z',
-          cmd_forwardInline:'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z'
-        };
         const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
-        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','16');svg.setAttribute('height','16');svg.setAttribute('aria-hidden','true');
+        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','20');svg.setAttribute('height','20');svg.setAttribute('aria-hidden','true');
         const path=doc.createElementNS('http://www.w3.org/2000/svg','path');
-        path.setAttribute('d',iconPaths[command] || 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z');
-        path.setAttribute('fill','currentColor');
+        path.setAttribute('d',REPLY_MODE_ICONS[command] || REPLY_MODE_ICONS.cmd_replySender);
+        for(const [name,value] of Object.entries({fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linejoin':'round','stroke-linecap':'round'}))path.setAttribute(name,value);
         svg.append(path);
-        const caret=doc.createElement('span');caret.textContent='▾';caret.style.cssText='font-size:10px;line-height:1;';
+        const caret=doc.createElement('span');caret.style.cssText='width:8px;height:4px;background:currentColor;clip-path:polygon(0 0,100% 0,50% 100%);';
         replyModeBtn.append(svg,caret);
       }
       replyModeBtn.addEventListener('click',event=>{
         event.stopPropagation();
         if(replyMenu){closeReplyMenu();return;}
         replyMenu=doc.createElement('div');replyMenu.setAttribute('role','menu');
-        replyMenu.style.cssText='position:absolute;top:100%;left:8px;z-index:1001;min-width:170px;padding:6px 0;border-radius:8px;background:light-dark(#ffffff,#292a2d);color:light-dark(#202124,#e8eaed);border:1px solid light-dark(#dadce0,#3c4043);box-shadow:0 4px 16px #0003;font:13px/1.4 var(--gm-ui-font,sans-serif);';
+        replyMenu.style.cssText='position:absolute;top:100%;left:8px;z-index:1001;pointer-events:auto;min-width:170px;padding:6px 0;border-radius:8px;background:light-dark(#ffffff,#292a2d);color:light-dark(#202124,#e8eaed);border:1px solid light-dark(#dadce0,#3c4043);box-shadow:0 4px 16px #0003;font:13px/1.4 var(--gm-ui-font,sans-serif);';
         const addItem=(label,onClick,active=false)=>{
           const item=doc.createElement('button');item.type='button';item.setAttribute('role','menuitem');
           item.textContent=(active?'✓ ':'\u00A0\u00A0\u00A0')+label;
@@ -1466,14 +1772,18 @@ function createInlineCompose(win,hooks={}) {
         doc.addEventListener('mousedown',dismiss,true);
       });
       const recipientChip=doc.createElement('button');recipientChip.type='button';recipientChip.className='gm-inline-recipient-chip';
-      recipientChip.style.cssText='display:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font:13px/1.3 var(--gm-ui-font,sans-serif);';
+      recipientChip.style.cssText='display:none;margin-inline-start:-7px;flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:light-dark(#444746,#bdc1c6);cursor:pointer;font:14px/20px var(--gm-ui-font,sans-serif);';
       recipientChip.addEventListener('click',()=>setHeadersExpanded(true,'toAddrInput'));
+      // Thunderbird can write from several accounts, so the sender stays visible.
+      const senderChip=doc.createElement('button');senderChip.type='button';senderChip.className='gm-inline-sender-chip';
+      senderChip.style.cssText='display:none;flex:0 1 auto;min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:light-dark(#5e5e5e,#9aa0a6);cursor:pointer;font:12px/1.3 var(--gm-ui-font,sans-serif);';
+      senderChip.addEventListener('click',()=>setHeadersExpanded(true,'msgIdentity'));
       updateRecipientChip();
       title=doc.createElement('strong');title.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em;font-weight:500;';
       updatePanelTitle(command);
       const titleGroup=doc.createElement('div');titleGroup.style.cssText='display:flex;align-items:center;gap:10px;flex:1;min-width:100px;overflow:hidden;';
-      const savedStatus=doc.createElement('span');savedStatus.className='gm-compose-draft-status';savedStatus.setAttribute('role','status');savedStatus.setAttribute('aria-live','polite');savedStatus.style.cssText='flex:none;font-size:12px;white-space:nowrap;';
-      titleGroup.append(replyModeBtn,recipientChip,title,savedStatus);
+      const savedStatus=doc.createElement('span');savedStatus.className='gm-compose-draft-status';savedStatus.setAttribute('role','status');savedStatus.setAttribute('aria-live','polite');savedStatus.style.cssText='flex:none;margin-inline-start:auto;font-size:12px;white-space:nowrap;';
+      titleGroup.append(replyModeBtn,recipientChip,senderChip,title,savedStatus);
       const save=button('',()=>browser?.contentWindow.goDoCommand('cmd_saveAsDraft'));save.disabled=true;labelControl(save,'save',gmText("Save draft"));
       floatButton=button('',()=>{if(presentation!=='floating')float();else returnInline();});
       windowButton=button('',separateWindow);labelControl(windowButton,'window',gmText("Separate window"),isNew?gmText("Open message in a separate window"):gmText("Open reply in a separate window"));windowButton.disabled=true;
@@ -1499,7 +1809,7 @@ function createInlineCompose(win,hooks={}) {
         if(subject.browsingContext!==frame.browsingContext)return;
         subject.arguments=[params];
         composeContentBridge?.close();composeContentBridge=installEmbeddedComposeContent(subject);
-        bodyReadyWatcher?.close();bodyReadyWatcher=watchInlineComposeBodyReady(subject);
+        bodyReadyWatcher?.close();bodyReadyWatcher=watchInlineComposeBodyReady(subject,()=>composeBodyReady?.());
         subject.close=()=>{if(browser===frame)dispose();};
       }};
       Services.obs.addObserver(observer,'chrome-document-global-created');
@@ -1517,19 +1827,26 @@ function createInlineCompose(win,hooks={}) {
           :root[data-gm-collapsed-headers] #headersSplitter{display:none!important}
           :root[data-gm-inline-reply] #subject-box{display:none!important;height:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important}
           body{display:flex!important;flex-direction:column!important}
-          #compose-toolbox{order:3!important;flex:none!important;border-top:1px solid var(--layout-border-0,#dadce0)}
+          #compose-toolbox{order:3!important;flex:none!important;border-top:1px solid transparent!important}
+          /* Like Gmail, separate the buttons only from text that scrolls behind them. */
+          :root[data-gm-body-scrolls]:not([data-gm-plain-text]) #FormatToolbox{box-shadow:inset 0 1px light-dark(#dadce0,#3c4043)!important}
+          :root[data-gm-body-scrolls][data-gm-plain-text] #compose-toolbox{border-top-color:light-dark(#dadce0,#3c4043)!important}
+          #messageArea{background:light-dark(#fff,#18181b)!important}
+          #composeToolbar2 .toolbarbutton-menubutton-dropmarker{border:0!important}
+          #composeToolbar2 .toolbarbutton-menubutton-dropmarker::before{display:none!important}
           #composeContentBox{order:1!important;flex:1 1 0!important;min-height:0!important;overflow:hidden!important}
           #appcontent,#messageArea,#content-frame{min-height:0!important}
           #compose-toolbox,#composeToolbar2{background:light-dark(#ffffff,#18181b)!important;background-image:none!important;opacity:1!important;backdrop-filter:none!important}
           /* macOS native titlebar overlap must not follow the toolbar into the footer. */
           #composeToolbar2{margin:0!important;padding:6px!important;overflow:visible!important}
           #compose-toolbox::before,#compose-toolbox::after{display:none!important}
-          #button-attach .toolbarbutton-icon{rotate:90deg!important}
           #composeToolbar2 .toolbarbutton-text{display:none!important}
           #button-send .toolbarbutton-text{display:initial!important}
           #button-send{border-radius:20px!important;background:#0b57d0!important;color:white!important;padding:6px 18px!important}
           #composeContentBox{box-shadow:none!important;grid-template-areas:"contacts contacts-splitter headers" "contacts contacts-splitter headers-splitter" "contacts contacts-splitter message" "contacts contacts-splitter attachment-splitter" "contacts contacts-splitter attachment-area" "contacts contacts-splitter format-toolbar"!important;grid-template-rows:min-content min-content minmax(0,1fr) min-content min-content min-content!important}
           #headersSplitter{visibility:hidden!important;height:0!important}
+          #attachmentSplitter{border-color:transparent!important}
+          #attachmentBucket{border-block-color:transparent!important;background-color:transparent!important}
           #MsgHeadersToolbar{background:light-dark(#fff,#18181b)!important;padding:4px 16px!important}
           #top-gradient-box,.address-row,#subject-box{min-height:34px!important;align-items:center!important}
           .aw-firstColBox{width:0!important;min-width:0!important}
@@ -1545,19 +1862,23 @@ function createInlineCompose(win,hooks={}) {
           #msgSubject{padding:8px 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:14px!important}
           #FormatToolbox{background:transparent!important;border:0!important;padding:4px 16px!important}
           #FormatToolbar{background:light-dark(#f2f6fc,#303134)!important;border:0!important;border-radius:20px!important;padding:4px 8px!important;margin:0!important;min-height:32px!important}
-          #composeToolbar2{display:flex!important;align-items:center!important;gap:2px!important;padding:8px 16px!important;min-height:48px!important}
+          #composeToolbar2{display:flex!important;align-items:center!important;gap:2px!important;padding:8px 16px 11px!important;min-height:48px!important}
           #composeToolbar2 > *{flex:0 0 auto!important}
           #composeToolbar2 > :is(spacer,toolbarspring){flex:1 1 auto!important;order:90!important}
           #composeToolbar2 > :is(toolbarseparator,#button-save,#button-contacts,#button-address){display:none!important}
           #button-send{order:0!important;min-height:36px!important;padding:6px 16px!important;margin-inline-end:8px!important}
           #button-attach{order:1!important}
+          #composeToolbar2 > :not(#button-send) .toolbarbutton-icon{width:20px!important;height:20px!important}
           #composeToolbar2 > :not(#button-send):not(#button-attach){order:2}
-          #composeToolbar2 > #gm-discard-draft{order:99!important;margin-inline-start:auto!important;display:inline-flex!important;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:4px;background:transparent;color:light-dark(#5f6368,#bdc1c6);cursor:pointer}
+          #composeToolbar2 > #gm-discard-draft{order:99!important;margin-inline-start:auto!important}
           #addressRowReply[data-gm-redundant]{display:none!important}
           #extraAddressRowsArea{flex:0 0 auto!important;margin-inline-start:auto!important}
-          #gm-discard-draft:hover{background:light-dark(#e8eaed,#3c4043)!important}
+          #gm-show-quote{flex:none;align-self:flex-start;display:flex;align-items:center;min-width:0;min-height:0;height:12px;margin:4px 16px 8px;padding:0 6px;border:0;border-radius:6px;background:light-dark(#e8eaed,#3c4043);color:light-dark(#444746,#e3e3e3);font:9px/1 Arial,Helvetica,sans-serif;letter-spacing:1px;cursor:pointer}
+          #gm-show-quote[hidden]{display:none}
+          #gm-show-quote:hover{background:light-dark(#dadce0,#5f6368)}
+          #gm-show-quote:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
           #MsgHeadersToolbar{border:0!important;padding:4px 8px!important}
-        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();frame.contentDocument.documentElement.append(style);
+        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();style.textContent+=inlineReplyHeaderCSS(headerGrid);if(typeof RECIPIENT_CHIP_CSS==='string')style.textContent+=RECIPIENT_CHIP_CSS;if(typeof COMPOSE_OPTIONS_CSS==='string')style.textContent+=COMPOSE_OPTIONS_CSS;frame.contentDocument.documentElement.append(style);
         const cDoc=frame.contentDocument;
         const headersToolbar=cDoc.getElementById('MsgHeadersToolbar');
         cDoc.addEventListener?.('mousedown',event=>{
@@ -1569,7 +1890,7 @@ function createInlineCompose(win,hooks={}) {
         },true);
         bar.addEventListener?.('mousedown',event=>{
           if(!compactReplyMode || !headersExpanded)return;
-          if(recipientChip?.contains(event.target) || replyModeBtn?.contains(event.target) || replyMenu?.contains(event.target))return;
+          if(recipientChip?.contains(event.target) || senderChip.contains(event.target) || replyModeBtn?.contains(event.target) || replyMenu?.contains(event.target))return;
           setHeadersExpanded(false);
         });
         const subjectInput=frame.contentDocument.getElementById('msgSubject');if(subjectInput)subjectInput.placeholder=gmText("Subject");
@@ -1578,16 +1899,33 @@ function createInlineCompose(win,hooks={}) {
         const footer=frame.contentDocument.getElementById('composeToolbar2');
         if(footer){
           const trash=frame.contentDocument.createElement('button');trash.id='gm-discard-draft';trash.type='button';gmBindValue(trash, "title", () => gmText("Discard draft"));gmBindAttribute(trash, 'aria-label', () => gmText("Discard draft"));
-          const icon=frame.contentDocument.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','18');icon.setAttribute('height','18');icon.setAttribute('aria-hidden','true');
+          const icon=frame.contentDocument.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('width','20');icon.setAttribute('height','20');icon.setAttribute('aria-hidden','true');
           const path=frame.contentDocument.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 10v8 M14 10v8');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.6');icon.append(path);trash.append(icon);trash.addEventListener('click',discard);footer.append(trash);
         }
+        quoteFold = installReplyQuoteFold(native, params);
+        const prepareBody = () => {
+          if (bodySheet || !native.gMsgCompose || !native.GetCurrentEditor?.()) return;
+          styleBody = () => {
+            bodySheet?.close();
+            bodySheet = styleComposeBody(native, true, compactReplyMode && presentation === 'inline');
+          };
+          styleBody();
+          quoteFold?.ready();
+        };
+        // Finish at the native completion event; the timer below is a fallback.
+        composeBodyReady = () => {
+          if (browser !== frame) return;
+          prepareBody();
+          if (loadingTimer !== null) win.clearTimeout(loadingTimer);
+          loadingTimer = win.setTimeout(check, 0);
+        };
         const started=Date.now();
         const check=()=>{
           if(browser!==frame)return;
           if(bodyReadyWatcher?.ready && native.gMsgCompose && native.GetCurrentEditor?.()) {
             bodyReadyWatcher.close();
             bodyReadyWatcher = null;
-            bodySheet = styleComposeBody(native, true);
+            prepareBody();
             attachmentDrop = installEmbeddedAttachmentDrop(native, panel);
             composeZoom = installEmbeddedComposeZoom(main,native);
             const replyTo = native.gMsgCompose.compFields.replyTo || '',
@@ -1607,7 +1945,36 @@ function createInlineCompose(win,hooks={}) {
               typeof installGmailComposeShortcuts === 'function'
                 ? installGmailComposeShortcuts(native)
                 : null;
+            composeOptions =
+              typeof installComposeOptions === 'function'
+                ? installComposeOptions(native, {
+                    print: () => printEmbeddedMessage(native, main.PrintUtils)
+                  })
+                : null;
+            recipientChips =
+              typeof installRecipientChips === 'function'
+                ? installRecipientChips(native, {
+                    remove: (pill) => composeShortcuts?.removeRecipient?.(pill),
+                    changed: updateRecipientChip,
+                    imageDocument: doc,
+                    picture: typeof recipientPicture === 'function' ? recipientPicture : null,
+                    picturesEnabled:
+                      typeof contactPicturesEnabled === 'function' ? contactPicturesEnabled : null,
+                    watchPictures:
+                      typeof watchRecipientPictures === 'function' ? watchRecipientPictures : null
+                  })
+                : null;
+            if (compactReplyMode && win.ResizeObserver) {
+              replyInsets = new win.ResizeObserver(syncReplyInsets);
+              for (const node of [savedStatus, browser]) replyInsets.observe(node);
+              native.addEventListener('resize', syncReplyInsets);
+            }
             const editorDoc = native.GetCurrentEditor?.()?.document;
+            // Like Gmail, writing the message folds the recipients again, also
+            // when the keyboard moves there.
+            editorDoc?.defaultView?.addEventListener?.('focus', () => {
+              if (compactReplyMode && headersExpanded) setHeadersExpanded(false);
+            });
             editorDoc?.addEventListener?.(
               'mousedown',
               () => {
@@ -1617,6 +1984,14 @@ function createInlineCompose(win,hooks={}) {
             );
             updateRecipientChip();
             setHeadersExpanded(headersExpanded);
+            autoHeight = installComposeAutoHeight(
+              win,
+              panel,
+              browser,
+              native,
+              scrollHost,
+              () => presentation === 'inline'
+            );
             ready = true;
             save.disabled = false;
             windowButton.disabled = false;

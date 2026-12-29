@@ -98,6 +98,14 @@ and confirm Thunderbird Conversations is disabled. For a reproducible failure,
 include the client version, platform, settings, draft-saving mode and the exact
 operation in a [problem report](../docs/troubleshooting.md#report-a-reproducible-problem).
 
+## Reply size
+
+A reply below a conversation starts small and grows as you write. There is only
+one scroll bar, the conversation's: when a long reply reaches the top, its
+recipients stay in place and the text scrolls beneath them. Deleting text makes
+the reply smaller again. A reply detached into a floating panel keeps the size
+you give it and scrolls on its own.
+
 ## Quoted history
 
 When a message contains quoted history, **Show quoted text** reveals the folded
@@ -105,6 +113,18 @@ portion and **Hide quoted text** collapses it again. Folding is presentation onl
 it does not remove text from the stored message or from the native forwarding path.
 If a short preview seems incomplete, expand the message and its quoted text before
 concluding that content is missing.
+
+A new in-window reply also starts with the quoted message folded when the account
+places replies above the quote. Press **•••** below the text to show and edit it.
+The folded quote is still part of the message and is always saved and sent.
+
+## Message format and printing
+
+Embedded composers follow the format of the selected account: **Compose messages in
+HTML format** in its Composition & Addressing settings, and Thunderbird's general
+sending format. In an HTML message, **⋮ → Plain text mode** removes the formatting
+and inline images from your text and sends plain text only; undoing that step
+restores both. **⋮ → Print** prints the message with its full quote.
 
 ## Multiple minimized drafts
 

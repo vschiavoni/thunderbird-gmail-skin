@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Show recipients in the embedded composer as Gmail-style chips with the contact photo or an already verified BIMI logo, the contact name and a remove button; hover for the full address, and press Ctrl/Cmd+Z in the recipients to undo a removal. The pictures follow Thunderbird's own profile picture setting and the BIMI option.
+- Align in-window replies with Gmail: recipients share the line of the reply arrow without divider lines, moving to the message folds them, and unused Cc or Bcc lines disappear.
+- Keep the sender visible in replies in a smaller size: beside the folded recipients and below the expanded ones.
+- Start in-window replies with the quoted message folded behind a “•••” button, as in Gmail; drafts and sent messages always include the full quote.
+- Add a “⋮” menu to embedded composers with Print and, for HTML messages, Plain text mode. It follows Thunderbird's own delivery format setting, and drafts reopened in the window keep the format they were saved with.
+- Show the attachment icon upright and give the discard button a compact round hover area, as in Gmail.
+- Open in-window replies small and grow them with the text, as in Gmail, with a single scroll bar: once a long reply reaches the top, its recipients stay in place while the text scrolls with the conversation. Long links and wide plain text wrap at the edge.
+- Remove the lines above the reply buttons and around attachments, and replace the border of a focused reply with Gmail's soft shadow.
+- Match Gmail's text size, icons and spacing in the recipients line and buttons of in-window replies, with the same arrows as the reply buttons.
+- Open Thunderbird's message header settings from **More actions → Customize…**; the panel closed at once in conversations. Conversations now follow its options to hide or enlarge sender pictures; the standard size, which matches Gmail, stays recommended.
+- Stop showing Thunderbird's red and green editing guides around borderless tables, forms and labels in embedded composers and reopened drafts.
+
 ## 0.38.0
 
 - Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.

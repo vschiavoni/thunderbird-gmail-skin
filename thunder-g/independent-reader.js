@@ -1192,13 +1192,15 @@ function lockIndependentViewport(content) {
 // Native message viewers are separate browsing contexts. Hand off vertical wheel
 // gestures explicitly when their content cannot consume them (notably macOS
 // trackpad gestures over auto-sized plain-text messages).
-function installIndependentScrollBridge(content, host, ignoreBrowsers = false) {
+// keep(event) leaves a gesture to a document that really scrolls, such as a reply.
+function installIndependentScrollBridge(content, host, ignoreBrowsers = false, keep = null) {
   const wheel = event => {
     if (event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey ||
         event.altKey || event.shiftKey || !event.deltaY ||
         Math.abs(event.deltaX || 0) > Math.abs(event.deltaY)) return;
     // The envelope must not steal gestures from an embedded native viewer.
     if (ignoreBrowsers && event.target?.closest?.('browser,iframe')) return;
+    if (keep?.(event)) return;
     const view = content.defaultView;
     // The viewer is sized to its content: the conversation owns root scrolling.
     // Ignore residual body/root overflow from margins and rounding, but preserve
@@ -1242,6 +1244,40 @@ function independentSenderSelected(selection,sender) {
 function independentAvatar(address) {
   try { return MailServices.ab.cardForEmailAddress(address)?.photoURL || null; }
   catch (_) { return null; }
+}
+// Logos the reader already showed after an aligned DKIM check, by sender domain.
+// The composer reuses them, so writing to someone never starts a BIMI lookup.
+var independentSenderLogos=new Map(),independentSenderLogoListeners=new Set();
+// Told when the panel with Thunderbird's picture setting closes.
+var contactPictureListeners=new Set();
+function rememberSenderLogo(domain,logo){
+  if(independentSenderLogos.get(domain)===logo)return;
+  independentSenderLogos.delete(domain);independentSenderLogos.set(domain,logo);
+  if(independentSenderLogos.size>64)independentSenderLogos.delete(independentSenderLogos.keys().next().value);
+  for(const refresh of independentSenderLogoListeners)refresh();
+}
+// Thunderbird's own profile picture settings of the message header. Without a
+// saved layout Thunderbird shows the pictures in their usual size.
+function contactPictureSettings(store=Services.xulStore){
+  const url='chrome://messenger/content/messenger.xhtml';
+  try{
+    if(!store.hasValue(url,'messageHeader','layout'))return {shown:true,large:false};
+    const layout=JSON.parse(store.getValue(url,'messageHeader','layout'));
+    const shown=!Object.keys(layout).length || !!layout.showAvatar;
+    return {shown,large:shown && !!layout.showBigAvatar};
+  }catch(_){return {shown:true,large:false};}
+}
+function contactPicturesEnabled(store){return contactPictureSettings(store).shown;}
+function recipientPicture(address){
+  const photo=independentAvatar(address);
+  if(photo || typeof independentBimiEnabled==='undefined' || !independentBimiEnabled)return photo;
+  return independentSenderLogos.get(address?.split('@').at(-1)?.toLowerCase()) || null;
+}
+function watchRecipientPictures(refresh){
+  const sources=[independentSenderLogoListeners,contactPictureListeners];
+  if(typeof independentBimiListeners!=='undefined')sources.push(independentBimiListeners);
+  for(const listeners of sources)listeners.add(refresh);
+  return ()=>{for(const listeners of sources)listeners.delete(refresh);};
 }
 function independentTagKey(event) {
   if(typeof gmailComposerTypingTarget==='function' && gmailComposerTypingTarget(event))return null;
@@ -1308,6 +1344,22 @@ function installIndependentMessageActions(frame,header,isCurrent,runCommand){
       bind(item,command);popup.insertBefore(item,before);items.push(item);
     }
     const separator=doc.createXULElement('menuseparator');popup.insertBefore(separator,before);items.push(separator);
+  }
+  // Thunderbird anchors its message header settings to a toolbar button that the
+  // compact envelope hides, so they would close at once. Open them at the menu.
+  const customize=doc.getElementById('messageHeaderMoreMenuCustomize'),settings=doc.getElementById('messageHeaderCustomizationPanel');
+  if(popup && customize && settings?.openPopupAtScreen){
+    let place=null;
+    const shown=event=>{if(event.target===popup)place=popup.getOuterScreenRect();};
+    const open=event=>{
+      if(!isCurrent() || !place)return;
+      event.preventDefault();event.stopImmediatePropagation();
+      popup.hidePopup();settings.openPopupAtScreen(place.left,place.top,false);
+    };
+    // Thunderbird saves the picture setting when the panel closes.
+    const saved=event=>{if(event.target===settings)for(const refresh of contactPictureListeners)refresh();};
+    popup.addEventListener('popupshown',shown);customize.addEventListener('command',open,true);settings.addEventListener('popuphidden',saved);
+    removers.push(()=>{popup.removeEventListener('popupshown',shown);customize.removeEventListener('command',open,true);settings.hidePopup();settings.removeEventListener('popuphidden',saved);});
   }
   // Also honor an exposed native Forward button, independent of the global
   // forwarding preference (our conversation action always forwards inline).
@@ -1539,6 +1591,14 @@ function installIndependentReader(win, returnToList) {
     .dkim-status[data-tone="success"] { background:light-dark(#ceead6,#183e29); color:light-dark(#137333,#a8dab5); }
     .dkim-status[data-tone="warning"] { background:light-dark(#feefc3,#493617); color:light-dark(#8a4b00,#fdd663); }
     .dkim-status[data-tone="failure"] { background:light-dark(#fce8e6,#4c2524); color:light-dark(#b3261e,#f6aea9); }
+    .conversation[data-gm-no-pictures] .avatar { visibility:hidden; }
+    /* Thunderbird enlarges only the open message's picture. Widen the whole
+       column with it, so names, text and folded messages stay in line. */
+    .conversation[data-gm-large-pictures] { --message-inset:72px; }
+    [data-gm-large-pictures] article:not([data-expanded]) .avatar { margin-inline:8px; }
+    [data-gm-large-pictures] article[data-expanded] .avatar { flex-basis:56px; inline-size:56px; block-size:56px; font-size:1.4em; }
+    [data-gm-large-pictures] article[data-expanded] .card-header.card-header.card-header { min-block-size:56px; }
+    [data-gm-large-pictures] article[data-expanded][data-active-message]::before { block-size:56px; }
     .avatar img { inline-size:100%; block-size:100%; border-radius:inherit; object-fit:cover; }
     .sender > :is(.name,.address) { place-self:center start; min-inline-size:0; }
     .name,.address,.via { user-select:text; cursor:text; }
@@ -1570,6 +1630,8 @@ function installIndependentReader(win, returnToList) {
       background:linear-gradient(to top, light-dark(#3c40431a, #0005), transparent);
     }
     :has(> .gm-inline-compose[data-presentation="inline"]:not([hidden])) > .actions { display:none; }
+    .gm-inline-compose[data-presentation="inline"] { border:1px solid light-dark(#dadce0,#3c4043); }
+    .gm-inline-compose[data-presentation="inline"][data-gm-focused] { border-color:transparent; box-shadow:0 1px 2px #3c40434d,0 2px 6px 2px #3c404326; }
     .actions button,.fallback { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-block-size:36px; min-inline-size:104px; font:inherit;color:inherit; background:transparent; border:1px solid var(--layout-border-0,#dadce0); border-radius:1.5em; padding:6px 18px; cursor:pointer; }
     .gm-pending-recipients { background:var(--layout-background-1,#f8f9fa); border-bottom:1px solid var(--layout-border-0,#dadce0); padding:12px 10px; margin-bottom:12px; font-size:.9em; }
     .gm-permanent-sent-card .gm-permanent-reply{appearance:none;border:0;border-radius:50%;background:transparent;color:inherit;inline-size:32px;block-size:32px;padding:6px;cursor:pointer}
@@ -1632,7 +1694,7 @@ function installIndependentReader(win, returnToList) {
 
     browser { display:block; flex:none; inline-size:100%; block-size:24em; min-block-size:0; border:0; }
     [hidden] { display:none !important; }
-    @media(max-width:650px) { .conversation { --message-inset:48px; --reader-gutter:12px; --reader-bottom:12px; padding:12px; } .toggle {gap:8px;} time {font-size:.75em;} h1 {font-size:1.4em;} .card-header {gap:8px;} }
+    @media(max-width:650px) { .conversation[data-gm-large-pictures] { --message-inset:64px; } .conversation { --message-inset:48px; --reader-gutter:12px; --reader-bottom:12px; padding:12px; } .toggle {gap:8px;} time {font-size:.75em;} h1 {font-size:1.4em;} .card-header {gap:8px;} }
   `;
   const layoutStyle=doc.createElement('style');layoutStyle.textContent=`
     #paneLayout.gm-independent-open > #messagePane { display:none !important; }
@@ -1640,6 +1702,13 @@ function installIndependentReader(win, returnToList) {
     #paneLayout > .gm-independent-reader[hidden] { display:none !important; }
   `;doc.head.append(layoutStyle);
   const conversation=doc.createElement('div');conversation.className='conversation';
+  // Keep the space of a hidden picture: names stay in line with the message.
+  function readPictureSetting(){
+    const {shown,large}=contactPictureSettings();
+    for(const [name,on] of [['data-gm-no-pictures',!shown],['data-gm-large-pictures',large]])
+      if(on)conversation.setAttribute(name,'');else conversation.removeAttribute(name);
+  }
+  readPictureSetting();contactPictureListeners.add(readPictureSetting);
   const title=doc.createElement('h1'),scope=doc.createElement('p'),status=doc.createElement('p'),cards=doc.createElement('div');
   scope.className='scope';scope.hidden=true;
   status.className='status';status.setAttribute('role','status');cards.className='cards';
@@ -2120,15 +2189,17 @@ function installIndependentReader(win, returnToList) {
     async function refreshBimi(){
       const attempt=++bimiTicket;
       if(!photo)avatar.replaceChildren(doc.createTextNode(initials));
-      if(photo || typeof independentBimiEnabled==='undefined' || !independentBimiEnabled || !liveDkim)return;
+      if(photo || !contactPicturesEnabled() || typeof independentBimiEnabled==='undefined' || !independentBimiEnabled || !liveDkim)return;
       let domain;try{domain=independentBimiDomain(address,liveDkim,host=>Services.eTLD.getBaseDomainFromHost(host));}catch(_){return;}
       if(!domain)return;
       try {const result=await verifyIndependentDkim(domain);
         if(!isCurrent() || attempt!==bimiTicket || !independentBimiEnabled || !result?.logo?.startsWith('data:image/svg+xml;base64,'))return;
+        rememberSenderLogo(domain,result.logo);
         const image=doc.createElement('img');image.alt='';gmBindValue(image, "title", () => gmText("DNS-published BIMI logo"));image.setAttribute('src',result.logo);
         image.addEventListener('error',()=>{if(attempt===bimiTicket)avatar.replaceChildren(doc.createTextNode(initials));},{once:true});avatar.replaceChildren(image);
       }catch(_){}
     }
+    contactPictureListeners.add(refreshBimi);cleanups.add(()=>contactPictureListeners.delete(refreshBimi));
     if(typeof independentBimiListeners!=='undefined'){independentBimiListeners.add(refreshBimi);cleanups.add(()=>{bimiTicket++;independentBimiListeners.delete(refreshBimi);});}
     let liveDkim=null,dkimPending=typeof verifyIndependentDkim==='function',dkimUnavailable=false;
     function renderDkim(){const value=dkimPending?{label:gmText("DKIM checking…"),tone:'warning'}:dkimUnavailable?{label:gmText("DKIM unavailable"),tone:'warning',detail:gmText("DKIM Verifier integration unavailable")}:independentDkimStatus(header,liveDkim);dkim.textContent=value.label;dkim.setAttribute('data-tone',value.tone);dkim.title=[value.label,value.detail].filter(Boolean).join(' — ');dkim.hidden=shouldHideDkimStatus(dkimUnavailable,hideUnavailableDkimEnabled);}
@@ -3076,6 +3147,7 @@ function installIndependentReader(win, returnToList) {
       MailServices.mfn?.removeListener(tagListener);
       stopLanguageRefresh();
       footerObserver?.disconnect();
+      contactPictureListeners.delete(readPictureSetting);
       host.remove();
       layoutStyle.remove();
     },

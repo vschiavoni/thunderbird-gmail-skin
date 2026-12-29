@@ -1701,6 +1701,38 @@ test('message actions popup escapes hidden toolbar and restores its original pos
 });
 
 
+test('native header settings open at the message menu and refresh recipient pictures when saved',()=>{
+ const scope=context(),opened=[];let refreshed=0,current=true;
+ function node(){const events={};return {events,addEventListener:(type,handler)=>{events[type]=handler;},removeEventListener:(type,handler)=>{if(events[type]===handler)delete events[type];},hidePopup(){this.hidden=(this.hidden || 0)+1;}};}
+ const popup=node(),customize=node(),settings=node();popup.getOuterScreenRect=()=>({left:40,top:60});settings.openPopupAtScreen=(...place)=>opened.push(place);
+ const nodes={otherActionsPopup:popup,messageHeaderMoreMenuCustomize:customize,messageHeaderCustomizationPanel:settings};
+ scope.watchRecipientPictures(()=>refreshed++);
+ const controller=scope.installIndependentMessageActions({contentDocument:{getElementById:id=>nodes[id] || null}},{},()=>current,()=>{});
+ const press=()=>({preventDefault(){this.prevented=true;},stopImmediatePropagation(){}});
+ popup.events.popupshown({target:{}});let event=press();customize.events.command(event);assert.equal(event.prevented,undefined,'a submenu gives no position');
+ popup.events.popupshown({target:popup});event=press();customize.events.command(event);
+ assert.ok(event.prevented);assert.equal(popup.hidden,1);assert.deepEqual(opened,[[40,60,false]]);
+ settings.events.popuphidden({target:{}});assert.equal(refreshed,0);settings.events.popuphidden({target:settings});assert.equal(refreshed,1);
+ current=false;customize.events.command(press());assert.equal(opened.length,1);
+ controller.close();assert.deepEqual([popup,customize,settings].map(n=>Object.keys(n.events).length),[0,0,0]);
+});
+
+test('conversation avatars and logo lookups follow the native picture setting',async()=>{
+ const lookups=[],verify=async value=>{if(typeof value==='string'){lookups.push(value);return {logo:null};}return {dkim:[{result:'SUCCESS',sdid:'example.org'}]};};
+ const f=readerFixture({verifyIndependentDkim:verify});let layout='{"showAvatar":false}';
+ f.scope.independentBimiEnabled=true;f.scope.Services.eTLD={getBaseDomainFromHost:host=>host};
+ f.scope.Services.xulStore={hasValue:()=>true,getValue:()=>layout};
+ const change=async value=>{layout=value;for(const refresh of [...f.scope.contactPictureListeners])refresh();await new Promise(setImmediate);};
+ const hidden=()=>f.cards.parentNode.getAttribute('data-gm-no-pictures')!==undefined;
+ await change(layout);assert.equal(hidden(),true);
+ await f.reader.open(f.anchor);await new Promise(setImmediate);assert.deepEqual(lookups,[],'hidden pictures start no lookup');
+ await change('{"showAvatar":true}');assert.equal(hidden(),false);assert.equal(lookups.length,1);
+ const large=()=>f.cards.parentNode.getAttribute('data-gm-large-pictures')!==undefined;assert.equal(large(),false);
+ await change('{"showAvatar":true,"showBigAvatar":true}');assert.deepEqual([hidden(),large()],[false,true]);
+ const before=lookups.length;await change('{"showAvatar":false,"showBigAvatar":true}');assert.deepEqual([hidden(),large()],[true,false]);assert.equal(lookups.length,before);
+ f.reader.close();assert.equal(f.scope.contactPictureListeners.size,0);
+});
+
 test('Sandra reply with repeated external warnings and German reply prefixes remains in the resolved conversation',async()=>{
  const scope=context(),root=message(1,'root'),mine=message(2,'mine','sent',2),sandra=message(3,'sandra','inbox',3),changed=message(4,'changed');
  root.mime2DecodedSubject='DEBS 2027 research track — sigconf font size (9pt vs 10pt)';
