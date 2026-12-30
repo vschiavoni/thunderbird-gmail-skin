@@ -4,6 +4,7 @@
 
 - Add an option to show the labels of Gmail accounts beside Thunder-G labels, in the message list, in conversations and in the sidebar. A label with the same name in both appears once and lists the messages of both. Adding, removing or creating a label on a Gmail message also changes it in Gmail, with Undo; renaming or removing it in the sidebar does too. Labels set before can be copied to Gmail, and labels or colors synced on request. Colors, and labels that Gmail hides from mail programs, can be synced with it. Off by default.
 - Hide the folders of Gmail labels in the account list, since the labels are already listed, with an option to show them. Gather everything about labels in one settings section, with pictures of the choices; label backup and Gmail import move there from Import/Export.
+- Show only the matching settings when searching in the settings, with the words highlighted and names first, instead of whole sections.
 - Find Gmail labels with `label:` when that option is on, and open one exact label with `label:/path`.
 - Fix advanced searches that found nothing after Thunder-G was updated or reloaded until Thunderbird was restarted.
 

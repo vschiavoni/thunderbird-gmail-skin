@@ -7,9 +7,11 @@ description: "Configure Thunder-G inbox appearance, conversation reading, in-win
 Open **Add-ons Manager → Thunder-G → Preferences**. Changes save automatically
 and stay after restart.
 
-Use **Search settings** to filter sections by their names and descriptions.
-Matching sections include their expanded help text. Press **Esc** or clear the
-search field to show everything again. **Appearance** in the sidebar opens the
+Use **Search settings** to see only the settings whose name or description
+contains your words, below the name of their section. The words are highlighted, singular
+and plural count as the same word, and settings with the words in their name come
+first. Groups that contain a result open by themselves. Press **Esc** or clear the
+search field to go back. **Appearance** in the sidebar opens the
 macOS Dock icon settings.
 
 ## Interface language

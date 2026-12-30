@@ -2661,6 +2661,7 @@
   "mini_work": {"message": "Lavoro", "description": "Work"},
   "gmail_label_icons_off": {"message": "Stile Thunderbird", "description": "Thunderbird style"},
   "gmail_label_icons_on": {"message": "Stile Gmail", "description": "Gmail style"},
+  "settings_search_count": {"message": "Impostazioni trovate: $1", "description": "Settings found: $1"},
   "gmail_sync_account": {"message": "Account", "description": "Account"},
   "gmail_label_copy_one": {"message": "Copia $1 etichetta in Gmail", "description": "Copy $1 label to Gmail"},
   "gmail_label_copy_many": {"message": "Copia $1 etichette in Gmail", "description": "Copy $1 labels to Gmail"},

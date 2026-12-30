@@ -205,7 +205,14 @@ summary { width: fit-content; max-width: 100%; padding: 13px 0; color: var(--acc
 .settings-search { margin-bottom: 20px; }
 .settings-search label { display: block; margin-bottom: 7px; font-weight: 600; }
 .settings-search input { box-sizing: border-box; width: 100%; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; }
-#settings-no-results { color: var(--muted); }
+#settings-no-results, #settings-search-count { color: var(--muted); }
+#settings-search-count { margin: 8px 0 0; font-size: 12px; }
+#settings-search-count:empty { display: none; }
+.searching .section-guides, .searching :is(section, #gmail-sync) > .section-heading p { display: none; }
+.searching, .searching > section, .searching #gmail-sync-on { display: flex; flex-direction: column; }
+.searching details::details-content { display: flex; flex-direction: column; }
+.searching > .save-status { order: 3; }
+::highlight(settings-search) { background-color: light-dark(#fde293, #7a5b00); }
 .search-hidden { display: none !important; }
 
 .dock-icon-picker { min-width: 0; padding: 8px 0; margin: 0; border: 0; display: flex; align-items: center; gap: 12px; }
