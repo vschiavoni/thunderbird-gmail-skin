@@ -43,13 +43,13 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   const doc = window.document;
   let disposed = false;
   let prototype, original, wrapped;
-  let definitions=new Map(),revision=0,definitionSignature='';
+  let definitions=new Map(),revision=0,definitionSignature='',hiddenLabels=new Set(),equivalents=null;
   function readDefinitions(){
     const hidden=hiddenMessageLabelKeys(labelPrefs);
-    const visible=MailServices.tags.getAllTags().filter(tag=>!hidden.has(tag.key));
+    const all=MailServices.tags.getAllTags(),visible=all.filter(tag=>!hidden.has(tag.key));
     const signature=JSON.stringify(visible.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
     if(signature===definitionSignature)return;
-    definitionSignature=signature;
+    definitionSignature=signature;hiddenLabels=hidden;equivalents=null;
     definitions=new Map(visible.map((tag,index)=>[tag.key,{tag,index}]));
     revision++;
   }
@@ -115,6 +115,16 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   `);
   const sheetUtils = window.windowUtils;
   if (sheetUtils) sheetUtils.loadSheetUsingURIString(headerSheet, Ci.nsIDOMWindowUtils.USER_SHEET);
+  // Like Gmail, a closed conversation shows the labels of all its messages.
+  function gmailRowLabels(header,index){
+    const service=typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+    if(!service)return [];
+    const view=window.gDBView,closedThread=view.isContainer?.(index) && !view.isContainerOpen?.(index);
+    const found=new Map();
+    for(const message of closedThread?[header,...nativeThreadMessages(view,index)]:[header])
+      for(const label of service.labelsFor(message))found.set(label.name,label);
+    return [...found.values()];
+  }
   function render(row) {
     const line = row.querySelector(".subject-line");
     if (!line) return;
@@ -127,15 +137,22 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
       const activeKey=folderTree?.selectedRow?.dataset?.tagKey;
       const previous=rendered.get(row);
-      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy)return;
+      const gmail=gmailRowLabels(header,row.index),gmailSignature=gmail.length?JSON.stringify([window.gFolder?.URI,gmail.map(label=>[label.name,label.folder?.URI,gmailLabelColor(unifiedLabelKey(label.path)),labelForeground(gmailLabelColor(unifiedLabelKey(label.path)),'gmail:'+unifiedLabelKey(label.path))])]):'';
+      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.gmailSignature===gmailSignature)return;
       const keys=new Set(keywords.split(/\s+/));
       if(legacy)keys.add(`$label${legacy}`);
       if(activeKey)keys.delete(activeKey);
       // Look up only assigned keys, retaining Thunderbird's label order.
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
         .sort((a,b)=>a.index-b.index).map(item=>item.tag);
-      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key)]));
-      rendered.set(row,{revision,activeKey,keywords,legacy,signature});
+      if(gmail.length){
+        // Match hidden and open labels too, so their Gmail twins stay out.
+        const tags=MailServices.tags.getAllTags();
+        labels=mergeMessageLabels(labels,gmail,equivalents ||= labelEquivalents(tags))
+          .filter(label=>label.key!==activeKey && !hiddenLabels.has(label.key) && label.gmail?.folder?.URI!==(window.gFolder?.URI || ''));
+      }
+      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key),tag.assigned,tag.gmail?.folder?.URI]));
+      rendered.set(row,{revision,activeKey,keywords,legacy,gmailSignature,signature});
       if(existing && previous?.signature===signature)return;
     } catch (_) {existing?.remove();return;}
     if (!labels.length) {existing?.remove();return;}
@@ -149,7 +166,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       chip.className = "gm-inline-label";
       chip.textContent = tag.tag;
       chip.title = tag.tag;
-      bindLabelNavigation(chip,tag,window);
+      if(tag.assigned===false)bindUnifiedLabelNavigation(chip,tag,window);else bindLabelNavigation(chip,tag,window);
       const colors = chipColors(tag.color, tag.key);
       chip.style.setProperty("--gm-chip-bg", colors.background);
       chip.style.setProperty("--gm-chip-fg", colors.foreground);

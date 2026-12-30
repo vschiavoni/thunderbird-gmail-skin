@@ -2605,5 +2605,14 @@
   "conversation_attachment_mark": {
     "message": "Has attachment",
     "description": "Has attachment"
-  }
+  },
+  "unified_labels": {"message": "Use Gmail labels", "description": "Use Gmail labels"},
+  "unified_labels_help": {"message": "Shows the labels of your Gmail accounts under Labels, once per name. What you change here changes in Gmail too.", "description": "Shows the labels of your Gmail accounts under Labels, once per name. What you change here changes in Gmail too."},
+  "gmail_label_refused": {"message": "Gmail did not accept the label change.", "description": "Gmail did not accept the label change."},
+  "gmail_label_not_created": {"message": "Gmail did not create the label $1. If Gmail already has it, turn on Show in IMAP for it: Settings, Labels.", "description": "Gmail did not create the label $1. If Gmail already has it, turn on Show in IMAP for it: Settings, Labels."},
+  "gmail_label_offline": {"message": "Connect to the internet to change Gmail labels.", "description": "Connect to the internet to change Gmail labels."},
+  "gmail_label_all_mail": {"message": "To remove Gmail labels, turn on Show in IMAP for All Mail in Gmail: Settings, Labels.", "description": "To remove Gmail labels, turn on Show in IMAP for All Mail in Gmail: Settings, Labels."},
+  "gmail_label_missing_messages": {"message": "Some messages are no longer available. Check their labels and try again.", "description": "Some messages are no longer available. Check their labels and try again."},
+  "gmail_label_sublabels": {"message": "“$1” has sublabels in Gmail. Move or remove them first.", "description": "“$1” has sublabels in Gmail. Move or remove them first."},
+  "gmail_label_remove": {"message": "Remove “$1”, also in Gmail? Emails will be kept.", "description": "Remove “$1”, also in Gmail? Emails will be kept."}
 }

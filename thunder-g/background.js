@@ -15,9 +15,9 @@ async function startThunderG() {
   let previewTrimming=null,inPlaceSearch=false,searchNewestFirst=true,conversationCacheSize=200,conversationPreparation=false;
   let coloredStars=null,dockIconEnabled=false,dockIconPreferences={};
   let googleFontsEnabled = false;
-  let defaultReplyBehavior='reply',gmailShortcuts=false, mouseNavigationHistory=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, inboxDensity = 'native', threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, hideUnavailableDkim = true, relativeHeaderDates = true, inlineReplyEnabled = false, gmailInlineReplyHeader = true, inlineNewMessageEnabled = false;
+  let defaultReplyBehavior='reply',gmailShortcuts=false, mouseNavigationHistory=false, compactConversations=true, searchResultsAsList=true, showColumnHeaders = false, unreadRowContrast = false, inboxDensity = 'native', threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, unifiedLabels=false, gmailLabelFolders=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, independentReader = false, hideTodayPane = false, messagesPerPage = 0, composeAutosave = true, composeAutosaveMinutes = 1, composeAutosaveMode = 'auto', bimiEnabled = false, hideUnavailableDkim = true, relativeHeaderDates = true, inlineReplyEnabled = false, gmailInlineReplyHeader = true, inlineNewMessageEnabled = false;
   try {
-    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,emailMarkupEnabled:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,inboxDensity:'native',threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,gmailFolderIcons:true,gmailContextMenu:true,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,hideUnavailableDkim:true,relativeHeaderDates:true,inlineReplyEnabled:false,gmailInlineReplyHeader:true,inlineNewMessageEnabled:false});
+    const settings = await browser.storage.local.get({googleFontsEnabled:false,defaultReplyBehavior:'reply',inPlaceSearch:false,searchNewestFirst:true,conversationCacheSize:200,conversationPreparation:false,emailMarkupEnabled:false,previewTrimming:null,dockIconPreferences:{},dockIconEnabled:false,coloredStars:null,gmailShortcuts:false,mouseNavigationHistory:false,compactConversations:true,searchResultsAsList:true,showColumnHeaders:false,unreadRowContrast:false,inboxDensity:'native',threadGuides:true,threadExpandArrows:false,personalIndicators:false,gmailLabelIcons:false,unifiedLabels:false,gmailLabelFolders:false,gmailFolderIcons:true,gmailContextMenu:true,showNewMessageSymbol:false,independentReader:false,hideTodayPane:false,messagesPerPage:0,composeAutosave:true,composeAutosaveMinutes:1,composeAutosaveMode:'auto',bimiEnabled:false,hideUnavailableDkim:true,relativeHeaderDates:true,inlineReplyEnabled:false,gmailInlineReplyHeader:true,inlineNewMessageEnabled:false});
     searchResultsAsList=settings.searchResultsAsList!==false;
     inPlaceSearch=settings.inPlaceSearch===true;
     searchNewestFirst=settings.searchNewestFirst!==false;
@@ -31,6 +31,8 @@ async function startThunderG() {
     threadExpandArrows=settings.threadExpandArrows===true;
     personalIndicators=settings.personalIndicators===true;
     gmailLabelIcons=settings.gmailLabelIcons===true;
+    unifiedLabels=settings.unifiedLabels===true;
+    gmailLabelFolders=settings.gmailLabelFolders===true;
     gmailFolderIcons=settings.gmailFolderIcons!==false;
     gmailContextMenu=settings.gmailContextMenu!==false;
     showNewMessageSymbol=settings.showNewMessageSymbol===true;
@@ -70,6 +72,8 @@ async function startThunderG() {
   await browser.inlineLabels.setThreadExpandArrows?.(threadExpandArrows);
   await browser.inlineLabels.setPersonalIndicators?.(personalIndicators);
   await browser.inlineLabels.setGmailLabelIcons?.(gmailLabelIcons);
+  await browser.inlineLabels.setUnifiedLabels?.(unifiedLabels);
+  await browser.inlineLabels.setGmailLabelFolders?.(gmailLabelFolders);
   await browser.inlineLabels.setGmailFolderIcons?.(gmailFolderIcons);
   await browser.inlineLabels.setGmailContextMenu?.(gmailContextMenu);
   await browser.inlineLabels.setShowNewMessageSymbol?.(showNewMessageSymbol);
@@ -107,6 +111,8 @@ async function startThunderG() {
     if(area==='local' && changes.inboxDensity)browser.inlineLabels.setInboxDensity?.(['compact','comfortable'].includes(changes.inboxDensity.newValue)?changes.inboxDensity.newValue:'native')?.catch(console.error);
     if(area==='local' && changes.previewTrimming)browser.inlineLabels.setPreviewTrimming?.(changes.previewTrimming.newValue ?? null)?.catch(console.error);
     if(area==='local' && changes.coloredStars)browser.inlineLabels.setColoredStars?.(changes.coloredStars.newValue ?? null)?.catch(console.error);
+    if(area==='local' && changes.unifiedLabels)browser.inlineLabels.setUnifiedLabels?.(changes.unifiedLabels.newValue===true)?.catch(console.error);
+    if(area==='local' && changes.gmailLabelFolders)browser.inlineLabels.setGmailLabelFolders?.(changes.gmailLabelFolders.newValue===true)?.catch(console.error);
     if(area==='local' && changes.gmailLabelIcons)browser.inlineLabels.setGmailLabelIcons?.(changes.gmailLabelIcons.newValue===true)?.catch(console.error);
     if(area==='local' && changes.gmailFolderIcons)browser.inlineLabels.setGmailFolderIcons?.(changes.gmailFolderIcons.newValue!==false)?.catch(console.error);
     if(area==='local' && changes.gmailContextMenu)browser.inlineLabels.setGmailContextMenu?.(changes.gmailContextMenu.newValue!==false)?.catch(console.error);

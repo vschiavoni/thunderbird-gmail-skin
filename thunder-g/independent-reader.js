@@ -1833,7 +1833,8 @@ function installIndependentReader(win, returnToList) {
   conversation.append(actions);
   function updateActions(){for(const button of buttons)button.disabled=resolving || !frames.has(independentMessageKey(actionHeader || {}))}
   let titleTagSignature=null;
-  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '',chipColors(tag.color, tag.key).foreground]);
+  const tagSignature=tags=>tags.map(tag=>[tag.key,tag.tag,tag.color || '',chipColors(tag.color, tag.key).foreground,tag.assigned,tag.gmail?.folder?.URI]);
+  const linkLabel=(node,tag)=>tag.assigned===false?bindUnifiedLabelNavigation(node,tag,win):bindLabelNavigation(node,tag,win);
   function refreshTags(){
     if(typeof deferLabelRefresh==='function' && deferLabelRefresh(refreshTags))return;
     return preserveVisibleMessage(drawTags);
@@ -1844,10 +1845,14 @@ function installIndependentReader(win, returnToList) {
     // Snapshot label metadata once for this refresh, never cache assignments
     // across notifications. Each message renderer shares the same intersection.
     const definitions=typeof assignedTags==='function'?MailServices.tags.getAllTags():[];
-    const groups=currentHeaders.map(header=>typeof assignedTags==='function'?assignedTags(header,definitions):[]);
+    const unified=typeof thunderGUnifiedLabels!=='undefined' && thunderGUnifiedLabels,equivalents=unified?labelEquivalents(definitions):null;
+    const groups=currentHeaders.map(header=>typeof assignedTags!=='function'?[]:unified?displayedLabels(header,definitions,equivalents):assignedTags(header,definitions));
     const byHeader=new Map(currentHeaders.map((header,index)=>[header,groups[index]]));
     const common=commonLabelKeys(groups),tags=new Map();
-    for(const group of groups)for(const tag of group)tags.set(tag.key,tag);
+    for(const group of groups)for(const tag of group){
+      const known=tags.get(tag.key);
+      tags.set(tag.key,known && (known.gmail || tag.gmail)?{...known,assigned:known.assigned!==false || tag.assigned!==false,gmail:known.gmail || tag.gmail}:tag);
+    }
     for(const render of tagRenderers)render(byHeader,common);
     const inbox=independentInboxFolder(currentHeaders,Ci.nsMsgFolderFlags,removedInboxMessages);
     let level=0;
@@ -1912,7 +1917,8 @@ function installIndependentReader(win, returnToList) {
       const chip=text('span','tag',''),colors=chipColors(tag.color, tag.key);chip.append(text('span','tag-label',tag.tag));
       chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
       chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);
-      chip.title=tag.tag;bindLabelNavigation(chip,tag,win);
+      chip.title=tag.tag;linkLabel(chip,tag);
+      if(tag.gmail && !currentHeaders.some(header=>thunderGUnifiedLabels?.canEdit(header.folder))){titleTags.append(chip);continue;}
       const remove=text('button','tag-remove','×');remove.type='button';
       remove.title=`Remove ${tag.tag} from this conversation`;remove.setAttribute('aria-label',remove.title);
       remove.addEventListener('click',event=>{
@@ -2223,7 +2229,8 @@ function installIndependentReader(win, returnToList) {
       for(const tag of tags){
         const chip=text('span','tag',''),label=text('span','tag-label',tag.tag),colors=chipColors(tag.color, tag.key);
         chip.style.backgroundColor=colors.background;chip.style.color=colors.foreground;
-      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);bindLabelNavigation(label,tag,win);
+      chip.style.setProperty('--gm-chip-bg',colors.background);chip.style.setProperty('--gm-chip-fg',colors.foreground);linkLabel(label,tag);
+        if(tag.gmail && !thunderGUnifiedLabels?.canEdit(header.folder)){chip.append(label);messageTags.append(chip);continue;}
         const remove=text('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`Remove ${tag.tag} from this message`);
         remove.addEventListener('click',event=>{
           event.preventDefault();event.stopPropagation();if(closed || token!==ticket)return;
@@ -2843,7 +2850,8 @@ function installIndependentReader(win, returnToList) {
     }
     const tag=tags[number-1];if(!tag)return;
     const keys=(header.getStringProperty('keywords') || '').split(/\s+/);
-    setMessageTag(header,tag.key,!(keys.includes(tag.key) || tag.key===`$label${header.label}`));
+    setMessageTag(header,tag.key,!(keys.includes(tag.key) || tag.key===`$label${header.label}` ||
+      (typeof hasGmailLabel==='function' && hasGmailLabel(header,tag))));
   }
   return {
     zoom: zoomConversation,

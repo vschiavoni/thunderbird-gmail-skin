@@ -2608,5 +2608,14 @@
   "conversation_attachment_mark": {
     "message": "Contiene un allegato",
     "description": "Has attachment"
-  }
+  },
+  "unified_labels": {"message": "Usa le etichette di Gmail", "description": "Use Gmail labels"},
+  "unified_labels_help": {"message": "Mostra sotto Etichette quelle dei tuoi account Gmail, una volta per nome. Ciò che cambi qui cambia anche in Gmail.", "description": "Shows the labels of your Gmail accounts under Labels, once per name. What you change here changes in Gmail too."},
+  "gmail_label_refused": {"message": "Gmail non ha accettato la modifica dell'etichetta.", "description": "Gmail did not accept the label change."},
+  "gmail_label_not_created": {"message": "Gmail non ha creato l'etichetta $1. Se in Gmail esiste già, attiva per lei Mostra in IMAP: Impostazioni, Etichette.", "description": "Gmail did not create the label $1. If Gmail already has it, turn on Show in IMAP for it: Settings, Labels."},
+  "gmail_label_offline": {"message": "Collegati a internet per modificare le etichette Gmail.", "description": "Connect to the internet to change Gmail labels."},
+  "gmail_label_all_mail": {"message": "Per togliere le etichette Gmail, attiva Mostra in IMAP per Tutti i messaggi in Gmail: Impostazioni, Etichette.", "description": "To remove Gmail labels, turn on Show in IMAP for All Mail in Gmail: Settings, Labels."},
+  "gmail_label_missing_messages": {"message": "Alcuni messaggi non sono più disponibili. Controlla le loro etichette e riprova.", "description": "Some messages are no longer available. Check their labels and try again."},
+  "gmail_label_sublabels": {"message": "«$1» contiene sottoetichette in Gmail. Prima spostale o eliminale.", "description": "“$1” has sublabels in Gmail. Move or remove them first."},
+  "gmail_label_remove": {"message": "Eliminare «$1», anche in Gmail? Le email verranno conservate.", "description": "Remove “$1”, also in Gmail? Emails will be kept."}
 }

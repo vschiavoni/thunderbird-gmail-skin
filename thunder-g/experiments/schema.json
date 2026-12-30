@@ -377,6 +377,28 @@
         ]
       },
       {
+        "name": "setUnifiedLabels",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "setGmailLabelFolders",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "setGmailLabelIcons",
         "type": "function",
         "async": true,

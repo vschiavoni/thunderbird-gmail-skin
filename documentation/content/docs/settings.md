@@ -81,6 +81,9 @@ and reduced-motion preference.
   starred flag and the extra Thunder-G marker property are separate; another
   client may show only the flag.
 - **Show new-message symbol** (off): show the client's golden new-mail indicator.
+- **Use Gmail labels** (off): show the labels of Gmail accounts under Labels with your
+  own, once per name, and change them there too. See
+  [Gmail labels](../guides/labels-workflow.md#see-gmail-labels-beside-your-own).
 - **Use Gmail-style label icons** (off): filled shapes using native label colors.
 - **Personal level indicators** (off): `›` for mail addressed to you and others,
   `»` for mail addressed only to you, based on configured identities and To/Cc headers; List-ID mailing-list messages

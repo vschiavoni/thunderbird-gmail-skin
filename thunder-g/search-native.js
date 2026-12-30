@@ -28,6 +28,8 @@ function gmailLabelKeys(value, tags) {
   };
   return new Set(tags.filter(tag=>{
     const path=tag.tag.toLowerCase();
+    // A leading slash names one exact path, without its descendants.
+    if(needle.startsWith('/') && parts.length===1)return path===needle.slice(1) || path===needle;
     // A parent query includes all descendants, without assigning the parent
     // tag or matching similarly named siblings. Explicit globs keep their
     // existing anchored path/leaf semantics.
@@ -37,6 +39,18 @@ function gmailLabelKeys(value, tags) {
   }).map(tag=>tag.key));
 }
 
+// The same rules for the labels of a Gmail account, when they are shown.
+function gmailUnifiedLabelMatch(value) {
+  const service=typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+  if(!service)return ()=>false;
+  const known=new Map();
+  return header=>service.labelsFor(header).some(({path})=>{
+    if(!known.has(path))known.set(path,gmailLabelKeys(value,[{key:path,tag:path}]).size>0);
+    return known.get(path);
+  });
+}
+// One label chosen in the sidebar or from a chip, not a typed search.
+function isGmailLabelView(ast) {return ast.type==='atom' && ast.field==='label' && ast.value.startsWith('/');}
 function compileGmailMetadataMatch(ast, context) {
   if (ast.type === 'not') {const child=compileGmailMetadataMatch(ast.child,context);return header=>!child(header);}
   if (ast.type === 'and' || ast.type === 'or') {
@@ -44,10 +58,10 @@ function compileGmailMetadataMatch(ast, context) {
     return ast.type === 'and' ? header=>children.every(match=>match(header)) : header=>children.some(match=>match(header));
   }
   if (ast.field === 'label') {
-    const keys=gmailLabelKeys(ast.value,context.tags);
+    const keys=gmailLabelKeys(ast.value,context.tags),unified=gmailUnifiedLabelMatch(ast.value);
     return header=>{
       if(header.label && keys.has('$label'+header.label))return true;
-      return (header.getStringProperty('keywords') || '').split(/\s+/).some(key=>keys.has(key));
+      return (header.getStringProperty('keywords') || '').split(/\s+/).some(key=>keys.has(key)) || unified(header);
     };
   }
   return header=>gmailMetadataMatch(ast,header,context);
@@ -67,7 +81,7 @@ function gmailMetadataMatch(atom,header,context) {
   if(field==='label'){
     const keys=gmailLabelKeys(value,context.tags);
     return (header.label && keys.has('$label'+header.label)) ||
-      (header.getStringProperty('keywords') || '').split(/\s+/).some(key=>keys.has(key));
+      (header.getStringProperty('keywords') || '').split(/\s+/).some(key=>keys.has(key)) || gmailUnifiedLabelMatch(value)(header);
   }
   if(field==='is')return needle==='starred'?header.isFlagged:needle==='read'?header.isRead:!header.isRead;
   if(field==='in')return gmailFolderMatches(header.folder,needle,context.flags);
@@ -75,7 +89,8 @@ function gmailMetadataMatch(atom,header,context) {
     if(needle==='attachment')return !!(header.flags & context.attachmentFlag);
     const keys=header.getStringProperty('keywords').split(' ');
     if(needle==='userlabels' || needle==='nouserlabels'){
-      const any=context.tags.some(tag=>keys.includes(tag.key) || (header.label && tag.key==='$label'+header.label));
+      const any=context.tags.some(tag=>keys.includes(tag.key) || (header.label && tag.key==='$label'+header.label)) ||
+        (typeof thunderGUnifiedLabels!=='undefined' && thunderGUnifiedLabels?.labelsFor(header).length>0);
       return needle==='userlabels'?any:!any;
     }
     return header.isFlagged && (header.getStringProperty('thundergStarMarker') || 'yellow-star')===needle;
@@ -90,14 +105,17 @@ function createGmailSearchView(query,ast,environment) {
   const {folders,searchAtom,searchAll,attachmentNames,yieldControl,sort}=environment;
   let generation=0,listener=null,complete=null,controller=null;
   const headers=new Map(),progressListeners=new Set();
+  // The list that is open, to add what is found after the search has ended.
+  let shown=null,again=false;
   let searching=false;
   function progress(value){searching=value;for(const notify of progressListeners)notify(value)}
   function finish(status=0){
     const target=listener,callback=complete;
     listener=null;complete=null;
     target?.onSearchDone(status);callback?.();progress(false);
+    if(again)api.refresh();
   }
-  return {
+  const api={
     customColumns:[],defaultSort:sort,
     subscribeProgress(notify){progressListeners.add(notify);notify(searching);return ()=>progressListeners.delete(notify)},
     getDefaultSetting(){return undefined},
@@ -110,7 +128,7 @@ function createGmailSearchView(query,ast,environment) {
       const revision=++generation;
       controller=new environment.AbortController();
       const signal=controller.signal;
-      listener=target;complete=callback;headers.clear();
+      listener=shown=target;complete=callback;headers.clear();
       target.onNewSearch();progress(true);
       const current=()=>revision===generation && !signal.aborted;
       (async()=>{
@@ -118,7 +136,7 @@ function createGmailSearchView(query,ast,environment) {
         if (environment.searchCombined && atoms.every(atom=>!['text','filename'].includes(atom.field))) {
           const publish=header=>{
             if(!current())return;
-            const key=gmailSearchKey(header);if(headers.has(key))return;
+            const key=gmailSearchKey(header);if(headers.has(key) || environment.skip?.(header))return;
             headers.set(key,header);listener.onSearchHit(header,header.folder);
           };
           const hits=await environment.searchCombined(ast,folders,signal,publish);
@@ -182,8 +200,27 @@ function createGmailSearchView(query,ast,environment) {
         environment.reportError(error);finish(environment.failureCode);
       });
     },
-    abortSearch(){generation++;controller?.abort();controller=null;headers.clear();finish();environment.onStop?.(this);},
+    // Add the messages that match only now, without disturbing the list. A
+    // message that no longer matches stays until the view is opened again.
+    async refresh(){
+      if(!shown || !environment.searchCombined)return;
+      if(searching){again=true;return;}
+      again=false;
+      const target=shown,revision=generation,signal=controller.signal,current=()=>revision===generation && !signal.aborted;
+      const add=header=>{
+        const key=gmailSearchKey(header);
+        if(!current() || headers.has(key) || environment.skip?.(header))return;
+        headers.set(key,header);target.onSearchHit(header,header.folder);
+      };
+      progress(true);
+      try{for(const header of await environment.searchCombined(ast,folders,signal,add) || [])add(header);}
+      catch(error){console.warn('Thunder-G label view:',error);}
+      if(!current())return;
+      progress(false);if(again)this.refresh();
+    },
+    abortSearch(){generation++;shown=null;again=false;controller?.abort();controller=null;headers.clear();finish();environment.onStop?.(this);},
   };
+  return api;
 }
 
 // Experimental presentation adapter: reuse the native list, never copy mail.
@@ -213,7 +250,10 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
         }
       } finally { restoring = false; }
     }
+    announce();
   }
+  // The sidebar marks the label that is open.
+  function announce(){if(pane.CustomEvent)pane.dispatchEvent?.(new pane.CustomEvent('gm-search-view'));}
   function folderSelected() { if (active && !restoring) release(false); }
   tree.addEventListener('select', folderSelected, true);
   function open(view, source) {
@@ -235,10 +275,10 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
     });
     active={...previous,view,source,back,status:null};
     try {
-      pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:'Search · '+source});
+      pane.restoreState({syntheticView:view,folderPaneVisible:true,messagePaneVisible:false,title:view.labelTitle || 'Search · '+source});
       // Synthetic tabs normally disable sidebar navigation; this pane retains it.
       pane.paneLayout.folderPaneSplitter.isDisabled=false;
-      if(replay && back.after){
+      if(replay && back.after && !view.isLabelView){
         const chips=pane.document.createElement('span');
         chips.style.cssText='display:flex;gap:4px;overflow:auto;max-width:32vw';
         for(const {text,remaining} of gmailFilterChips(source)){
@@ -256,6 +296,7 @@ function installInPlaceSearch(pane, beforeSearch = () => {}, onUnload = () => {}
       }
       host.prepend(back);active.status=installGmailSearchStatus(pane);
       pane._gmNavigationHistory?.record();
+      announce();
       return true;
     } catch(error) {release(true);throw error;}
   }
@@ -359,7 +400,8 @@ function installSearchSuggestions(win,bar,mail,recent){
     if(event.type==='focus')addresses=null;
     hide();
     if(event.isComposing || input.selectionStart!==input.value.length || input.value.length>512)return;
-    items=gmailCompletions(input.value,recent,()=>mail.tags.getAllTags().map(t=>t.tag),contacts);
+    items=gmailCompletions(input.value,recent,()=>[...mail.tags.getAllTags().map(t=>t.tag),
+      ...(typeof thunderGUnifiedLabels==='undefined'?[]:thunderGUnifiedLabels?.labels() || []).map(label=>label.path)],contacts);
     if(!items.length)return;
     doc.getElementById('PopupGlodaAutocomplete')?.hidePopup();
     const rect=input.getBoundingClientRect();
@@ -539,8 +581,19 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
       }catch(error){signal.removeEventListener('abort',abort);reject(error);}
     });
   }
+  // Who has a label can arrive from Gmail after its view was opened.
+  const following=new Map();
+  function follow(view){
+    const service=typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+    let timer=null,seen=service?.revision;
+    const stop=service?.subscribe(()=>{
+      if(timer!==null || seen===service.revision)return;
+      timer=win.setTimeout(()=>{timer=null;seen=service.revision;view.refresh();},300);
+    });
+    if(stop)following.set(view,()=>{stop();if(timer!==null)win.clearTimeout(timer);});
+  }
   function run(source, targetPane=null){
-    const ast=parseGmailSearch(source);
+    const ast=parseGmailSearch(source),labelView=isGmailLabelView(ast);
     const includeAll=gmailSearchAtoms(ast).some(atom=>atom.field==='in' &&
       ['anywhere','spam','trash'].includes(atom.value.toLowerCase()));
     const folders=Array.from(mail.accounts.allFolders).filter(folder=>!folder.isServer &&
@@ -553,8 +606,10 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
       AbortController:win.AbortController,folders,searchCombined:nativeSearch,searchAtom:nativeSearch,searchAll:(items,signal,onHit)=>nativeSearch(null,items,signal,onHit),
       attachmentNames,yieldControl:()=>new Promise(resolve=>win.setTimeout(resolve,0)),
       sort:[[interfaces.nsMsgViewSortType.byDate,configuration.newestFirst?.()===false?interfaces.nsMsgViewSortOrder.ascending:interfaces.nsMsgViewSortOrder.descending]],
+      // A label lists each message once, as Gmail does.
+      skip:labelView?header=>typeof thunderGUnifiedLabels!=='undefined' && thunderGUnifiedLabels?.repeated(header):null,
       reportError:report,failureCode:0x80004005,
-      onStart:view=>views.add(view),onStop:view=>views.delete(view),
+      onStart:view=>{views.add(view);if(labelView)follow(view);},onStop:view=>{views.delete(view);following.get(view)?.();following.delete(view);},
     };
     let view=null,notice='';
     const indexedPlan=configuration.enabled?.() && typeof gmailIndexedPlan==='function' ? gmailIndexedPlan(ast) : null;
@@ -600,8 +655,9 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
     view.DEFAULT_COLUMN_STATES=GlodaSyntheticView.prototype.DEFAULT_COLUMN_STATES;
     const getDefault=view.getDefaultSetting;
     view.getDefaultSetting=function(name){return name==='columns'?this.DEFAULT_COLUMN_STATES:getDefault(name)};
+    if(labelView){view.isLabelView=true;view.labelTitle=ast.value.slice(1);}
     views.add(view);
-    if (configuration.enabled?.()) {
+    if (configuration.enabled?.() || (labelView && targetPane)) {
       const pane=targetPane || tabmail.currentAbout3Pane;
       if (pane) {
         let adapter=inPlacePanes.get(pane);
@@ -641,7 +697,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
         node.matches?.('global-search-bar') || node.querySelector?.('global-search-bar'))))watch();
   });
   observer.observe(win.document.documentElement,{childList:true,subtree:true});watch();
-  return {settingsChanged(){if(!configuration.enabled?.())for(const adapter of inPlacePanes.values())adapter.reset();},close(){
+  return {openLabel(source,pane){try{return run(source,pane)===true;}catch(error){report(error);return true;}},settingsChanged(){if(!configuration.enabled?.())for(const adapter of inPlacePanes.values())adapter.reset();},close(){
     closed=true;observer.disconnect();
     for(const adapter of inPlacePanes.values())adapter.close();inPlacePanes.clear();
     for(const [bar,dispose] of searchBars){dispose();bar.removeEventListener('search',search,true);}

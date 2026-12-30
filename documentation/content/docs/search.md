@@ -50,6 +50,8 @@ Thunder-G does not download entire mailboxes to execute a query. Body and attach
 
 Use `label:subtest` to match a label whose final path component is `subtest`, including `test/subtest`. If different parents contain a label with that same leaf name, the short form matches all of them. Use `label:test/subtest` to restrict the search to that exact full path. Matching is case-insensitive and exact: `subtest` does not match `subtesting`, and assigning a child label does not implicitly assign its parent. Ordinary text such as `subtest` without `label:` remains a message-text search.
 
+Start the value with a slash to match one exact path and nothing else: `label:/work` does not match `other/work`. When **Use Gmail labels** is on, `label:` also finds the labels of Gmail accounts.
+
 ### Wildcards in label names
 
 Use `*` in a `label:` value to match zero or more characters, case-insensitively:

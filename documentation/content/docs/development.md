@@ -42,6 +42,10 @@ controllers, including cleanup when windows or the extension close.
 | Embedded writing | `compose.js` |
 | Startup splash and mailbox readiness | `startup.js`; window lifecycle in `experiments/api.js` |
 | Settings and defaults | `options.html`, `options.js`, `background.js`; follow the setter into the experiment |
+| Gmail labels beside tags | `unified-labels.js`; reads local summaries only |
+| Gmail label changes | `unified-label-writes.js`; IMAP COPY to add, MOVE to All Mail to remove, RENAME and DELETE for the label itself; never deletes a message |
+| Gmail label colors | `gmail-label-colors.js`; kept on this computer |
+| Gmail label folders | `gmail-label-folders.js`; hides rows of the native folder tree, changes no folder |
 | Gmail import | `gmail-import.js`, `gmail-import-options.js` and the native adapter in `experiments/api.js` |
 | Label backup and restore | `label-backup.js` (format/planning), `label-backup-native.js` (cached headers/native writes), `label-backup-options.js` (preview and file UI) |
 

@@ -36,10 +36,13 @@ function labelMatchesQuery(name, query) {
 function labelAssignmentState(tag, messages) {
   const count = messages.filter(message => {
     const keys = (message.getStringProperty('keywords') || '').split(/\s+/);
-    return keys.includes(tag.key) || (message.label && tag.key === `$label${message.label}`);
+    return keys.includes(tag.key) || (message.label && tag.key === `$label${message.label}`) ||
+      (typeof hasGmailLabel==='function' && hasGmailLabel(message,tag));
   }).length;
-  return {checked: messages.length > 0 && count === messages.length,
-    mixed: count > 0 && count < messages.length};
+  // Tagged everywhere, but not yet a label in Gmail: selecting it finishes the job.
+  const ready = typeof labelInPlace!=='function' || messages.every(message=>labelInPlace(message,tag));
+  return {checked: messages.length > 0 && count === messages.length && ready,
+    mixed: count > 0 && (count < messages.length || !ready)};
 }
 
 // Conversations includes messages from Sent/Archive that are absent from gDBView.
@@ -238,7 +241,13 @@ function installConversationLabelCommands(win,activeMessage=()=>null) {
   const editing=()=>typeof gmailComposerHasFocus==='function' && gmailComposerHasFocus(win);
   if(typeof commands._toggleMessageTagKey==='function'){
     const original=commands._toggleMessageTagKey;
-    replace('_toggleMessageTagKey',function(...args){if(!editing())return original.apply(this,args);});
+    replace('_toggleMessageTagKey',function(...args){
+      if(editing())return;
+      // Thunderbird only knows the tag: without this, the key could add a label but not remove it.
+      const tag=typeof hasGmailLabel==='function' && thunderGUnifiedLabels?MailServices.tags.getAllTags()[args[0]-1]:null,first=tag && selected()[0];
+      if(first && hasGmailLabel(first,tag))return applyMessageLabels(selected(),tag.key,false,win);
+      return original.apply(this,args);
+    });
   }
   replace('_toggleMessageTag',(key,add)=>{if(!editing())return applyMessageLabels(selected(),key,add,win);});
   replace('_removeAllMessageTags',()=>{
@@ -534,7 +543,16 @@ function applyConversationLabel(messages, key, add, win=null, refresh=null) {
 }
 
 function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResolved=false){
-  const physical = physicalResolved ? messages : conversationPhysicalMessages(messages);
+  const resolved = physicalResolved ? messages : conversationPhysicalMessages(messages);
+  const gmail = typeof gmailLabelEdit==='function' ? gmailLabelEdit(resolved,key,add) : null;
+  // Gmail messages get the label itself. A tag beside it would only be a second
+  // copy that Gmail never shows; one that exists already is removed with it.
+  let physical = gmail && add ? resolved.filter(header=>!gmail.covers(header)) : resolved;
+  if(gmail && !gmail.isTag){
+    if(!add)physical=[];
+    else if(physical.length)key=tagKeyForLabel(gmail.path);
+  }
+  const announce=()=>{if(win?.dispatchEvent && win.CustomEvent)win.dispatchEvent(new win.CustomEvent('gm-labels-written'));};
   function write(headers, adding) {
     const folders = new Map();
     for (const header of headers) {
@@ -547,9 +565,10 @@ function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResol
         else folder.removeKeywordsFromMessages(messages, key);
       }
     });
-    if(headers.length && win?.dispatchEvent && win.CustomEvent)win.dispatchEvent(new win.CustomEvent('gm-labels-written'));
+    if(headers.length)announce();
   }
   if (!win) {
+    if(gmail?.pending)gmail.start().catch(console.error);
     write(physical,add);
     if(!add)for(const header of physical)if(header.label && key===`$label${header.label}`)header.label=0;
     return;
@@ -564,12 +583,22 @@ function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResol
   }
   write(changed,add);
   for (const [header] of legacy) header.label=0;
-  if (!changed.length && !legacy.length) return;
-  const name = MailServices.tags.getAllTags().find(tag=>tag.key===key)?.tag || key;
+  if (!changed.length && !legacy.length && !gmail?.pending) return;
+  if(gmail?.pending){
+    gmail.start().catch(error=>{
+      console.error(error);refresh?.();
+      showConversationActionNotice(win,error.message,null,'',null,true);
+    });
+    announce();
+  }
+  const name = MailServices.tags.getAllTags().find(tag=>tag.key===key)?.tag || gmail?.path || key;
   showConversationLabelNotice(win,name,add,()=>{
     write(changed,!add);
     for (const [header,label] of legacy) header.label=label;
+    const undone=gmail?.pending ? gmail.undo() : null;
+    if(undone)announce();
     refresh?.();
+    return undone;
   });
 }
 
@@ -985,6 +1014,7 @@ function installReadingMode(win) {
     }
     else applyConversationLabel(messages, key, add, win);
   }
+  const pickerLabels=()=>typeof labelDefinitions==='function'?labelDefinitions():MailServices.tags.getAllTags();
   function sameSelection() {
     const selected = win.gDBView?.getSelectedMsgHdrs() || [];
     // A sent draft can disappear from the list or leave a successor selected.
@@ -1042,14 +1072,14 @@ function installReadingMode(win) {
       tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false); return;
     }
     search.disabled = false; gmBindValue(empty, "textContent", () => gmText("No matching labels"));
-    pickerTags = MailServices.tags.getAllTags();
+    pickerTags = pickerLabels();
     returnFocus = doc.activeElement; search.value = ''; renderTags();
     tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false);
   }
   function sentLabelScopeReady(){
     if(closed || !pickerOpen || !active || !useIndependent || pickerConversation!==independent || pickerMessages.length)return;
     const messages=independent?.getMessages();if(!messages?.length)return;
-    pickerMessages=messages;pickerTags=MailServices.tags.getAllTags();search.disabled=false;
+    pickerMessages=messages;pickerTags=pickerLabels();search.disabled=false;
     gmBindValue(empty,'textContent',()=>gmText('No matching labels'));renderTags();search.focus();
   }
   win.addEventListener('gm-conversation-messages-changed',sentLabelScopeReady);
@@ -1082,7 +1112,7 @@ function installReadingMode(win) {
   }
   function renderParents(){
     const previous=parent.value,query=parentSearch.value.trim().normalize('NFC').toLocaleLowerCase();
-    const matches=nestedLabelRows(MailServices.tags.getAllTags()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
+    const matches=nestedLabelRows(pickerLabels()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
     parent.replaceChildren();
     const placeholder=doc.createElement('option');placeholder.value='';placeholder.disabled=true;
     gmBindValue(placeholder,'textContent',()=>gmText(matches.length?'Choose a parent label':'No matching labels'));parent.append(placeholder);
@@ -1104,7 +1134,7 @@ function installReadingMode(win) {
     event.preventDefault();
     if(applyNewLabel && !sameSelection()){error.hidden=false;gmBindValue(error, "textContent", () => gmText("Message selection changed. Close this panel and try again."));return;}
     try {
-      const path=nestedLabelName(newName.value,nest.checked?parent.value:'',MailServices.tags.getAllTags());
+      const path=nestedLabelName(newName.value,nest.checked?parent.value:'',MailServices.tags.getAllTags(),pickerLabels());
       MailServices.tags.addTag(path,'','');
       if(applyNewLabel)applyPickerLabel(MailServices.tags.getKeyForTag(path),true);
       createPopup.hidePopup();
@@ -1702,9 +1732,10 @@ function installReadingMode(win) {
     msgsMoveCopyCompleted(move, messages, destination) {
       const archiveFlag=Ci.nsMsgFolderFlags?.Archive;
       const pending=pendingMailActions.get(win);
-      const confirmed=move && confirmMailMove(win,messages);
-      if(pending && !confirmed)pending.before=null;
-      if(move && !confirmed && !pending && messages?.length && archiveFlag!=null &&
+      const label=move && typeof thunderGUnifiedLabels!=='undefined' && thunderGUnifiedLabels?.writer?.removed(messages);
+      const confirmed=move && !label && confirmMailMove(win,messages);
+      if(pending && !confirmed && !label)pending.before=null;
+      if(move && !label && !confirmed && !pending && messages?.length && archiveFlag!=null &&
           destination?.isSpecialFolder?.(archiveFlag,true) &&
           messages.some(message=>message.folder?.URI===win.gFolder?.URI)){
         showConversationActionNotice(win,messages.length===1?gmText("Message archived"):gmText("$1 messages archived",messages.length));

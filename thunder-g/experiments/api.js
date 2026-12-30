@@ -397,8 +397,8 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
-    const contextMenus = new Map();
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, unifiedLabelRuntime=null, gmailLabelFolders=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    const contextMenus = new Map(), labelFolders = new Set();
     const readers = new Map();
     const tagMenus=new Map();
     const pagedDocuments = new Map(), zoomWindows = new Map();
@@ -589,6 +589,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
       const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
+      const hiddenFolders = installGmailLabelFolders(doc.defaultView,()=>gmailLabelFolders);labelFolders.add(hiddenFolders);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
       doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
@@ -631,7 +632,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-folder-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
+        labelFolders.delete(hiddenFolders);hiddenFolders.close();nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
@@ -724,6 +725,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       // old background may shut down after its replacement has already started.
       snoozeRuntime?.close();
       if (thunderGSnooze === snoozeRuntime) thunderGSnooze=null;
+      if(unifiedLabelRuntime){unifiedLabelRuntime.close();if(thunderGUnifiedLabels===unifiedLabelRuntime)thunderGUnifiedLabels=null;unifiedLabelRuntime=null;}
       gmailImporter?.close(); gmailImporter=null;
       labelBackupController?.close();labelBackupController=null;
       conversationLabelInheritance?.close();conversationLabelInheritance=null;
@@ -835,6 +837,19 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       },
       async setPreviewTrimming(value){previewTrimming=value;for(const controller of documents.values())controller.setPreviewTrimming?.(value);},
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
+      async setUnifiedLabels(enabled){
+        if(closed || (enabled===true)===Boolean(unifiedLabelRuntime))return;
+        unifiedLabelRuntime?.close();
+        unifiedLabelRuntime=enabled===true?createUnifiedLabelService(MailServices,{open:(main,pane,query)=>gmailSearchWindows.get(main)?.openLabel(query,pane)===true}):null;
+        if(unifiedLabelRuntime)unifiedLabelRuntime.writer=createGmailLabelWriter(unifiedLabelRuntime);
+        thunderGUnifiedLabels=unifiedLabelRuntime;
+        const redraw=()=>{
+          for(const doc of documents.keys())doc.defaultView?.dispatchEvent(new doc.defaultView.CustomEvent('gm-labels-written'));
+          for(const reader of readers.values())reader.refreshLabels?.();
+        };
+        unifiedLabelRuntime?.subscribe(redraw);redraw();
+      },
+      async setGmailLabelFolders(enabled){gmailLabelFolders=enabled===true;for(const folders of labelFolders)folders.refresh();},
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
       async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},
       async setGmailContextMenu(enabled){gmailContextMenu=enabled!==false;for(const menu of contextMenus.values())menu.refresh?.();},

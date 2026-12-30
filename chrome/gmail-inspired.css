@@ -197,6 +197,19 @@
     font-weight: 700 !important;
   }
 
+  /* A label that exists only in Gmail is open: the tree still selects the
+   * folder shown before it, so move the highlight. */
+  #folderTree[data-gm-gmail-label-open] li.selected:is([data-mode] li) > .container {
+    background: transparent !important;
+    border-color: transparent !important;
+    color: inherit !important;
+  }
+  #folderTree[data-gm-gmail-label-open] li.selected:is([data-mode] li) > .container > .name { text-decoration: none !important; }
+  #folderTree li[data-tag-key].gm-label-open:not(.selected) > .container {
+    background: light-dark(#e1e3e1, #444746) !important;
+    color: light-dark(#001d35, #f1f3f4) !important;
+  }
+
   #folderTree:focus-visible [data-mode="smart"] li.selected > .container > .name,
   #folderTree:focus-visible li[data-tag-key].selected > .container > .name {
     text-decoration: underline !important;
@@ -218,6 +231,7 @@
     font-weight: 400 !important;
   }
 
+  #folderTree .gm-label-folder-hidden { display: none !important; }
   #folderTree .mode-container {
     border: 0 !important;
     padding-block: 12px 6px !important;

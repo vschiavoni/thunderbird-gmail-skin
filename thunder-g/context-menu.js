@@ -384,6 +384,26 @@ function installGmailContextMenu(win, options = {}) {
     return el;
   }
 
+  // Thunderbird fills this menu from tags alone.
+  function showGmailLabels(tagPopup) {
+    if (typeof thunderGUnifiedLabels==='undefined' || !thunderGUnifiedLabels) return;
+    const headers = selectedHeaders();
+    for (const old of tagPopup.querySelectorAll('[data-gm-gmail-label]')) old.remove();
+    for (const label of labelDefinitions()) {
+      let item = [...tagPopup.querySelectorAll('menuitem[type="checkbox"]')].find(node => (node.value || node.getAttribute('value')) === label.key);
+      if (!item && label.gmail) {
+        item = doc.createXULElement('menuitem');
+        item.setAttribute('type', 'checkbox'); item.setAttribute('value', label.key);
+        item.setAttribute('label', label.tag); item.setAttribute('data-gm-gmail-label', 'true');
+        item.addEventListener('command', event => applyMessageLabels(selectedHeaders(), label.key, event.currentTarget.hasAttribute('checked'), win));
+        tagPopup.append(item);
+      }
+      if (!item || !headers.length) continue;
+      if (headers.every(header => labelInPlace(header, label))) item.setAttribute('checked', 'true');
+      else item.removeAttribute('checked');
+    }
+  }
+
   function keepTagMenuOpen(tagPopup) {
     if (closed || !isEnabled() || !popup.hasAttribute('data-gm-context-menu')) return;
     for (const item of tagPopup.querySelectorAll?.('menuitem[type="checkbox"]') || []) {
@@ -397,6 +417,7 @@ function installGmailContextMenu(win, options = {}) {
     if (event.target !== popup) {
       if (popup.hasAttribute('data-gm-context-menu') &&
           (event.target?.id === 'mailContext-tagpopup' || event.target === tagsMenuEl?.querySelector?.('menupopup'))) {
+        showGmailLabels(event.target);
         keepTagMenuOpen(event.target);
         (win.queueMicrotask || globalThis.queueMicrotask)?.(() => keepTagMenuOpen(event.target));
       }
@@ -569,7 +590,8 @@ function installGmailContextMenu(win, options = {}) {
     else if(target.getAttribute?.('type')==='checkbox' && target.getAttribute('value')){
       event.preventDefault();event.stopImmediatePropagation();
       const key=target.getAttribute('value');
-      const add=!headers.every(h=>assignedTags(h,[{key}]).length);
+      const label=typeof labelDefinitions==='function'?labelDefinitions().find(item=>item.key===key):null;
+      const add=!headers.every(h=>label?labelInPlace(h,label):assignedTags(h,[{key}]).length);
       applyMessageLabels(headers,key,add,win);target.setAttribute('checked',String(add));
     }
   }

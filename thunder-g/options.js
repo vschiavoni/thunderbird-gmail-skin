@@ -224,6 +224,29 @@ if (showNewMessageSymbol) {
   });
 }
 
+const unifiedLabels = document.getElementById('unified-labels');
+if (unifiedLabels) {
+  unifiedLabels.disabled = true;
+  browser.storage.local.get({unifiedLabels:false}).then(settings => {
+    unifiedLabels.checked = settings.unifiedLabels === true;
+    unifiedLabels.disabled = false;
+  }).catch(console.error);
+  browser.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.unifiedLabels) unifiedLabels.checked = changes.unifiedLabels.newValue === true;
+  });
+  unifiedLabels.addEventListener('change', async () => {
+    unifiedLabels.disabled = true;
+    try {
+      await browser.storage.local.set({unifiedLabels:unifiedLabels.checked});
+    } catch (error) {
+      unifiedLabels.checked = !unifiedLabels.checked;
+      console.error(error);
+    } finally {
+      unifiedLabels.disabled = false;
+    }
+  });
+}
+
 const gmailLabelIcons = document.getElementById('gmail-label-icons');
 if (gmailLabelIcons) {
   gmailLabelIcons.disabled = true;
