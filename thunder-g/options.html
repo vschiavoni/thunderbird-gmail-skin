@@ -243,6 +243,14 @@
               <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="gmail-label-icons" value="on"> <span data-i18n="gmail_label_icons_on">Gmail style</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-row mini-label mini-blue"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-label mini-green"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_bills">Bills</span></span><span class="mini-row mini-label mini-red"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_work">Work</span></span></span></label>
             </div>
           </fieldset>
+          <fieldset class="visual-picker" id="inbox-label" aria-describedby="inbox-label-help">
+            <legend data-i18n="inbox_label">Mark emails still in the inbox</legend>
+            <p id="inbox-label-help" data-i18n="inbox_label_help">In labels, searches and All Mail, Inbox appears beside the emails you have not archived yet.</p>
+            <div class="visual-choices">
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="inbox-label" value="off"> <span data-i18n="inbox_label_off">Do not mark</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_travel">Travel</span><span class="mini-row mini-mail"><span data-i18n="mini_mail_kept">Train tickets</span></span><span class="mini-row mini-mail"><span data-i18n="mini_mail_archived">Hotel booking</span></span></span></label>
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="inbox-label" value="on"> <span data-i18n="inbox_label_on">Mark, like Gmail</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_travel">Travel</span><span class="mini-row mini-mail"><span class="mini-chip" data-i18n="mini_inbox">Inbox</span><span data-i18n="mini_mail_kept">Train tickets</span></span><span class="mini-row mini-mail"><span data-i18n="mini_mail_archived">Hotel booking</span></span></span></label>
+            </div>
+          </fieldset>
           <div class="import-export-group" role="region" id="gmail-sync" aria-labelledby="gmail-sync-title">
             <div class="section-heading"><h3 id="gmail-sync-title" data-i18n="gmail_sync_title">Sync with Gmail</h3><p data-i18n="gmail_sync_intro">Keep the labels of Thunder-G and of your Gmail accounts the same. It happens by itself every 15 minutes; use these buttons when you do not want to wait.</p></div>
             <div id="gmail-sync-off" hidden>

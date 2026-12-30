@@ -397,7 +397,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, unifiedLabelRuntime=null, gmailLabelFolders=false, labelColorRuntime=null, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, unifiedLabelRuntime=null, gmailLabelFolders=false, inboxLabel=true, labelColorRuntime=null, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const tagDefinitionObserver={observe(){labelColorRuntime?.changed();}};
     function closeLabelColors(){
       if(!labelColorRuntime)return;
@@ -598,7 +598,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const folderSize=folderSizes.attach(doc.defaultView);
       loadSkin(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-hide-column-headers", !showColumnHeaders);
-      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
+      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs, () => inboxLabel);
       const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
       const hiddenFolders = installGmailLabelFolders(doc.defaultView,()=>gmailLabelFolders);labelFolders.add(hiddenFolders);
@@ -881,6 +881,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         // The background may still be applying the option that was just turned on.
         for(let wait=0;!thunderGLabelColorSync && wait<30;wait++)await new Promise(resolve=>setTimeout(resolve,100));
         return JSON.stringify(thunderGLabelColorSync?await thunderGLabelColorSync.sync({interactive:true,part}):[]);
+      },
+      async setInboxLabel(enabled){
+        inboxLabel=enabled!==false;
+        for(const doc of documents.keys())doc.defaultView?.dispatchEvent(new doc.defaultView.CustomEvent('gm-labels-written'));
       },
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
       async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},

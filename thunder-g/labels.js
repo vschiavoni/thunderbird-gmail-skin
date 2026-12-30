@@ -39,7 +39,22 @@ function chipColors(color, key) {
   };
 }
 
-function installInlineLabels(window = globalThis.window, MailServices = globalThis.MailServices, labelPrefs = null) {
+// The inbox a message is still in, or null once it is archived.
+function inboxHolding(header) {
+  const folder=header?.folder,flag=typeof Ci==='undefined'?null:Ci.nsMsgFolderFlags?.Inbox;
+  if(!folder || !flag)return null;
+  if(folder.isSpecialFolder?.(flag,false))return folder;
+  // Gmail lists one message in several folders, such as All Mail and its labels.
+  const server=folder.server;let gmail=server?.isGMailServer;
+  if(gmail===undefined)try{gmail=server.QueryInterface(Ci.nsIImapIncomingServer).isGMailServer;}catch(_){return null;}
+  if(!gmail || !header.messageId)return null;
+  try{
+    const inbox=server.rootFolder.getFolderWithFlags(flag);
+    return inbox?.msgDatabase?.getMsgHdrForMessageID(header.messageId)?inbox:null;
+  }catch(_){return null;/* Not downloaded yet. */}
+}
+
+function installInlineLabels(window = globalThis.window, MailServices = globalThis.MailServices, labelPrefs = null, showInbox = () => false) {
   const doc = window.document;
   let disposed = false;
   let prototype, original, wrapped;
@@ -125,6 +140,29 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       for(const label of service.labelsFor(message))found.set(label.name,label);
     return [...found.values()];
   }
+  // Like Gmail, say what is still in the inbox, everywhere but in the inbox.
+  function inboxOfRow(header,index){
+    if(!showInbox() || window.gFolder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false))return null;
+    const view=window.gDBView,closedThread=view.isContainer?.(index) && !view.isContainerOpen?.(index);
+    for(const message of closedThread?[header,...nativeThreadMessages(view,index)]:[header]){
+      const inbox=inboxHolding(message);if(inbox)return inbox;
+    }
+    return null;
+  }
+  // The label whose messages are listed: its own name on every row says nothing.
+  function openLabelKey(){
+    const query=window._gmSearchHistory?.query;
+    if(query==null)return folderTree?.selectedRow?.dataset?.tagKey;
+    // A label that exists only in Gmail opens as a search for its exact path.
+    const path=query.match(/^label:"\/((?:[^"\\]|\\.)*)"$/)?.[1];
+    return path===undefined?undefined:'gmail:'+unifiedLabelKey(path.replace(/\\(.)/g,'$1'));
+  }
+  function openInbox(inbox){
+    const search=window._gmSearchHistory;
+    // Behind a search, the folder it started from is still the selected one.
+    if(search?.query!=null && folderTree?.selectedRow?.uri===inbox.URI)search.reset();
+    else openConversationInbox(window,inbox);
+  }
   function render(row) {
     const line = row.querySelector(".subject-line");
     if (!line) return;
@@ -135,10 +173,11 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
       const header = window.gDBView?.getMsgHdrAt(row.index);
       if (!header) {existing?.remove();return;}
       const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
-      const activeKey=folderTree?.selectedRow?.dataset?.tagKey;
+      const activeKey=openLabelKey();
       const previous=rendered.get(row);
       const gmail=gmailRowLabels(header,row.index),gmailSignature=gmail.length?JSON.stringify([window.gFolder?.URI,gmail.map(label=>[label.name,label.folder?.URI,gmailLabelColor(unifiedLabelKey(label.path)),labelForeground(gmailLabelColor(unifiedLabelKey(label.path)),'gmail:'+unifiedLabelKey(label.path))])]):'';
-      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.gmailSignature===gmailSignature)return;
+      const inbox=inboxOfRow(header,row.index),inboxURI=inbox?.URI;
+      if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.gmailSignature===gmailSignature && previous.inboxURI===inboxURI)return;
       const keys=new Set(keywords.split(/\s+/));
       if(legacy)keys.add(`$label${legacy}`);
       if(activeKey)keys.delete(activeKey);
@@ -151,19 +190,30 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
         labels=mergeMessageLabels(labels,gmail,equivalents ||= labelEquivalents(tags))
           .filter(label=>label.key!==activeKey && !hiddenLabels.has(label.key) && label.gmail?.folder?.URI!==(window.gFolder?.URI || ''));
       }
-      const signature=JSON.stringify(labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key),tag.assigned,tag.gmail?.folder?.URI]));
-      rendered.set(row,{revision,activeKey,keywords,legacy,gmailSignature,signature});
+      const signature=JSON.stringify([inboxURI,labels.map(tag=>[tag.key,tag.tag,tag.color,labelForeground(tag.color,tag.key),tag.assigned,tag.gmail?.folder?.URI])]);
+      rendered.set(row,{revision,activeKey,keywords,legacy,gmailSignature,inboxURI,signature});
       if(existing && previous?.signature===signature)return;
+      if(inbox)labels=[{inbox},...labels];
     } catch (_) {existing?.remove();return;}
     if (!labels.length) {existing?.remove();return;}
     existing?.remove();
     const container = doc.createElement("span");
     container.className = "gm-inline-labels";
-    gmBindAttribute(container, "aria-label", () => gmText("Labels: $1", labels.map(tag => tag.tag).join(", ")));
-    container.title = labels.map(tag => tag.tag).join(", ");
+    const names = () => labels.map(tag => tag.inbox ? gmText("Inbox") : tag.tag).join(", ");
+    gmBindAttribute(container, "aria-label", () => gmText("Labels: $1", names()));
+    container.title = names();
     for (const tag of labels) {
       const chip = doc.createElement("span");
       chip.className = "gm-inline-label";
+      if (tag.inbox) {
+        gmBindValue(chip, "textContent", () => gmText("Inbox"));
+        bindLabelNavigation(chip, {key:"gm-inbox", tag:gmText("Inbox")}, window, () => openInbox(tag.inbox));
+        gmBindValue(chip, "title", () => gmText("Open Inbox"));
+        chip.style.setProperty("--gm-chip-bg", "light-dark(#e0e3e1, #444746)");
+        chip.style.setProperty("--gm-chip-fg", "light-dark(#444746, #e0e3e1)");
+        container.append(chip);
+        continue;
+      }
       chip.textContent = tag.tag;
       chip.title = tag.tag;
       if(tag.assigned===false)bindUnifiedLabelNavigation(chip,tag,window);else bindLabelNavigation(chip,tag,window);
@@ -183,6 +233,17 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   };
   window.addEventListener("folderURIChanged",refresh);
   window.addEventListener("gm-labels-written",refresh);
+  window.addEventListener("gm-search-view",refresh);
+  // Archiving, or moving back to the inbox, changes rows of other lists too.
+  let inboxTimer=null;
+  function inboxChanged(folder){
+    if(inboxTimer!==null || !showInbox() || !folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false))return;
+    inboxTimer=window.setTimeout(()=>{inboxTimer=null;refresh();},50);
+  }
+  const inboxListener={msgAdded(header){inboxChanged(header?.folder);},msgsDeleted(headers){inboxChanged(Array.from(headers || [])[0]?.folder);},
+    msgsMoveCopyCompleted(_move,headers,destination){inboxChanged(Array.from(headers || [])[0]?.folder);inboxChanged(destination);}};
+  const folderEvents=typeof Ci==='undefined'?null:Ci.nsIMsgFolderNotificationService;
+  if(folderEvents)MailServices.mfn?.addListener?.(inboxListener,folderEvents.msgAdded|folderEvents.msgsDeleted|folderEvents.msgsMoveCopyCompleted);
   window.customElements.whenDefined("thread-row").then(() => {
     if (disposed) return;
     prototype = window.customElements.get("thread-row").prototype;
@@ -204,6 +265,9 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     for (const node of doc.querySelectorAll(".gm-inline-labels")) node.remove();
     window.removeEventListener("folderURIChanged",refresh);
     window.removeEventListener("gm-labels-written",refresh);
+    window.removeEventListener("gm-search-view",refresh);
+    if(folderEvents)MailServices.mfn?.removeListener?.(inboxListener);
+    if(inboxTimer!==null)window.clearTimeout(inboxTimer);
     window.removeEventListener("unload", close);
   }
   window.addEventListener("unload", close, { once: true });

@@ -126,6 +126,9 @@ until it is reopened and online. This does not activate Gmail's native snooze.
 - **Where Gmail labels appear in the sidebar**: only under Labels (default), or also as
   folders below each account. Pictures show both; see
   [Labels as folders](../guides/labels-workflow.md#labels-as-folders).
+- **Mark emails still in the inbox** (on): show **Inbox** beside messages you have not
+  archived yet when they are listed in a label, a search or All Mail. Select it to open
+  the inbox. It never appears in the inbox itself.
 - **Label icons**: Thunderbird style (default) or Gmail style, filled shapes using each
   label's color.
 

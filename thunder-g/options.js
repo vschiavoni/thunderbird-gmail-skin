@@ -248,14 +248,14 @@ if (unifiedLabels) {
 }
 
 // Two pictures to choose from, saved as an on/off option.
-function visualPicker(id, setting) {
+function visualPicker(id, setting, initial = false) {
   const picker = document.getElementById(id);
   if (!picker?.querySelectorAll) return null;
   const choices = [...picker.querySelectorAll('input[type="radio"]')];
   const show = on => { for (const choice of choices) choice.checked = (choice.value === 'on') === on; };
   let saved = false;
   picker.disabled = true;
-  browser.storage.local.get({[setting]:false}).then(settings => { show(saved = settings[setting] === true); }).catch(console.error);
+  browser.storage.local.get({[setting]:initial}).then(settings => { show(saved = settings[setting] === true); }).catch(console.error);
   picker.addEventListener('change', async event => {
     const on = event.target.value === 'on';
     try {
@@ -271,6 +271,8 @@ function visualPicker(id, setting) {
 }
 const gmailLabelIcons = visualPicker('gmail-label-icons', 'gmailLabelIcons');
 if (gmailLabelIcons) gmailLabelIcons.disabled = false;
+const inboxLabel = visualPicker('inbox-label', 'inboxLabel', true);
+if (inboxLabel) inboxLabel.disabled = false;
 const gmailLabelFolders = visualPicker('gmail-label-folders', 'gmailLabelFolders');
 if (gmailLabelFolders) {
   // Without Gmail labels, folders are the only way to show them.

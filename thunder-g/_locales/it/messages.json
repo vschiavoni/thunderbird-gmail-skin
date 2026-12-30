@@ -2665,5 +2665,11 @@
   "gmail_sync_account": {"message": "Account", "description": "Account"},
   "gmail_label_copy_one": {"message": "Copia $1 etichetta in Gmail", "description": "Copy $1 label to Gmail"},
   "gmail_label_copy_many": {"message": "Copia $1 etichette in Gmail", "description": "Copy $1 labels to Gmail"},
-  "gmail_sync_never": {"message": "Non ancora sincronizzate", "description": "Not synced yet"}
+  "gmail_sync_never": {"message": "Non ancora sincronizzate", "description": "Not synced yet"},
+  "inbox_label": {"message": "Segna le email ancora in Posta in arrivo", "description": "Mark emails still in the inbox"},
+  "inbox_label_help": {"message": "Nelle etichette, nelle ricerche e in Tutti i messaggi, accanto alle email non ancora archiviate compare Posta in arrivo.", "description": "In labels, searches and All Mail, Inbox appears beside the emails you have not archived yet."},
+  "inbox_label_off": {"message": "Non segnarle", "description": "Do not mark"},
+  "inbox_label_on": {"message": "Segnale, come Gmail", "description": "Mark, like Gmail"},
+  "mini_mail_kept": {"message": "Biglietti del treno", "description": "Train tickets"},
+  "mini_mail_archived": {"message": "Prenotazione hotel", "description": "Hotel booking"}
 }

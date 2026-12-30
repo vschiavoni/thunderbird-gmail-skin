@@ -276,6 +276,7 @@ nav a[aria-current="page"] {
 .mini-row { display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 10px; border-radius: 6px; }
 .mini-new { background: light-dark(#dfe9fb, #2f405c); }
 .mini-icon { flex: none; display: block; width: 14px; height: 14px; }
+.mini-chip { flex: none; padding: 0 5px; border-radius: 4px; background: light-dark(#e0e3e1, #444746); color: light-dark(#444746, #e0e3e1); font-size: 11px; }
 .mini-label.mini-blue .mini-icon { color: #1e88e5; }
 .mini-label.mini-green .mini-icon { color: #16a766; }
 .mini-label.mini-red .mini-icon { color: #e53935; }
