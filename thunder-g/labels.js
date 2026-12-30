@@ -240,8 +240,9 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     if(inboxTimer!==null || !showInbox() || !folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false))return;
     inboxTimer=window.setTimeout(()=>{inboxTimer=null;refresh();},50);
   }
-  const inboxListener={msgAdded(header){inboxChanged(header?.folder);},msgsDeleted(headers){inboxChanged(Array.from(headers || [])[0]?.folder);},
-    msgsMoveCopyCompleted(_move,headers,destination){inboxChanged(Array.from(headers || [])[0]?.folder);inboxChanged(destination);}};
+  const labelRows=typeof keepArchivedInLabelView==='function' && typeof Ci!=='undefined'?keepArchivedInLabelView(window,MailServices,openLabelKey):null;
+  const inboxListener={msgAdded(header){inboxChanged(header?.folder);if(header)labelRows?.arrived(header);},msgsDeleted(headers){inboxChanged(Array.from(headers || [])[0]?.folder);labelRows?.removed(headers);},
+    msgsMoveCopyCompleted(move,headers,destination){if(move)labelRows?.moved(headers,destination);inboxChanged(Array.from(headers || [])[0]?.folder);inboxChanged(destination);}};
   const folderEvents=typeof Ci==='undefined'?null:Ci.nsIMsgFolderNotificationService;
   if(folderEvents)MailServices.mfn?.addListener?.(inboxListener,folderEvents.msgAdded|folderEvents.msgsDeleted|folderEvents.msgsMoveCopyCompleted);
   window.customElements.whenDefined("thread-row").then(() => {
@@ -268,6 +269,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     window.removeEventListener("gm-search-view",refresh);
     if(folderEvents)MailServices.mfn?.removeListener?.(inboxListener);
     if(inboxTimer!==null)window.clearTimeout(inboxTimer);
+    labelRows?.close();
     window.removeEventListener("unload", close);
   }
   window.addEventListener("unload", close, { once: true });

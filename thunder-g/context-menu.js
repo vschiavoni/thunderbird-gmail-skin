@@ -196,8 +196,10 @@ function runConversationContextAction(win,name,headers,arg,mail=MailServices){
     if(!batches.has(h.folder))batches.set(h.folder,[]);batches.get(h.folder).push(h);
   }
   if(name==='cmd_archive'){
+    const messages=withoutArchivedCopies([...batches.values()].flat());
+    if(!messages.length){showConversationActionNotice(win,gmText('Already archived'));return false;}
     const {MessageArchiver}=ChromeUtils.importESModule('resource:///modules/MessageArchiver.sys.mjs');
-    const archiver=new MessageArchiver();archiver.interactive=true;archiver.archiveMessages([...batches.values()].flat());return true;
+    const archiver=new MessageArchiver();archiver.interactive=true;archiver.archiveMessages(messages);return true;
   }
   if(name==='cmd_deleteMessage' && [...batches.keys()].some(folder=>folder.isSpecialFolder(Ci.nsMsgFolderFlags.Trash,false)) &&
     !win.confirm(gmText('Delete forever')+'?'))return false;

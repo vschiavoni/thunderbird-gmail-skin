@@ -637,3 +637,26 @@ test('archive uses fresh Inbox headers once and skips discovered Sent and Archiv
  assert.equal(archived[1],live[1]);
  assert.equal(notices.length,0);
 });
+
+test('archive never moves a Gmail copy that only stands for a label',async()=>{
+ const {local,win,headers,notices}=feedbackFixture();
+ local.Ci={nsMsgFolderFlags:{Inbox:1}};
+ const folder=headers[0].folder,label={URI:'label',isSpecialFolder:()=>false},archived=[],native=[];
+ folder.isSpecialFolder=flag=>flag===1;folder.getMsgHdr=key=>headers.find(h=>h.messageKey===key);
+ const copy={...headers[0],messageKey:9,messageId:'old',folder:label};label.getMsgHdr=()=>copy;
+ local.archiveHeaders=(_,items)=>archived.push(...items);
+ assert.equal(local.archiveInboxSelection(win,[copy],[copy]),false,'without Gmail labels Thunderbird decides');
+ local.thunderGUnifiedLabels={archived:h=>h.folder===label};
+ await local.archiveInboxSelection(win,[copy],[copy]);
+ assert.equal(archived.length,0);assert.equal(notices.at(-1).text,'Already archived');
+ await local.archiveInboxSelection(win,[headers[0],copy],[headers[0],copy]);
+ assert.deepEqual(archived.map(h=>h.messageKey),[0],'the inbox copy only');
+ // Thunderbird's own key and menu.
+ let selected=[copy];const callbacks={cmd_archive(){native.push(...selected);}};const kept=callbacks.cmd_archive;
+ Object.assign(win,{commandController:{_callbackCommands:callbacks},gDBView:{getSelectedMsgHdrs:()=>selected}});
+ local.resolveSelectedConversations=async(_,items)=>items;
+ const commands=local.installConversationLabelCommands(win);
+ await callbacks.cmd_archive();assert.equal(native.length,0);assert.equal(notices.at(-1).text,'Already archived');
+ selected=[headers[1]];callbacks.cmd_archive();assert.deepEqual(native.map(h=>h.messageKey),[1]);
+ commands.close();assert.equal(callbacks.cmd_archive,kept);
+});

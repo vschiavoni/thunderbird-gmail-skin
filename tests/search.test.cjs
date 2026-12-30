@@ -324,6 +324,8 @@ test('an open view gains the messages that match later, once each and without a 
   await new Promise(done=>view.search(target,done));assert.deepEqual(hits,['a']);
   found.push(m('b'),m('copy'));await view.refresh();await view.refresh();
   assert.deepEqual(hits,['a','b']);assert.deepEqual([target.starts,target.ends],[1,1],'the list is not rebuilt');
+  const extra=m('label');view.include(extra);view.include(extra);assert.deepEqual(hits.splice(2),['label'],'one message can be added directly, once');
+  view.forget(extra);view.include(extra);assert.deepEqual(hits.splice(2),['label']);
   let release;hold=new Promise(done=>release=done);const late=view.refresh();found.push(m('c'));view.abortSearch();release();await late;
   assert.deepEqual(hits,['a','b'],'a closed view gets nothing');
   hold=new Promise(done=>release=done);hits.length=0;const ended=new Promise(done=>view.search(target,done));view.refresh();const before=runs;hold=null;release();await ended;await new Promise(setImmediate);

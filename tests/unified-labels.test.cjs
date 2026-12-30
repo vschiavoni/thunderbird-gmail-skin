@@ -481,3 +481,151 @@ test('folders that only repeat labels are told apart from the others',()=>{
   assert.deepEqual([...f.api.folderURIs()].map(uri=>uri.slice(12)),['Home','Only a parent','Only a parent/Trips']);
   f.api.close();assert.equal(f.api.folderURIs().size,0);
 });
+
+// A stand-in for Thunderbird's list: conversations of headers, open or closed.
+function labelView(scope,{conversations=[],tags=[],openKey='gmail:travel'}={}){
+  const flags={...FLAGS},calls={renewed:0},matching={value:true};
+  function account(key){
+    const server={key},folder=(URI,flag)=>({URI:key+'/'+URI,name:URI,server,held:new Map(),isSpecialFolder:mask=>Boolean(flag & mask)});
+    return Object.assign(server,{inbox:folder('inbox',FLAGS.Inbox),label:folder('label',0),all:folder('all',FLAGS.AllMail),spam:folder('spam',FLAGS.Junk),synced:1});
+  }
+  const one=account('one'),two=account('two');
+  let key=0;const deliver=(folder,messageId)=>{const header={folder,messageId,messageKey:++key,threadParent:0};folder.held.set(messageId,header);return header;};
+  const rows=()=>conversations.flatMap(thread=>thread.open?thread.map((header,at)=>({thread,header,level:at?1:0})):[{thread,header:thread[0],level:0}]);
+  const drop=header=>{for(const thread of conversations){const at=thread.indexOf(header);if(at>=0)thread.splice(at,1);}conversations.splice(0,conversations.length,...conversations.filter(thread=>thread.length));};
+  // Thunderbird opens a conversation that grows from a single message.
+  const hit=header=>{const thread=conversations.find(items=>items[0].folder.server===header.folder.server && items[0].messageId.split('.')[0]===header.messageId.split('.')[0]);if(!thread)conversations.push([header]);else{if(thread.length===1)thread.open=true;thread.push(header);}};
+  const view={get rowCount(){return rows().length;},getMsgHdrAt:row=>rows()[row].header,getLevel:row=>rows()[row].level,isContainer:row=>rows()[row].thread.length>1 && !rows()[row].level,isContainerOpen:row=>Boolean(rows()[row].thread.open),
+    findIndexOfMsgHdr(header){const at=rows().findIndex(row=>row.header===header);return at<0?0xffffffff:at;},getThreadContainingIndex:row=>{const thread=rows()[row]?.thread || [];return {numChildren:thread.length,getChildHdrAt:at=>thread[at]};},
+    QueryInterface(){return this;},onSearchHit:hit,onHdrDeleted:drop};
+  const wrapper={searching:false,search:{session:{MatchHdr:()=>matching.value}}};
+  const jobs=[],win={gDBView:view,gViewWrapper:wrapper,threadTree:{collapseRowAtIndex(row){rows()[row].thread.open=false;}},setTimeout:fn=>jobs.push(fn),clearTimeout(){jobs.length=0;}};
+  const places=server=>[server.inbox,server.label,server.all],gone=new Set();
+  Object.assign(scope,{Ci:{nsMsgFolderFlags:flags},testService:{covers:folder=>[one,two].includes(folder?.server),
+    find:server=>({synced:server.synced,folder:server.label}),header:(folder,id)=>folder.held.get(id) || null,renew(){calls.renewed++;},
+    copies:(server,id)=>places(server).map(folder=>folder.held.get(id)).filter(Boolean),
+    repeated:header=>places(header.folder.server).slice(0,places(header.folder.server).indexOf(header.folder)).some(folder=>folder.held.has(header.messageId)),
+    labelsFor:header=>!gone.has(header.messageId) && (header.folder.server.label.held.has(header.messageId) || header.labelled)?[{path:'Travel'}]:[]}});
+  vm.runInContext(read('inbox.js').match(/function nativeThreadMessages[\s\S]*?\n}\n/)[0]+'thunderGUnifiedLabels=testService',scope);
+  const state={key:openKey},keeper=scope.keepArchivedInLabelView(win,{tags:{getAllTags:()=>tags}},()=>state.key);
+  return {...one,one,two,scope,deliver,drop,hit,keeper,jobs,win,wrapper,state,calls,matching,gone,conversations,
+    leave(headers,target=one.all){headers=[headers].flat();keeper.moved(headers,target);for(const header of headers){header.folder.held.delete(header.messageId);drop(header);}},
+    tick(times=1){while(times-- && jobs.length)jobs.shift()();},
+    show:()=>conversations.map(thread=>(thread.open?'open ':'')+thread.map(header=>header.folder.URI.replace('one/','')+':'+header.messageId).join('+'))};
+}
+
+test('an email archived while its label is open stays in the list, once, also after Undo',()=>{
+  for(const options of [{},{openKey:'t',tags:[tag('t','GMAIL-Labels/Travel')]}]){
+    const conversations=[],f=labelView(load(),{conversations,...options});
+    const first=f.deliver(f.inbox,'a');f.deliver(f.label,'a');f.deliver(f.all,'a');conversations.push([first]);
+    f.leave(first);assert.deepEqual(f.show(),[]);f.tick();assert.deepEqual(f.show(),['label:a'],'the copy of the label takes its place');
+    // Undo: Thunderbird puts the new inbox copy under the old one, out of sight.
+    const again=f.deliver(f.inbox,'a');conversations[0].push(again);f.keeper.arrived(again);f.tick();
+    assert.deepEqual(f.show(),['inbox:a']);assert.equal(f.jobs.length,0);
+    f.leave(again,f.spam);f.tick();assert.deepEqual(f.show(),[],'spam and trash leave the label');
+    // Undo again: the list was told before the message counted as labeled.
+    const back=f.deliver(f.inbox,'a');f.keeper.arrived(back);f.tick();assert.deepEqual(f.show(),['inbox:a']);
+    f.leave(back,{URI:'local/trash',server:{},isSpecialFolder:()=>true});f.tick();assert.deepEqual(f.show(),['label:a'],'the trash of another account takes no label away');
+  }
+});
+
+test('an archived conversation stays open or closed as it was, and other lists are left alone',()=>{
+  const conversations=[],f=labelView(load(),{conversations}),thread=['c.1','c.2','c.3'].map(id=>{f.deliver(f.label,id);return f.deliver(f.inbox,id);});
+  conversations.push([...thread]);
+  // The move is reported while the messages are still in the inbox.
+  f.keeper.moved(thread,f.all);f.tick();assert.equal(f.jobs.length,1,'waits for them to leave');
+  for(const header of thread){f.inbox.held.delete(header.messageId);f.drop(header);}
+  f.tick();assert.deepEqual(f.show(),['label:c.1+label:c.2+label:c.3']);
+  conversations[0].open=true;const back=f.deliver(f.inbox,'c.2');conversations[0].push(back);f.keeper.arrived(back);f.tick();
+  assert.deepEqual(f.show(),['open label:c.1+label:c.3+inbox:c.2'],'one that was open stays open');
+  const other=f.deliver(f.inbox,'x');f.leave(other);f.tick();assert.equal(f.show().length,1,'without the label nothing is added');
+  f.state.key=undefined;f.leave(back);assert.equal(f.jobs.length,0,'no label is open');
+  f.state.key='gmail:travel';const stuck=f.deliver(f.inbox,'c.1');f.keeper.moved([stuck],f.all);f.tick(200);assert.equal(f.jobs.length,0,'does not wait forever');
+  f.keeper.moved([stuck],f.all);f.keeper.close();assert.equal(f.jobs.length,0);
+  for(const count of [1,2]){
+    const list=[],g=labelView(load(),{conversations:list}),pair=['p.1','p.2'].map(id=>{g.deliver(g.label,id);return g.deliver(g.inbox,id);});
+    list.push(Object.assign([...pair],{open:true}));g.leave(pair.slice(0,count));g.tick();
+    assert.match(g.show()[0],/^open /,'open before '+count+' of 2 left');assert.equal(list[0].length,2);
+  }
+});
+
+test('an email archived or deleted on another device waits for what Gmail says about the label',()=>{
+  const conversations=[],f=labelView(load(),{conversations});
+  const [kept,thrown]=['a','b'].map(id=>{f.deliver(f.label,id);const header=f.deliver(f.inbox,id);conversations.push([header]);return header;});
+  for(const header of [kept,thrown]){f.inbox.held.delete(header.messageId);f.drop(header);}
+  f.keeper.removed([kept,thrown]);f.tick(3);assert.equal(f.calls.renewed,1,'asks once');
+  assert.deepEqual(f.show(),[],'the local copy may be out of date');
+  f.label.held.delete('b');f.one.synced++;f.tick();assert.deepEqual(f.show(),['label:a']);assert.equal(f.jobs.length,0);
+  f.keeper.removed([{get folder(){throw Error('gone');}}]);assert.equal(f.jobs.length,0);
+  f.keeper.removed([f.deliver(f.inbox,'a')]);require('node:vm').runInContext('thunderGUnifiedLabels=null',f.scope);f.tick();assert.equal(f.jobs.length,0,'Gmail labels switched off meanwhile');
+});
+
+test('the label’s own copy replaces the one from All Mail when Gmail sends it',()=>{
+  const conversations=[],f=labelView(load(),{conversations}),first=Object.assign(f.deliver(f.inbox,'a'),{labelled:true});
+  Object.assign(f.deliver(f.all,'a'),{labelled:true});conversations.push([first]);
+  f.leave(first);f.tick();assert.deepEqual(f.show(),['all:a']);assert.equal(f.calls.renewed,1);
+  f.keeper.arrived(f.deliver(f.label,'a'));f.tick();assert.deepEqual(f.show(),['label:a']);
+});
+
+test('the same email in two accounts keeps both rows, and filters and loading lists are respected',()=>{
+  const conversations=[],f=labelView(load(),{conversations});
+  const pair=[f.one,f.two].map(server=>{f.deliver(server.label,'a');const header=f.deliver(server.inbox,'a');conversations.push([header]);return header;});
+  f.leave(pair);f.tick();assert.deepEqual(f.show(),['label:a','two/label:a']);
+  const hidden=f.deliver(f.inbox,'h');f.deliver(f.label,'h');f.matching.value=false;
+  f.leave(hidden);f.tick();assert.equal(f.show().length,2,'the Quick Filter hides it');
+  const early=f.deliver(f.inbox,'e');f.deliver(f.label,'e');f.matching.value=true;f.wrapper.searching=true;
+  f.leave(early);f.tick(5);assert.equal(f.show().length,2);assert.equal(f.jobs.length,1);
+  f.hit(f.label.held.get('e'));f.wrapper.searching=false;f.tick();assert.equal(f.show().length,3,'the list found it: not twice');
+});
+
+test('a large archive is followed in steps',()=>{
+  const conversations=[],f=labelView(load(),{conversations});
+  const many=Array.from({length:450},(_,n)=>{f.deliver(f.label,'m'+n);const header=f.deliver(f.inbox,'m'+n);conversations.push([header]);return header;});
+  f.leave(many);f.tick();assert.equal(f.show().length,200);f.tick();f.tick();assert.equal(f.show().length,450);assert.equal(f.jobs.length,0);
+});
+
+test('an email moved to Trash or Spam leaves its labels at once, until it comes back',()=>{
+  const scope=load(),{server,folder}=gmail(),f=service(scope),{server:elsewhere,folder:other}=gmail();
+  const inbox=folder('INBOX',{ids:['a','plain'],flags:FLAGS.Inbox}),home=folder('Home',{ids:['a']}),trash=folder('Trash',{flags:FLAGS.Trash}),foreign=other('Trash',{flags:FLAGS.Trash});
+  for(const where of [inbox,home,trash,foreign])where.isSpecialFolder=mask=>Boolean(where.flags & mask);
+  f.api.labelsFor(header(inbox,'a'));f.run();
+  const names=(where,id='a')=>f.names(header(where,id)),before=f.api.revision;
+  f.hooks.mfn.msgsMoveCopyCompleted(false,[header(inbox,'a')],trash);f.hooks.mfn.msgsMoveCopyCompleted(true,[header(inbox,'a')],inbox);
+  f.hooks.mfn.msgsMoveCopyCompleted(true,[header(inbox,'a')],foreign);assert.deepEqual(names(home),['Home'],'copies, other folders and other accounts change nothing');
+  f.hooks.mfn.msgsMoveCopyCompleted(true,[header(inbox,'plain')],trash);assert.equal(f.api.revision,before,'nothing to count again');
+  f.hooks.mfn.msgsMoveCopyCompleted(true,[header(inbox,'a')],trash);
+  assert.deepEqual(names(home),[],'the label folder still has its copy');assert.deepEqual(names(trash),['Home'],'in Trash the label stays visible');assert.ok(f.api.revision>before);
+  f.hooks.mfn.msgAdded(header(trash,'a'));assert.deepEqual(names(home),[]);
+  f.hooks.mfn.msgAdded(header(inbox,'a'));assert.deepEqual(names(home),['Home'],'Undo');
+  assert.equal(elsewhere.type,'imap');
+});
+
+test('Undo of an archive does not bring back a label that was removed',()=>{
+  const scope=load(),{folder}=gmail(),f=service(scope);
+  const inbox=folder('INBOX',{ids:['a'],flags:FLAGS.Inbox}),all=folder('[Gmail]/All Mail',{ids:['a'],flags:FLAGS.AllMail}),home=folder('Home');
+  // Only the copy in All Mail has Gmail's data, from before the label was removed.
+  const stored={...header(all,'a','Home'),getStringProperty:name=>({'X-GM-LABELS':'Home','X-GM-MSGID':'1'})[name] || ''};
+  all.msgDatabase.getMsgHdrForMessageID=id=>id==='a'?stored:null;
+  f.api.labelsFor(header(inbox,'a'));f.run();f.hooks.load.onFolderEvent(home,'FolderLoaded');f.run();
+  assert.deepEqual(f.names(header(inbox,'a')),[]);
+  f.hooks.mfn.msgAdded(header(inbox,'a'));assert.deepEqual(f.names(header(inbox,'a')),[],'the inbox copy says nothing new about the label');
+  f.hooks.mfn.msgAdded(stored);assert.deepEqual(f.names(header(inbox,'a')),['Home'],'a new list from Gmail does');
+});
+
+test('the copies of a message are those a list may show',()=>{
+  const scope=load(),{server,folder}=gmail(),f=service(scope);
+  const inbox=folder('INBOX',{ids:['a'],flags:FLAGS.Inbox}),all=folder('[Gmail]/All Mail',{ids:['a'],flags:FLAGS.AllMail}),home=folder('Home',{ids:['a']}),trash=folder('Trash',{ids:['a'],flags:FLAGS.Trash});
+  for(const where of [inbox,all,home,trash])where.msgDatabase.getMsgHdrForMessageID=id=>id==='a'?header(where,id):null;
+  f.api.labelsFor(header(inbox,'a'));f.run();
+  assert.deepEqual(list(f.api.copies(server,'a').map(copy=>copy.folder.name)),['INBOX','All Mail','Home']);
+  assert.deepEqual(list(f.api.copies(server,'b')),[]);assert.deepEqual(list(f.api.copies({},'a')),[]);
+  f.api.close();assert.deepEqual(list(f.api.copies(server,'a')),[]);
+});
+
+test('only copies outside the inbox count as archived, and only in Gmail',()=>{
+  const scope=load(),{folder}=gmail(),f=service(scope),plain=gmail({isGMailServer:false});
+  const at=(name,flag=0,make=folder)=>{const where=make(name,{flags:flag});where.isSpecialFolder=mask=>Boolean(flag & mask);return f.api.archived(header(where,'a'));};
+  assert.equal(at('INBOX',FLAGS.Inbox),false);assert.equal(at('Home'),true);assert.equal(at('[Gmail]/All Mail',FLAGS.AllMail),true);
+  for(const [name,flag] of [['Trash',FLAGS.Trash],['Spam',FLAGS.Junk],['Drafts',FLAGS.Drafts],['Thunder-G Snoozed',0]])assert.equal(at(name,flag),false,name);
+  assert.equal(at('Home',0,plain.folder),false);assert.equal(f.api.archived(null),false);
+});

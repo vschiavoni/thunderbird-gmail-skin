@@ -237,7 +237,7 @@ function installConversationLabelCommands(win,activeMessage=()=>null) {
     const header=activeMessage() || (win.document?.documentURI==='about:message' && win.gMessage);
     return header?[header]:Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
   }
-  function replace(name,fn){if(typeof commands[name]!=='function')return;const original=commands[name];commands[name]=fn;saved.set(name,{original,fn});}
+  function replace(name,fn,owner=commands){if(typeof owner?.[name]!=='function')return;const original=owner[name];owner[name]=fn;saved.set(name,{owner,original,fn});}
   const editing=()=>typeof gmailComposerHasFocus==='function' && gmailComposerHasFocus(win);
   if(typeof commands._toggleMessageTagKey==='function'){
     const original=commands._toggleMessageTagKey;
@@ -249,13 +249,20 @@ function installConversationLabelCommands(win,activeMessage=()=>null) {
       return original.apply(this,args);
     });
   }
+  // Thunderbird's own key and menus archive any copy, also one that stands for a label.
+  const archive=commands._callbackCommands?.cmd_archive;
+  replace('cmd_archive',function(...args){
+    const messages=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
+    if(win.parent?.location?.href==='about:3pane' && win.parent!==win || withoutArchivedCopies(messages).length===messages.length)return archive.apply(this,args);
+    return archiveInboxSelection(win,messages);
+  },commands._callbackCommands);
   replace('_toggleMessageTag',(key,add)=>{if(!editing())return applyMessageLabels(selected(),key,add,win);});
   replace('_removeAllMessageTags',()=>{
     if(editing())return;
     const messages=selected();
     for(const tag of MailServices.tags.getAllTags())if(messages.some(header=>assignedTags(header,[tag]).length))applyMessageLabels(messages,tag.key,false,win);
   });
-  return {close(){for(const [name,{original,fn}] of saved)if(commands[name]===fn)commands[name]=original;saved.clear();}};
+  return {close(){for(const [name,{owner,original,fn}] of saved)if(owner[name]===fn)owner[name]=original;saved.clear();}};
 }
 
 // Conversation rendering deduplicates Message-IDs, but Inbox and Sent still
@@ -286,12 +293,17 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
   }
   return [...physical.values()];
 }
+function withoutArchivedCopies(headers){
+  const service=typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+  return service?.archived?headers.filter(h=>!service.archived(h)):headers;
+}
 // A Thunder-G row may span multiple native threads. Dispatch explicit headers
 // so a later selection change cannot redirect the archive to a different row.
 function archiveInboxSelection(win,selected,opened=null,anchor=null){
   const inbox=h=>h.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false);
-  if(!selected.some(inbox))return false;
-  const selection=selected.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
+  const movable=withoutArchivedCopies(selected);
+  if(!selected.some(inbox) && movable.length===selected.length)return false;
+  const selection=movable.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
   const resolved=opened?.length ? opened : resolveSelectedConversations(win,selected,anchor);
   return Promise.resolve(resolved).then(messages=>{
     if(win.closed)return;
@@ -313,6 +325,7 @@ function archiveInboxSelection(win,selected,opened=null,anchor=null){
         throw new Error(gmText('Could not complete the mail action.'));
       return live;
     });
+    if(!headers.length)return showConversationActionNotice(win,gmText('Already archived'));
     return runWithMailFeedback(win,'cmd_archive',headers,()=>archiveHeaders(win,headers));
   }).catch(error=>{
     if(!win.closed)showConversationActionNotice(win,String(error),null,'',null,true);

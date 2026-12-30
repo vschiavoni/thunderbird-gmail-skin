@@ -105,6 +105,7 @@
   "mail_trash": {"message": "Moved to Trash"},
   "mail_moved": {"message": "Messages moved"},
   "mail_undo_failed": {"message": "Could not undo this action."},
+  "mail_already_archived": {"message": "Already archived"},
   "reply_disk": {"message": "Reuse conversation index after restart (experimental)"},
   "reply_disk_help": {"message": "Saves numeric message keys and fingerprints in this profile for up to four folders. Requires a nonzero cache size. Turn off or clear the cache to delete the saved index."},
   "reply_disk_hits": {"message": "Reused $1 saved index entries this session."},

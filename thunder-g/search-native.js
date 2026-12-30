@@ -218,6 +218,13 @@ function createGmailSearchView(query,ast,environment) {
       if(!current())return;
       progress(false);if(again)this.refresh();
     },
+    // Add or drop one message without searching again.
+    include(header){
+      const key=gmailSearchKey(header);
+      if(!shown || headers.has(key))return;
+      headers.set(key,header);shown.onSearchHit(header,header.folder);
+    },
+    forget(header){headers.delete(gmailSearchKey(header));},
     abortSearch(){generation++;shown=null;again=false;controller?.abort();controller=null;headers.clear();finish();environment.onStop?.(this);},
   };
   return api;
