@@ -167,7 +167,7 @@
             <input class="switch" id="new-message-symbol" type="checkbox" role="switch">
           </div>
           <div class="setting-row">
-            <div class="setting-copy"><label for="unified-labels" data-i18n="unified_labels">Use Gmail labels</label><p id="unified-labels-help" data-i18n="unified_labels_help">Shows the labels of your Gmail accounts under Labels, once per name. What you change here changes in Gmail too.</p></div>
+            <div class="setting-copy"><label for="unified-labels" data-i18n="unified_labels">Use Gmail labels</label><p id="unified-labels-help" data-i18n="unified_labels_help">Shows the labels of your Gmail accounts under Labels, once per name and with the same colors. What you change here changes in Gmail too. Thunder-G uses the Google sign-in Thunderbird already has for each account to exchange label names, colors and which emails have them, never the text of your emails.</p></div>
             <input class="switch" id="unified-labels" type="checkbox" role="switch" aria-describedby="unified-labels-help">
           </div>
           <div class="setting-row">
@@ -296,6 +296,36 @@
         <section id="import-export" aria-labelledby="import-export-title">
           <div class="section-heading"><h2 id="import-export-title" data-i18n="import_export_title">Import/Export</h2></div>
           <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/label-backup.md" target="_blank" rel="noopener noreferrer" data-i18n="backup_guide">Back up and restore labels</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/gmail-import.md" target="_blank" rel="noopener noreferrer" data-i18n="gmail_guide">Gmail import guide</a></div>
+          <div class="import-export-group" role="region" id="gmail-sync" aria-labelledby="gmail-sync-title">
+            <div class="section-heading"><h3 id="gmail-sync-title" data-i18n="gmail_sync_title">Sync with Gmail</h3><p data-i18n="gmail_sync_intro">Keep the labels of Thunder-G and of your Gmail accounts the same. It happens by itself every 15 minutes; use these buttons when you do not want to wait.</p></div>
+            <div id="gmail-sync-off" hidden>
+              <p class="notice" data-i18n="gmail_sync_off">Gmail labels are off. When on, Thunder-G uses the Google sign-in Thunderbird already has for each account to exchange label names, colors and which emails have them, never the text of your emails.</p>
+              <div class="gmail-actions"><button id="gmail-sync-enable" type="button" data-i18n="gmail_sync_enable">Use Gmail labels</button></div>
+            </div>
+            <div id="gmail-sync-on" hidden>
+              <div class="setting-row">
+                <div class="setting-copy"><strong data-i18n="gmail_sync_labels_title">Labels</strong><p data-i18n="gmail_sync_labels_help">Gets the labels of each account and the emails that have them.</p><p id="gmail-sync-labels-status" class="gmail-sync-status" role="status"></p></div>
+                <button id="gmail-sync-labels" type="button" data-i18n="gmail_sync_labels">Sync labels</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong data-i18n="gmail_sync_colors_title">Colors</strong><p data-i18n="gmail_sync_colors_help">Goes both ways: the latest choice wins. Gmail has a fixed palette, so it gets the closest color.</p><p id="gmail-sync-colors-status" class="gmail-sync-status" role="status"></p></div>
+                <button id="gmail-sync-colors" type="button" data-i18n="gmail_sync_colors">Sync colors</button>
+              </div>
+              <table id="gmail-sync-accounts" class="gmail-sync-accounts" hidden>
+                <thead><tr><th scope="col" data-i18n="gmail_sync_account">Account</th><th scope="col" data-i18n="gmail_sync_labels_title">Labels</th><th scope="col" data-i18n="gmail_sync_colors_title">Colors</th></tr></thead>
+                <tbody id="gmail-sync-rows"></tbody>
+              </table>
+              <p id="gmail-sync-none" class="section-note" hidden data-i18n="gmail_label_colors_none">No Gmail account found.</p>
+            </div>
+            <div id="gmail-label-copy" role="region" aria-labelledby="gmail-label-copy-title" hidden>
+              <p id="gmail-label-copy-title"><strong data-i18n="gmail_label_copy_title">Labels missing in Gmail</strong></p>
+              <p id="gmail-label-copy-none" class="section-note" hidden></p>
+              <p id="gmail-label-copy-help" class="section-note" data-i18n="gmail_label_copy_help">These labels are on emails of your Gmail accounts, but only in Thunderbird. Copying adds them in Gmail and removes nothing. Tick the ones you want there.</p>
+              <div id="gmail-label-copy-list" class="gmail-label-list"></div>
+              <div id="gmail-label-copy-actions" class="gmail-actions"><button id="gmail-label-copy-run" type="button" disabled>Copy to Gmail</button><button id="gmail-label-copy-all" type="button" data-i18n="select_all_913afff">Select all</button><button id="gmail-label-copy-clear" type="button" data-i18n="select_none_618cfb0">Select none</button></div>
+              <p id="gmail-label-copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
           <div class="import-export-group" role="region" id="label-backup-section" aria-labelledby="label-backup-title">
             <div class="section-heading"><h3 id="label-backup-title" data-i18n="label_backup_title">Back up labels and message assignments</h3><p data-i18n="label_backup_intro">Move your Thunder-G labels to another computer after downloading your mail again.</p></div>
             <p data-i18n="label_backup_contents">One file keeps label names, colors, nesting, visibility and their message assignments. Message text, attachments and account credentials are excluded.</p>

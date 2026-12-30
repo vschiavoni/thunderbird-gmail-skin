@@ -82,7 +82,8 @@ and reduced-motion preference.
   client may show only the flag.
 - **Show new-message symbol** (off): show the client's golden new-mail indicator.
 - **Use Gmail labels** (off): show the labels of Gmail accounts under Labels with your
-  own, once per name, and change them there too. See
+  own, once per name and with the same colors, and change them there too. Uses the Google
+  sign-in of each account; see
   [Gmail labels](../guides/labels-workflow.md#see-gmail-labels-beside-your-own).
 - **Use Gmail-style label icons** (off): filled shapes using native label colors.
 - **Personal level indicators** (off): `›` for mail addressed to you and others,
@@ -182,6 +183,12 @@ An ordinary DKIM Verifier installation does not provide this integration.
 > Logos and missing results are cached for one hour during the session. **Turning this off stops new downloads and restores the usual avatars.**
 
 ## Import/Export
+
+**Sync with Gmail** lists your Gmail accounts, each with how long ago its labels and
+colors were synced, or why they were not. **Sync labels** and
+**Sync colors** do it at once, instead of waiting for the next automatic sync. Below
+them, **Labels missing in Gmail** copies labels you set only in Thunderbird. See
+[Sync labels and colors](../guides/labels-workflow.md#sync-labels-and-colors).
 
 **Back up labels and message assignments** exports one file containing label
 definitions, visibility and assignments to identifiable messages. Choose **Show

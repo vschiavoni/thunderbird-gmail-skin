@@ -105,11 +105,32 @@ summary { width: fit-content; max-width: 100%; padding: 13px 0; color: var(--acc
 #gmail-labels input[type=text], #gmail-labels input[type=password] { display:block; width:100%; max-width:560px; margin:6px 0 14px; padding:8px; font:inherit; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:6px; }
 #gmail-client-file { display:block; margin:6px 0 14px; max-width:100%; }
 .gmail-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-#gmail-labels button { font:inherit; color:var(--accent); background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer; }
-#gmail-labels button:disabled { opacity:.55; cursor:default; }
-#gmail-labels :is(button,input):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+#gmail-labels button, #gmail-sync button { font:inherit; color:var(--accent); background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer; }
+#gmail-labels button:disabled, #gmail-sync button:disabled { opacity:.55; cursor:default; }
+#gmail-labels :is(button,input):focus-visible, #gmail-sync :is(button,input):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .gmail-label-list { max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:6px; }
 .gmail-label-list label { display:flex; align-items:center; gap:8px; min-height:28px; overflow-wrap:anywhere; }
+#gmail-sync button { flex:none; }
+#gmail-sync button[aria-busy=true]::before { content:''; display:inline-block; width:11px; height:11px; margin-inline-end:8px; vertical-align:-1px; border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%; animation:gmail-sync-turn .8s linear infinite; }
+@keyframes gmail-sync-turn { to { transform:rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #gmail-sync button[aria-busy=true]::before { animation-duration:4s; } }
+#gmail-sync .gmail-sync-status { font-size:12px; }
+#gmail-sync .gmail-sync-status:empty { display:none; }
+.gmail-sync-status[data-error], .gmail-sync-accounts [data-kind=error] { color:light-dark(#b3261e,#ffb4ab); }
+.gmail-sync-accounts { width:100%; margin:4px 0 16px; border-collapse:collapse; font-size:13px; }
+.gmail-sync-accounts :is(th,td) { padding:8px 12px 8px 0; border-top:1px solid var(--border); text-align:start; vertical-align:top; overflow-wrap:anywhere; }
+.gmail-sync-accounts thead th { color:var(--muted); font-size:12px; font-weight:500; }
+.gmail-sync-accounts tbody th { font-weight:600; }
+.gmail-sync-mark { display:inline-block; width:1.3em; font-weight:700; }
+.gmail-sync-accounts [data-kind=done] .gmail-sync-mark { color:light-dark(#137333,#81c995); }
+.gmail-sync-accounts [data-kind=waiting] { color:var(--muted); }
+.gmail-sync-accounts small { display:block; padding-inline-start:1.5em; color:var(--muted); font-size:12px; }
+#gmail-sync [hidden] { display:none; }
+#gmail-label-copy { padding-top:10px; border-top:1px solid var(--border); }
+#gmail-label-copy fieldset { margin:0; padding:4px 6px; border:0; min-width:0; }
+#gmail-label-copy legend { padding:4px 0; font-weight:600; }
+#gmail-label-copy label .section-note { margin:0 0 0 auto; text-align:end; }
+#gmail-label-copy-status { white-space:pre-line; }
 .gmail-dry-run { display:flex; align-items:center; gap:8px; margin-top:16px; }
 .gmail-preview-scroll { overflow:auto; max-height:320px; }
 #gmail-preview-table { width:100%; border-collapse:collapse; font-size:.9em; }

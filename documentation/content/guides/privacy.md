@@ -31,6 +31,14 @@ can retain data independently of the extension.
 
 ## Optional network features
 
+### Gmail labels and colors
+
+**Use Gmail labels** is off by default. When on, it uses the Google
+sign-in that Thunderbird already holds for each Gmail account to read and set labels,
+their colors and the messages that have them at `gmail.googleapis.com`. Messages are
+identified by number; their text is not read. Thunder-G does not store or export that
+sign-in.
+
 ### Gmail label import
 
 Opening Preferences alone does not connect to Google. The importer requires an

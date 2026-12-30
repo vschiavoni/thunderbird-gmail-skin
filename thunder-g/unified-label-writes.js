@@ -37,7 +37,21 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
       try{copy.copyMessages(source,headers,target,move,listener,msgWindow(),false);}catch(_){clock.clearTimeout(timer);fail();}
     });
   }
+  // Gmail hides some labels from IMAP. Those are changed through its own service.
+  const hidden=label=>Boolean(label && !label.folder);
+  const parents=path=>{const parts=path.split('/');return parts.slice(1).map((_,index)=>parts.slice(0,index+1).join('/'));};
+  const inside=(path,parent)=>unifiedLabelKey(path).startsWith(unifiedLabelKey(parent)+'/');
+  function remote(){if(!service.remote)throw new Error(gmText("Gmail did not accept the label change."));return service.remote;}
   async function create(server,path){
+    const known=parents(path).some(parent=>hidden(service.find(server,parent)));
+    // Gmail's own service takes any name. As folders, Gmail refuses some or does
+    // not show them to Thunderbird, such as names with emoji.
+    if(known || (service.remote && service.connected(server))){
+      for(const name of [...parents(path),path])if(!service.find(server,name))await remote().create(server,name);
+      const made=service.find(server,path);
+      if(!made)throw new Error(gmText("Gmail did not accept the label change."));
+      return made;
+    }
     let parent=server.rootFolder,made='',label=null;
     for(const part of path.split('/')){
       made=made?made+'/'+part:part;label=service.find(server,made);
@@ -93,7 +107,20 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     online();
     let label=service.find(server,path);
     if(!label && !add){for(const id of ids.keys())settle(id,true);return;}
-    label ||= await create(server,path);
+    if(!label){label=await create(server,path);if(typeof thunderGLabelColorSync!=='undefined')thunderGLabelColorSync?.changed();}
+    // Through Gmail's own service when connected: one request, whatever the name.
+    const listed=service.online(server).find(item=>unifiedLabelKey(item.name)===unifiedLabelKey(label.path));
+    if(hidden(label) || (service.remote && listed)){
+      const known=new Map();
+      for(const [id,folder] of ids){const number=service.number(service.locate(server,id,folder));if(number)known.set(id,number);}
+      try{
+        if(known.size)await remote().assign(server,listed || label,[...known.values()],add);
+        for(const id of known.keys())settle(id,true);
+        ids=new Map([...ids].filter(([id])=>!known.has(id)));
+        if(known.size && label.folder)void update(label.folder);
+      }catch(error){if(hidden(label))throw error;/* Try with the folder below. */}
+      if(hidden(label) || !ids.size)return;
+    }
     const allMail=add?null:service.allMail(server);
     if(!add && !allMail)throw new Error(gmText("To remove Gmail labels, turn on Show in IMAP for All Mail in Gmail: Settings, Labels."));
     const inLabel=id=>service.header(label.folder,id);
@@ -132,6 +159,8 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
         const label=service.find(server,from);if(!label || label.path===to)return;
         const taken=service.find(server,to);
         if(taken && taken!==label)throw new Error(gmText("A label with that path already exists."));
+        const above=parents(to).map(parent=>service.find(server,parent));
+        if(hidden(label) || above.some(hidden)){await remote().rename(server,label.path,to);return;}
         const parts=path=>{const at=path.lastIndexOf('/');return [path.slice(0,Math.max(at,0)),path.slice(at+1)];};
         const join=(parent,name)=>parent?parent+'/'+name:name;
         const [oldParent,oldName]=parts(label.path),[parent,name]=parts(to);
@@ -146,13 +175,16 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
           const above=parts(next)[0],target=above?(service.find(server,above) || await create(server,above)).folder:server.rootFolder;
           await step(path,next,(folder,listener,window)=>imap.moveFolder(folder,target,listener,window));
         };
-        if(unifiedLabelKey(oldParent)===unifiedLabelKey(parent)){await rename(label.path,to);return;}
-        if(oldName===name){await move(label.path,to);return;}
+        const renamed=()=>{if(service.online(server).length)service.setOnline(server,service.online(server).map(item=>
+          unifiedLabelKey(item.name)===unifiedLabelKey(from) || inside(item.name,from)?{...item,name:to+item.name.slice(from.length)}:item));};
+        if(unifiedLabelKey(oldParent)===unifiedLabelKey(parent)){await rename(label.path,to);renamed();return;}
+        if(oldName===name){await move(label.path,to);renamed();return;}
         const between=join(oldParent,name),free=!service.find(server,between);
         const [half,first,second]=free?[between,rename,move]:[join(parent,oldName),move,rename],before=label.path;
         await first(before,half);
         try{await second(half,to);}
         catch(error){await first(half,before).catch(()=>{});throw error;}
+        renamed();
       });
     },
     // Delete a label, never its messages. Thunderbird would delete sublabels too.
@@ -160,9 +192,12 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
       return enqueue(server,async()=>{
         online();
         const label=service.find(server,path);if(!label)return;
+        if(service.online(server).some(item=>inside(item.name,label.path)))throw new Error(gmText("“$1” has sublabels in Gmail. Move or remove them first.",label.path));
+        if(hidden(label)){await remote().erase(server,label);return;}
         const {folder}=label;
         if([...folder.subFolders || []].length || await hasSublabels(server,label.name))throw new Error(gmText("“$1” has sublabels in Gmail. Move or remove them first.",label.path));
         await command((listener,window)=>imap.deleteFolder(folder,listener,window));
+        if(service.online(server).length)service.setOnline(server,service.online(server).filter(item=>unifiedLabelKey(item.name)!==unifiedLabelKey(label.path)));
         // The server is done; forget Thunderbird's local copy of the folder.
         if(service.find(server,path))folder.parent?.propagateDelete(folder,true);
       });
@@ -252,7 +287,7 @@ function createLabelDefinitions(tags,prefs,report=()=>{}){
     },
     setColorForKey(key,color){
       if(!key.startsWith('gmail:')){tags.setColorForKey(key,color);return;}
-      setGmailLabelColor(key.slice(6),color,true,prefs);unified()?.refresh();
+      setGmailLabelColor(key.slice(6),color,true,prefs);unified()?.refresh();thunderGLabelColorSync?.changed();
     },
     // Gmail first: if it refuses, the label stays everywhere.
     deleteKey(key){

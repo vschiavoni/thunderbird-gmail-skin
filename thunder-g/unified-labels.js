@@ -132,6 +132,9 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
   let closed=false,timer=null,work=null,sequence=0;
   // Changes on their way to Gmail, shown before it confirms them.
   const expected=new WeakMap();
+  // Labels read from Gmail itself, by server key. Needed for those without a
+  // folder, which Gmail hides from mail programs: [{id,name,members}].
+  const online=new Map();
   // Counted, not timed: only the order of arrivals and folder updates matters.
   const arrivals=new Map();
   const query=(object,type)=>{try{return type?object?.QueryInterface?.(type) || object:object;}catch(_){return null;}};
@@ -155,10 +158,24 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
     for(let item=folder,depth=0;item && !item.isServer && depth<32;item=item.parent,depth++)path.unshift(item.name);
     return {name,path:path.join('/'),folder};
   }
+  // Add the labels without a folder, instead of those added before.
+  function attachOnline(server,entry){
+    for(const label of entry.remote)entry.labels.delete(plainLabelName(label.name));
+    entry.remote=[];
+    const shown=new Map([...entry.labels.values()].map(label=>[unifiedLabelKey(label.path),label]));
+    for(const label of shown.values())label.members=null;
+    for(const item of online.get(server.key) || []){
+      const known=shown.get(unifiedLabelKey(item.name));
+      // Used until the folder has been read here.
+      if(known){known.members=item.members;continue;}
+      const label={name:item.name,path:item.name,folder:null,id:item.id,members:item.members,ready:Boolean(item.members),failed:!item.members,synced:item.synced || 0};
+      entry.labels.set(plainLabelName(label.name),label);entry.remote.push(label);
+    }
+  }
   function account(server){
     let entry=accounts.get(server);
     if(entry)return entry;
-    entry={labels:new Map(),byURI:new Map(),messages:new Map(),others:[],copies:new Map()};
+    entry={labels:new Map(),byURI:new Map(),messages:new Map(),others:[],remote:[],copies:new Map()};
     for(const folder of server.rootFolder.descendants){
       const label=labelFolder(folder);
       if(!label){
@@ -169,6 +186,7 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
       entry.labels.set(plainLabelName(label.name),label);entry.byURI.set(folder.URI,label);
     }
     entry.others.sort((a,b)=>a.rank-b.rank);
+    attachOnline(server,entry);
     accounts.set(server,entry);schedule();
     return entry;
   }
@@ -232,17 +250,17 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
       if(found.label){
         const list=expected.get(header.folder.server)?.get(header.messageId),key=unifiedLabelKey(found.label.path);
         if(list?.get(key)?.done)list.delete(key);
-        add(found.entry,found.label,header.messageId);changed();
-      }
+        add(found.entry,found.label,header.messageId);changed();}
+      else if(found.entry.remote.length)changed();
     },
     msgsDeleted(headers){
       let any=false;
       for(const header of headers){const found=labelOf(header?.folder);if(found?.label){remove(found.entry,found.label,header.messageId);any=true;}}
       if(any)changed();
     },
-    folderAdded(folder){if(accounts.delete(folder?.server))changed();},
-    folderDeleted(folder){if(accounts.delete(folder?.server))changed();},
-    folderRenamed(before,after){if(accounts.delete(after?.server || before?.server))changed();},
+    folderAdded(folder){if(accounts.delete(folder?.server)){changed();api.remote?.changed();}},
+    folderDeleted(folder){if(accounts.delete(folder?.server)){changed();api.remote?.changed();}},
+    folderRenamed(before,after){if(accounts.delete(after?.server || before?.server)){changed();api.remote?.changed();}},
   };
   const events=notifications?notifications.msgAdded|notifications.msgsDeleted|notifications.folderAdded|notifications.folderDeleted|notifications.folderRenamed:0;
   const loadListener={onFolderEvent(folder,event){
@@ -288,6 +306,28 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
     servers:()=>[...mail.accounts.allServers].filter(isGmail),
     refresh:()=>changed(false),
     get revision(){return revision;},
+    // Gmail's own labels and who has them, or null to go back to folders only.
+    setOnline(server,labels){
+      const before=new Map((online.get(server.key) || []).map(item=>[item.id,item]));
+      const same=labels?.length===before.size && labels.every(({id,name,members})=>{
+        const old=before.get(id);
+        return old?.name===name && (old.members===members || (old.members && members && old.members.size===members.size && [...members].every(message=>old.members.has(message))));
+      });
+      if(labels)online.set(server.key,labels);else online.delete(server.key);
+      for(const item of labels || []){
+        if(!item.members || item.synced)continue;
+        // Just read: from now on this decides, except for messages that arrive later.
+        item.synced=++sequence;
+        for(const list of expected.get(server)?.values() || [])if(list.get(unifiedLabelKey(item.name))?.done)list.delete(unifiedLabelKey(item.name));
+      }
+      if(accounts.has(server))attachOnline(server,accounts.get(server));
+      changed(!same);
+    },
+    online:server=>online.get(server.key) || [],
+    connected:server=>online.has(server.key),
+    remote:null,
+    // Every folder whose messages can carry labels, best placed copies first.
+    folders:server=>{const entry=account(server);return [...entry.others.map(other=>other.folder),...[...entry.labels.values()].map(label=>label.folder)].filter(folder=>folder && api.canEdit(folder));},
     // Folders that only repeat a label, and parents that hold nothing else. An
     // archive or templates folder is a label too, but has a use of its own.
     folderURIs(){
@@ -303,14 +343,21 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
       }
       return found;
     },
+    ready:server=>[...account(server).labels.values()].every(label=>label.ready || label.failed),
+    // Whether Gmail's list, stored with the message, has a label not shown now.
+    had(header,key){const {labels}=account(header.folder.server);return parseGmailLabels(stored(header).list).some(name=>unifiedLabelKey(labels.get(plainLabelName(name))?.path ?? plainLabelName(name))===key);},
+    system:systemName,
     // Only Gmail's own All Mail: any folder can be the user's archive folder.
     allMail:server=>account(server).others.find(other=>other.folder.flags & flags.AllMail)?.folder || null,
     header:headerIn,
+    number:header=>header?stored(header).number:'',
     // Opening a label asks Gmail for its messages, like opening a folder does.
     renew(path,window=null){
       for(const server of api.servers()){
         const label=api.find(server,path);if(!label)continue;
-        try{label.folder?.updateFolder?.(window);}catch(_){/* Offline: the local messages are shown. */}
+        try{(label.folder || api.allMail(server))?.updateFolder?.(window);}catch(_){/* Offline: the local messages are shown. */}
+        const id=label.id || api.online(server).find(item=>unifiedLabelKey(item.name)===unifiedLabelKey(path))?.id;
+        if(id && !(label.folder && label.ready))api.remote?.renew?.(server,{id});
       }
     },
     // The best placed copy of a message, wherever it is now.
@@ -377,7 +424,8 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
       if(closed || !isGmail(server))return [];
       const entry=account(server),labels=new Map();
       for(const label of entry.messages.get(header.messageId) || [])labels.set(label.name,label);
-      const {list}=stored(header);
+      const {number:id,list}=stored(header);
+      if(id)for(const label of entry.labels.values())if((!label.folder || !label.ready) && label.members?.has(id))labels.set(label.name,label);
       // Thunderbird stores Gmail's list once, when it downloads the message.
       // A label folder read since then knows better whether it still applies.
       for(const name of parseGmailLabels(list)){
@@ -386,7 +434,8 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
         // mail programs. The list alone cannot tell, so do not show it.
         const label=entry.labels.get(plainLabelName(name));
         if(!label || labels.has(label.name))continue;
-        if(!label.ready || (arrivals.get(header.messageId) || 0)>label.synced)labels.set(name,label);
+        // Gmail's own answer, where there is one, is newer than the list.
+        if((!label.ready && !label.members) || (arrivals.get(header.messageId) || 0)>label.synced)labels.set(name,label);
       }
       for(const [key,{path,present}] of expected.get(server)?.get(header.messageId) || []){
         const known=[...labels.values()].filter(label=>unifiedLabelKey(label.path)===key);
@@ -402,7 +451,7 @@ function createUnifiedLabelService(mail=MailServices,{flags=Ci.nsMsgFolderFlags,
       timer=notice=work=null;
       mail.mfn?.removeListener?.(folderListener);
       if(folderEvent!=null)mail.mailSession?.RemoveFolderListener?.(loadListener);
-      listeners.clear();accounts.clear();arrivals.clear();
+      listeners.clear();accounts.clear();online.clear();arrivals.clear();
     }
   };
   return api;

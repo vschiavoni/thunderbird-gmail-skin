@@ -399,6 +399,46 @@
         ]
       },
       {
+        "name": "missingGmailLabels",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "copyGmailLabel",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "account",
+            "type": "string"
+          },
+          {
+            "name": "label",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "syncGmailLabelColors",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "part",
+            "type": "string",
+            "enum": ["all", "labels", "colors"],
+            "optional": true
+          }
+        ]
+      },
+      {
+        "name": "gmailSyncState",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
         "name": "setGmailLabelIcons",
         "type": "function",
         "async": true,

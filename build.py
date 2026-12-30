@@ -45,6 +45,7 @@ with TemporaryDirectory(dir=root) as temporary:
                 data += b'\n' + (source / 'labels.js').read_bytes()
                 data += b'\n' + (source / 'unified-labels.js').read_bytes()
                 data += b'\n' + (source / 'unified-label-writes.js').read_bytes()
+                data += b'\n' + (source / 'gmail-label-copy.js').read_bytes()
                 data += b'\n' + (source / 'label-menu.js').read_bytes()
                 data += b'\n' + (source / 'gmail-label-colors.js').read_bytes()
                 data += b'\n' + (source / 'gmail-label-folders.js').read_bytes()

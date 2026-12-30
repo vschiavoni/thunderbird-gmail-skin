@@ -142,7 +142,7 @@ test('an open tag view also finds the Gmail label, only once and only in memory'
 // A small Gmail: folders are labels, moving to All Mail only drops the label.
 function editable({move=true,refuse=null,createFails=false,allMail=true,tags=[]}={}){
   const scope=load(),calls=[],timers=[],state={offline:false,refuse};
-  vm.runInContext(read('unified-label-writes.js'),scope);
+  vm.runInContext(read('unified-label-writes.js')+'\n'+read('gmail-label-copy.js'),scope);
   const {server,folder}=gmail(),make=(name,options={},parent=server.rootFolder)=>{
     const ids=new Set(options.ids || []),item=folder(name,{...options,parent});item.ids=ids;item.subFolders=[];parent.subFolders?.push(item);
     Object.defineProperty(item,'messages',{get:()=>[...ids].map(id=>item.header(id))});
@@ -240,6 +240,7 @@ function memoryPrefs(start={}){
 }
 function tagService(tags){return {getAllTags:()=>tags.map(item=>({...item})),setTagForKey(key,name){tags.find(item=>item.key===key).tag=name;},setColorForKey(key,color){tags.find(item=>item.key===key).color=color;},
   deleteKey(key){tags.splice(tags.findIndex(item=>item.key===key),1);},addTag(){},getKeyForTag(){}};}
+const offline={find:()=>({folder:{}}),online:()=>[],setOnline(){},remote:null};
 const quiet=()=>new Promise(resolve=>setTimeout(resolve,60));
 
 test('labels that come from Gmail are renamed, moved, colored and removed like the user’s own',async()=>{
@@ -270,6 +271,37 @@ test('a refused rename gives names back, and a label with sublabels is not remov
   await menu.deleteKey('work');assert.deepEqual([tags.length,g.calls.length],[1,sent]);assert.match(errors[2],/sublabels/);
 });
 
+test('colors go both ways, use Gmail’s palette, and the latest choice wins',async()=>{
+  const scope=load(),prefs=memoryPrefs(),tags=[tag('a','Mine','#1e88e5'),tag('b','Chosen','#ff0000'),tag('c','Plain','')],sent=[];
+  const remote={1:{id:'1',type:'user',name:'Mine'},2:{id:'2',type:'user',name:'chosen',color:{backgroundColor:'#16a766'}},3:{id:'3',type:'user',name:'Plain',color:{backgroundColor:'#a479e2',textColor:'#ffffff'}},
+    4:{id:'4',type:'user',name:'Only Gmail',color:{backgroundColor:'#fb4c2f'}},INBOX:{id:'INBOX',type:'system',name:'INBOX'}};
+  const service=tagService(tags),sync=scope.createGmailColorSync({...offline,servers:()=>[{key:'server1',prettyName:'Test'}],refresh(){}},{tags:service,prefs,token:async()=>'secret',clock:{setTimeout(){},clearTimeout(){}},
+    request:async(token,path,change)=>{const id=path.slice(7);assert.equal(token,'secret');if(!id)return {labels:Object.values(remote).map(({id,name,type})=>({id,name,type}))};
+      assert.notEqual(id,'INBOX');if(change){sent.push(id);Object.assign(remote[id],change);}return remote[id];}});
+  assert.deepEqual(list(await sync.sync()),[{account:'Test',colored:1,received:2,kept:1}]);
+  assert.ok(scope.nearestGmailColor('#1e88e5')===remote[1].color.backgroundColor && /^#(ffffff|000000)$/.test(remote[1].color.textColor));
+  assert.deepEqual([remote[2].color.backgroundColor,tags[1].color],['#16a766','#ff0000']);
+  assert.equal(tags[2].color,'#a479e2');assert.equal(scope.gmailLabelColor('only gmail',prefs),'#fb4c2f');
+  assert.deepEqual(list(await sync.sync()),[{account:'Test',colored:0,received:0,kept:1}],'nothing left to do');
+  tags[0].color='#43d692';await sync.sync();assert.equal(remote[1].color.backgroundColor,'#43d692','a later change follows');
+  remote[1].color={backgroundColor:'#000000'};await sync.sync();assert.equal(remote[1].color.backgroundColor,'#000000','a choice made in Gmail stays');
+  scope.setGmailLabelColor('only gmail','#4a86e8',true,prefs);remote[4].color=undefined;await sync.sync();assert.equal(remote[4].color.backgroundColor,'#4a86e8');
+  assert.deepEqual(sent.splice(0),['1','1','4']);
+  tags[1].color='#ffad47';scope.setGmailLabelColor('only gmail','#16a766',true,prefs);await sync.sync();
+  assert.deepEqual([sent.sort(),remote[2].color.backgroundColor,remote[4].color.backgroundColor],[['2','4'],'#ffad47','#16a766'],'a color changed here replaces the one in Gmail');
+  remote[4].color={backgroundColor:'#fb4c2f'};await sync.sync();assert.equal(scope.gmailLabelColor('only gmail',prefs),'#fb4c2f','and the other way round');
+  remote[4].name='Renamed';await sync.sync();assert.equal(scope.gmailLabelColor('renamed',prefs),'#fb4c2f','a label renamed in Gmail keeps its color');
+  scope.setGmailLabelColor('renamed','',true,prefs);tags[2].color='';await sync.sync();await sync.sync();
+  assert.deepEqual([scope.gmailLabelColor('renamed',prefs),tags[2].color],['',''],'a color removed here does not come back');
+  assert.equal(new Set(scope.nearestGmailColor?['#123456','#ffffff','nope',''].map(scope.nearestGmailColor):[]).has('#ffffff'),true);
+});
+
+test('one account that fails does not stop the others, and says why',async()=>{
+  const scope=load(),sync=scope.createGmailColorSync({...offline,servers:()=>[{key:'1',prettyName:'One'},{key:'2',prettyName:'Two'}],refresh(){}},{tags:tagService([]),prefs:memoryPrefs(),clock:{setTimeout(){},clearTimeout(){}},
+    token:async server=>{if(server.key==='1')throw new Error('refused');return 't';},request:async()=>({labels:[]})});
+  assert.deepEqual(list(await sync.sync()),[{account:'One',error:'refused'},{account:'Two',colored:0,received:0,kept:0}]);
+});
+
 test('renaming and moving at once avoids a name in the way, and steps back if the second half fails',async()=>{
   const g=editable();g.make('A');g.make('B');const top=g.make('Top');g.make('Top/x',{},top);
   await g.f.api.writer.rename(g.server,'A','Top/B');
@@ -277,6 +309,169 @@ test('renaming and moving at once avoids a name in the way, and steps back if th
   const answers=[false,true,false];Object.defineProperty(g.state,'refuseCommands',{get:()=>answers.shift()});
   await assert.rejects(g.f.api.writer.rename(g.server,'B','Top/Z'));
   assert.deepEqual([g.calls,list(g.f.api.labels()).map(label=>label.path)],[['rename B > Z','under Z > Top','rename Z > B'],['B','Top','Top/B','Top/x']]);
+});
+
+test('two accounts with different colors for one label do not overwrite each other',async()=>{
+  const scope=load(),prefs=memoryPrefs(),remote={a:'#16a766',b:'#fb4c2f'},sent=[];
+  const sync=scope.createGmailColorSync({...offline,servers:()=>[{key:'a',prettyName:'A'},{key:'b',prettyName:'B'}],refresh(){}},{tags:tagService([]),prefs,token:async server=>server.key,clock:{setTimeout(){},clearTimeout(){}},
+    request:async(account,path,change)=>{const id=path.slice(7);if(!id)return {labels:[{id:'1',type:'user',name:'Trips'}]};if(change){sent.push(account);remote[account]=change.color.backgroundColor;}return {color:{backgroundColor:remote[account]}};}});
+  for(let i=0;i<3;i++)await sync.sync();
+  assert.deepEqual([scope.gmailLabelColor('trips',prefs),sent],['#16a766',[]]);
+  scope.setGmailLabelColor('trips','#4a86e8',true,prefs);await sync.sync();assert.deepEqual(remote,{a:'#4a86e8',b:'#4a86e8'});
+});
+
+test('tags that Gmail lacks are found, counted once per message, and copied only when asked',async()=>{
+  const tags=[tag('work','Work'),tag('twin','GMAIL-Labels/Work'),tag('new','New/Sub'),tag('gone','Gone'),tag('unused','Unused')],g=editable({tags});
+  g.make('Work',{ids:['b']});g.make('Gone');const drafts=g.make('[Gmail]/Drafts',{ids:['d'],flags:FLAGS.Drafts});for(const id of 'cef')g.all.ids.add(id);
+  const words={a:'work twin',b:'work new',c:'new',d:'work',e:'gone',f:'work'},stored={e:'Gone',f:'Work'};
+  for(const folder of [g.inbox,g.all,drafts]){const plain=folder.header;folder.header=id=>({...plain(id),getStringProperty:name=>name==='keywords'?words[id] || '':name==='X-GM-LABELS'?stored[id] || '':''});}
+  const copier=g.scope.createGmailLabelCopier(g.f.api,{tags:g.scope.MailServices.tags,chunk:2,batch:1,clock:{setTimeout:fn=>setImmediate(()=>{g.f.run();fn();})}});
+  g.server.key='s';g.server.prettyName='Test';
+  assert.deepEqual(list(await copier.scan()),[{id:'s',account:'Test',labels:[{key:'new/sub',name:'New/Sub',count:2,removed:0,isNew:true},{key:'work',name:'Work',count:1,removed:1,isNew:false}]}],
+    'not drafts, nor labels taken off in Gmail');
+  assert.deepEqual(g.calls,[],'looking changes nothing');
+  assert.deepEqual(list(await copier.copy('s','new/sub')),{copied:2});
+  assert.deepEqual(g.calls,['create New','create New/Sub','copy b INBOX > New/Sub','copy c [Gmail]/All Mail > New/Sub']);
+  assert.deepEqual(list(await copier.scan())[0].labels.map(item=>item.name),['Work'],'what is copied is no longer offered');
+  g.state.refuse=()=>true;const refused=list(await copier.copy('s','work'));assert.equal(refused.copied,0);assert.match(refused.error,/did not accept/);
+  g.state.refuse=null;assert.deepEqual(list(await copier.scan())[0].labels.map(item=>[item.name,item.count]),[['Work',1]],'a refusal can be tried again');
+  assert.deepEqual(list(await copier.copy('other','work')),{copied:0});
+});
+
+// Gmail with labels that it hides from IMAP: "Trips" and "Caf\u00e9/One" have no folder.
+function hiddenLabels(tags=[]){
+  const g=editable({tags}),prefs=memoryPrefs(),sent=[];g.server.key='s';g.server.prettyName='Test';
+  const cloud={L1:{id:'L1',type:'user',name:'Shown'},L2:{id:'L2',type:'user',name:'Trips',color:{backgroundColor:'#16a766'}},L3:{id:'L3',type:'user',name:'Café/One'},L4:{id:'L4',type:'user',name:'Trips/Rome'},S:{id:'S',type:'user',name:'Thunder-G Snoozed'}},has={L1:new Set(),L2:new Set(['1a']),L3:new Set(),L4:new Set()};
+  g.make('Shown');
+  const number={a:'26',b:'27'},stored={b:'Trips'};
+  for(const folder of [g.inbox,g.all]){const plain=folder.header;folder.header=id=>({...plain(id),getStringProperty:name=>name==='X-GM-MSGID'?number[id] || '':name==='X-GM-LABELS'?stored[id] || '':''});}
+  g.scope.Services={prefs};
+  const state={fail:false},sync=g.scope.createGmailColorSync(g.f.api,{tags:tagService(tags),prefs,token:async()=>{if(state.fail)throw new Error('refused');return 't';},clock:{setTimeout(){},clearTimeout(){}},
+    request:async(_,path,change,method=change?'PATCH':'GET')=>{
+      if(method!=='GET')sent.push([method,path,change]);
+      if(path==='labels' && method==='GET'){const labels=Object.values(cloud).map(({id,name,type})=>({id,name,type}));await state.listing?.();return {labels};}
+      if(path==='labels'){if(state.taken){cloud.N={id:'N',type:'user',name:change.name};has.N=new Set();throw Object.assign(new Error('taken'),{status:409});}if(/^bad/.test(change.name))throw Object.assign(new Error('HTTP 400'),{status:400});const id='N'+(cloud.N?Object.keys(cloud).length:'');cloud[id]={id,type:'user',name:change.name};has[id]=new Set();return cloud[id];}
+      if(path.startsWith('messages?'))return path.includes('pageToken=2')?{messages:[]}:{messages:[...has[path.match(/labelIds=(\w+)/)[1]]].map(id=>({id})),nextPageToken:'2'};
+      if(path==='messages/batchModify'){for(const id of change.ids){for(const label of change.addLabelIds || [])has[label].add(id);for(const label of change.removeLabelIds || [])has[label].delete(id);}return {};}
+      const id=path.slice(7);if(method==='DELETE'){delete cloud[id];return {};}
+      if(change)Object.assign(cloud[id],change);return cloud[id];}});
+  return {...g,g,prefs,cloud,has,sent,sync,failing:state,paths:()=>list(g.f.api.labels()).map(label=>label.path)};
+}
+
+test('labels that Gmail hides from mail programs are shown with their color and exact messages',async()=>{
+  const h=hiddenLabels();
+  assert.deepEqual(h.paths(),['Shown']);assert.deepEqual(h.shown('b'),[],'a stored name alone proves nothing');
+  assert.equal((await h.sync.sync())[0].error,undefined);
+  assert.deepEqual(h.paths(),['Café/One','Shown','Trips','Trips/Rome']);
+  assert.deepEqual([h.shown('a'),h.shown('b')],[['Trips'],[]],'Gmail’s answer wins over the list stored with the message');
+  assert.equal(h.scope.gmailLabelColor('trips',h.prefs),'#16a766');
+  assert.equal(h.scope.plainLabelName('Caf&AOk- &- &2Dzd6Ng83e0-/One'),'Café & \u{1F1E8}\u{1F1ED}/One');assert.equal(h.scope.plainLabelName('Café R&D'),'Café R&D');
+  h.f.hooks.mfn.msgAdded(h.inbox.header('b'));assert.deepEqual(h.shown('b'),['Trips'],'a message that arrives later keeps its list');
+  h.sync.close();assert.deepEqual(h.paths(),['Shown']);assert.equal(h.f.api.remote,null);
+  const again=h.scope.createGmailColorSync(h.f.api,{tags:tagService([]),prefs:h.prefs,clock:{setTimeout(){},clearTimeout(){}}});
+  assert.deepEqual(h.paths(),['Café/One','Shown','Trips','Trips/Rome'],'known at the next start');again.close();
+});
+
+test('hidden labels are added, removed, created, renamed and deleted like the others',async()=>{
+  const h=hiddenLabels([tag('one','Café/One')]);await h.sync.sync();h.sent.length=0;
+  const add=h.edit('b','one',true);assert.equal(add.pending,true);const adding=add.start();assert.deepEqual(h.shown('b'),['Café/One'],'shown at once');await adding;
+  assert.deepEqual(h.shown('b'),['Café/One']);assert.deepEqual(list(h.sent.splice(0)),[['POST','messages/batchModify',{ids:['1b'],addLabelIds:['L3']}]]);
+  await add.undo();assert.deepEqual([h.shown('b'),[...h.has.L3]],[[],[]]);
+  h.failing.fail=true;await assert.rejects(h.edit('b','one',true).start(),/refused/);assert.deepEqual(h.shown('b'),[]);h.failing.fail=false;
+  const writer=h.f.api.writer;await writer.change(h.server,new Map([['a',h.inbox]]),'Trips/New',true);
+  assert.deepEqual([h.shown('a'),h.calls],[['Trips','Trips/New'],[]],'below a hidden label, nothing goes through IMAP');
+  await assert.rejects(writer.erase(h.server,'Trips'),/sublabels/);
+  await writer.rename(h.server,'Trips','Travel');assert.deepEqual(h.paths(),['Café/One','Shown','Travel','Travel/New','Travel/Rome']);assert.deepEqual(h.shown('a'),['Travel','Travel/New']);
+  await writer.erase(h.server,'Travel/Rome');assert.deepEqual([h.paths().includes('Travel/Rome'),'L4' in h.cloud],[false,false]);
+  await writer.erase(h.server,'Shown');await quiet();assert.deepEqual(h.paths(),['Café/One','Travel','Travel/New'],'a deleted label with a folder does not come back');
+  assert.deepEqual(h.calls,['delete Shown']);
+});
+
+test('text colors travel with label colors, both ways',async()=>{
+  const scope=load(),tags=[tag('a','Mine','#fbe983'),tag('b','Same','#b6cff5'),tag('c','Plain','')],text='extensions.thunderg.labelText.',prefs=memoryPrefs({[text+'a']:'#fbe983#594c05'}),sent=[];
+  const remote={1:{name:'Mine'},2:{name:'Same',color:{backgroundColor:'#b6cff5',textColor:'#0d3472'}},3:{name:'Plain',color:{backgroundColor:'#fbd3e0',textColor:'#711a36'}},4:{name:'Only Gmail',color:{backgroundColor:'#f691b2',textColor:'#994a64'}}};
+  const sync=scope.createGmailColorSync({...offline,servers:()=>[{key:'s',prettyName:'S'}],refresh(){}},{tags:tagService(tags),prefs,token:async()=>'t',clock:{setTimeout(){},clearTimeout(){}},
+    request:async(_,path,change)=>{const id=path.slice(7);if(!id)return {labels:Object.entries(remote).map(([id,{name}])=>({id,name,type:'user'}))};if(change){sent.push([id,change.color]);Object.assign(remote[id],change);}return remote[id];}});
+  await sync.sync();
+  assert.deepEqual(list(sent.splice(0)),[['1',{backgroundColor:'#fbe983',textColor:'#594c05'}]]);
+  assert.deepEqual(['b','c','gmail:only gmail'].map(key=>prefs.values.get(text+key)),['#b6cff5#0d3472','#fbd3e0#711a36','#f691b2#994a64']);
+  await sync.sync();assert.deepEqual(sent,[],'nothing left to do');
+  prefs.setStringPref(text+'b','#b6cff5#ffffff');await sync.sync();assert.deepEqual(list(sent),[['2',{backgroundColor:'#b6cff5',textColor:'#ffffff'}]],'a new text color alone counts too');
+});
+
+test('opening a label asks Gmail for its messages, and only real changes count as such',async()=>{
+  const h=hiddenLabels(),api=h.f.api,updated=[];await h.sync.sync();
+  for(const folder of [h.inbox,h.all,h.g.server.rootFolder.descendants.find(folder=>folder.name==='Shown')])folder.updateFolder=()=>updated.push(folder.name);
+  const turn=()=>new Promise(done=>setTimeout(done,5));
+  let at=api.revision;await h.sync.sync();assert.equal(api.revision,at,'the same answer changes nothing');
+  api.renew('Trips');await turn();assert.deepEqual(updated.splice(0),['All Mail']);assert.equal(api.revision,at);
+  h.has.L2.add('1b');api.renew('Trips');await turn();assert.deepEqual(h.shown('b'),['Trips']);assert.ok(api.revision>at);
+  updated.length=0;api.renew('Shown');assert.deepEqual(updated.splice(0),['Shown']);
+  at=api.revision;h.f.hooks.mfn.msgAdded(h.all.header('a'));assert.ok(api.revision>at,'a message that arrives may have a hidden label');
+  h.failing.fail=true;api.renew('Trips');await turn();assert.deepEqual(h.shown('b'),['Trips'],'without Gmail the last answer stays');
+});
+
+test('an inbox message without Gmail’s number is recognized through its copy in All Mail',async()=>{
+  const h=hiddenLabels(),plain=h.inbox.header;await h.sync.sync();
+  h.inbox.header=id=>({...plain(id),getStringProperty:()=>''});
+  const inbox=id=>list(h.f.api.labelsFor(h.inbox.header(id))).map(label=>label.path);
+  assert.deepEqual([inbox('a'),inbox('b')],[['Trips'],[]]);
+  assert.equal(h.f.api.number(h.inbox.header('a')),'1a');assert.equal(h.f.api.repeated(h.inbox.header('a')),false);assert.equal(h.f.api.repeated(h.all.header('a')),true,'listed once, in the inbox');
+  h.inbox.ids.add('c');assert.deepEqual(inbox('c'),[],'not downloaded in All Mail yet');
+  const known=h.all.header;h.all.header=id=>id==='c'?{...known(id),getStringProperty:name=>name==='X-GM-MSGID'?'28':''}:known(id);h.all.ids.add('c');h.has.L2.add('1c');
+  await h.sync.sync();assert.deepEqual(inbox('c'),['Trips'],'found once its copy arrives');
+  assert.equal(h.f.api.number(null),'');
+});
+
+test('with Gmail connected, labels are created and changed through it, whatever their name',async()=>{
+  const name='TA \u{1F468}\u200D\u{1F3EB}/HTSS26',h=hiddenLabels(),writer=h.f.api.writer,change=(path,add=true)=>writer.change(h.server,new Map([['a',h.inbox]]),path,add);
+  await h.sync.sync();h.sent.length=0;
+  await change(name);assert.deepEqual(h.sent.map(([,path,body])=>[path,body.name || body.ids.join()]),[['labels','TA \u{1F468}\u200D\u{1F3EB}'],['labels',name],['messages/batchModify','1a']]);
+  assert.deepEqual([h.shown('a').includes(name),h.calls],[true,[]],'no folder command, which Gmail can refuse for such names');
+  // A label with a folder, too; the folder is the way back when Gmail's service refuses.
+  h.sent.length=0;await change('Shown');assert.deepEqual([h.shown('a').includes('Shown'),h.calls,[...h.has.L1]],[true,[],['1a']]);
+  await change('Shown',false);assert.deepEqual([h.shown('a').includes('Shown'),h.calls,[...h.has.L1]],[false,[],[]]);
+  h.failing.fail=true;await change('Shown');assert.deepEqual([h.calls,h.shown('a').includes('Shown')],[['copy a INBOX > Shown'],true]);h.failing.fail=false;
+  h.failing.taken=true;await change('Made elsewhere');h.failing.taken=false;assert.ok(h.shown('a').includes('Made elsewhere'),'a label Gmail already has is used');
+  await assert.rejects(change('bad'),/did not accept the label name bad/);
+});
+
+test('a label created while a sync reads the list is not forgotten',async()=>{
+  const h=hiddenLabels();await h.sync.sync();
+  let making=null;h.failing.listing=async()=>{if(!making){making=h.f.api.writer.change(h.server,new Map([['a',h.inbox]]),'Late',true);await making;}};
+  await h.sync.sync();await making;
+  assert.ok(h.paths().includes('Late'));assert.deepEqual(h.shown('a'),['Late','Trips']);assert.deepEqual([...h.has.N || []],['1a']);
+});
+
+test('until its folder has been read, a label uses the messages Gmail lists',async()=>{
+  const h=hiddenLabels();h.cloud.L5={id:'L5',type:'user',name:'Fresh'};h.has.L5=new Set(['1b']);
+  const fresh=h.make('Fresh',{ids:['a'],synced:false});h.f.hooks.mfn.folderAdded(fresh);await h.sync.sync();await quiet();
+  assert.deepEqual([h.shown('a').includes('Fresh'),h.shown('b')],[false,['Fresh']]);
+  fresh.msgDatabase.dBFolderInfo.imapUidValidity=7;h.f.hooks.load.onFolderEvent(fresh,'FolderLoaded');h.f.run();
+  assert.deepEqual([h.shown('a').includes('Fresh'),h.shown('b').includes('Fresh')],[true,false],'then the folder decides');
+});
+
+test('labels and colors sync on their own when asked, and each says when it last happened',async()=>{
+  const h=hiddenLabels(),updated=[];h.has.L1.add('1a');
+  for(const folder of [h.all,h.g.server.rootFolder.descendants.find(folder=>folder.name==='Shown')])folder.updateFolder=()=>updated.push(folder.name);
+  assert.deepEqual(list(h.sync.state()),[{account:'Test'}]);
+  await h.sync.sync({part:'colors'});
+  assert.equal(h.scope.gmailLabelColor('trips',h.prefs),'#16a766');assert.deepEqual(h.paths(),['Shown'],'colors alone read no messages');
+  assert.deepEqual([h.sync.state()[0].labels,h.sync.state()[0].colors.received],[undefined,1]);
+  h.cloud.L2.color={backgroundColor:'#fb4c2f'};await h.sync.sync({part:'labels'});
+  assert.deepEqual([h.paths().length,h.shown('a'),h.scope.gmailLabelColor('trips',h.prefs),updated],[4,['Shown','Trips'],'#16a766',[]]);
+  assert.equal(h.sync.state()[0].labels.count,4);assert.ok(h.sync.state()[0].labels.time>0);
+  h.f.run();await h.sync.sync({part:'labels',interactive:true});assert.deepEqual(updated.sort(),['All Mail','Shown'],'asked by hand, folders already read are updated too');
+  await h.sync.sync({part:'colors'});await h.sync.sync({part:'colors'});assert.equal(h.sync.state()[0].colors.received,1,'the pass that follows does not hide what changed');
+  h.failing.fail=true;await h.sync.sync({part:'colors'});assert.deepEqual([h.sync.state()[0].colors.error,h.sync.state()[0].labels.count],['refused',4]);
+});
+
+test('labels are not called missing before Gmail has answered once',async()=>{
+  const h=hiddenLabels();let ready=false,asked=0;h.failing.listing=async()=>{asked++;await quiet();ready=true;};
+  h.sync.sync({part:'colors'});await h.sync.settled();
+  assert.deepEqual([ready,h.paths().length],[true,4],'a sync of colors alone is not an answer');
+  const before=asked;await h.sync.settled();assert.equal(asked,before,'later it does not wait');
+  const failing=hiddenLabels();failing.failing.fail=true;await failing.sync.settled();assert.equal(failing.sync.state()[0].labels.error,'refused');
 });
 
 test('folders that only repeat labels are told apart from the others',()=>{

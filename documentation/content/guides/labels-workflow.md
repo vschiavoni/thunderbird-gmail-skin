@@ -84,11 +84,48 @@ Renaming, moving or removing a label from its options menu in the sidebar does t
 same in every Gmail account that has it. Removing keeps the messages. A label that
 has sublabels in Gmail cannot be removed until you move or remove them.
 
-Thunder-G uses what Thunderbird has already downloaded, so a change made elsewhere
-appears after Thunderbird updates that label's folder. IMAP carries no label colors, so
-a label that comes from Gmail has none until you choose one.
+### Copy labels you set before
 
-If a label is missing, turn on **Show in IMAP** for it in Gmail, under **Settings > Labels**, then restart Thunderbird. If it is still missing, right-click the
+Labels set before you turned this option on, or while it was off, are Thunderbird tags
+that Gmail does not have. **Labels missing in Gmail**, under **Import/Export > Sync
+with Gmail** in the settings, lists them for each Gmail account, with the number of
+messages. Tick those you want in Gmail and select **Copy labels to Gmail**; nothing is
+ticked beforehand. Labels that Gmail lacks are created, and
+nothing is removed. Messages whose label was taken off in Gmail are left out.
+
+Only messages that Thunderbird has already listed are counted. There is no Undo for
+the whole copy; you can remove a label from its options menu in the sidebar.
+
+### Sync labels and colors
+
+IMAP carries neither label colors nor the labels without **Show in IMAP** in Gmail.
+With **Use Gmail labels** on, Thunder-G exchanges them
+through Gmail's own service, with the Google sign-in that Thunderbird already uses
+for the account:
+
+- Every label of the account appears, and you can set, rename and remove it.
+- Your color goes to the Gmail label with the same name. Gmail accepts a fixed
+  palette, so it receives the closest color; Thunder-G keeps showing yours.
+- Labels that exist only in Gmail take their Gmail color in Thunder-G.
+- A color you chose in Gmail stays until you change that label's color in Thunder-G.
+
+Thunder-G syncs when you turn the option on, when Thunderbird starts, when you
+change a label or its color, and every 15 minutes. Opening a label also asks Gmail for
+its messages, and the open list adds the ones that arrive. It exchanges label names, colors
+and the numbers of the messages that have them, only with `gmail.googleapis.com`,
+and never reads the text of a message. If Google refuses the request, the settings
+page says so, and only the labels with **Show in IMAP** are available.
+
+Thunder-G uses what Thunderbird has already downloaded, so a change made elsewhere
+appears after Thunderbird updates that label's folder.
+
+To sync without waiting, open **Import/Export > Sync with Gmail** in the settings.
+**Sync labels** reads the labels and their messages again and updates the label folders;
+**Sync colors** compares colors only. The table below has one line for each account: how
+long ago its labels and colors were synced, what changed, or why it failed.
+
+If a label is missing, look under **Import/Export > Sync with Gmail** for an error of
+its account, or turn on **Show in IMAP** for it in Gmail, under **Settings > Labels**, then restart Thunderbird. If it is still missing, right-click the
 account, select **Subscribe** and select the label. Labels deleted in Gmail are
 not shown, even when older messages in Thunderbird still mention them.
 
