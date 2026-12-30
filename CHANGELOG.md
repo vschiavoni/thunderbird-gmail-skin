@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix advanced searches that found nothing after Thunder-G was updated or reloaded until Thunderbird was restarted.
+
 ## 0.38.0
 
 - Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.

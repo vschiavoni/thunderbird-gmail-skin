@@ -461,7 +461,9 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
   let pages;
   const views=new Set(),recent=[],searchBars=new Map(),inPlacePanes=new Map();
   let sequence=0,closed=false;
-  const matchers=new Map(),customId='thunder-g-gmail-search';
+  // Search terms cannot be removed. After an update or in a second window, a
+  // shared id would still reach the first one, which no longer finds anything.
+  const matchers=new Map(),customId='thunder-g-gmail-search-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
   mail.filters.addCustomTerm({id:customId,name:'Thunder-G search',needsBody:false,
     getEnabled:()=>true,getAvailable:()=>true,
     getAvailableOperators:(_scope,length)=>{if(length)length.value=1;return [interfaces.nsMsgSearchOp.Is]},
