@@ -2198,10 +2198,6 @@
     "message": "Scegli un account disponibile per il backup delle etichette.",
     "description": "Choose an available account for the label backup."
   },
-  "import_export_title": {
-    "message": "Import/Export",
-    "description": "Settings section for Gmail import and label backup/restore"
-  },
   "label_backup_done": {
     "message": "Fatto",
     "description": "Done"
@@ -2649,6 +2645,22 @@
   "gmail_sync_kept": {"message": "diversi per una tua scelta in Gmail: $1", "description": "different by your choice in Gmail: $1"},
   "gmail_label_copy_none": {"message": "Tutte le etichette delle tue email Gmail sono anche in Gmail.", "description": "Every label on your Gmail emails is also in Gmail."},
   "gmail_label_copy_checking": {"message": "Controllo le tue etichette…", "description": "Checking your labels…"},
+  "settings_labels": {"message": "Etichette", "description": "Labels"},
+  "settings_labels_help": {"message": "Tutto ciò che riguarda le tue etichette e quelle dei tuoi account Gmail.", "description": "Everything about your labels and those of your Gmail accounts."},
+  "gmail_label_folders": {"message": "Dove appaiono le etichette Gmail nella barra laterale", "description": "Where Gmail labels appear in the sidebar"},
+  "gmail_label_folders_help": {"message": "Come cartelle, Gmail manda solo le etichette con Mostra in IMAP attivo: un account può averne molte e un altro nessuna. Nessuna email viene spostata.", "description": "As folders, Gmail sends only the labels with Show in IMAP turned on, so one account can show many and another none. No email is moved."},
+  "gmail_label_icons": {"message": "Icone delle etichette", "description": "Label icons"},
+  "mini_account": {"message": "Il tuo account", "description": "Your account"},
+  "mini_inbox": {"message": "Posta in arrivo", "description": "Inbox"},
+  "mini_sent": {"message": "Inviata", "description": "Sent"},
+  "mini_labels": {"message": "Etichette", "description": "Labels"},
+  "mini_travel": {"message": "Viaggi", "description": "Travel"},
+  "mini_bills": {"message": "Bollette", "description": "Bills"},
+  "gmail_label_folders_off": {"message": "Solo in Etichette", "description": "Only under Labels"},
+  "gmail_label_folders_on": {"message": "Anche come cartelle", "description": "Also as folders"},
+  "mini_work": {"message": "Lavoro", "description": "Work"},
+  "gmail_label_icons_off": {"message": "Stile Thunderbird", "description": "Thunderbird style"},
+  "gmail_label_icons_on": {"message": "Stile Gmail", "description": "Gmail style"},
   "gmail_sync_account": {"message": "Account", "description": "Account"},
   "gmail_label_copy_one": {"message": "Copia $1 etichetta in Gmail", "description": "Copy $1 label to Gmail"},
   "gmail_label_copy_many": {"message": "Copia $1 etichette in Gmail", "description": "Copy $1 labels to Gmail"},

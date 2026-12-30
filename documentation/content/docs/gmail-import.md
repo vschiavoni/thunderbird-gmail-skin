@@ -4,7 +4,7 @@ description: "Set up the optional Gmail label-name importer in Thunder-G. Learn 
 
 # Optional Gmail label import
 
-Open **Add-ons Manager → Thunder-G → Preferences → Import/Export**. This feature is
+Open **Add-ons Manager → Thunder-G → Preferences → Labels**. This feature is
 optional: opening settings does not contact Google, read Thunderbird account
 credentials, or create local tags. No Gmail messages, assignments or colors are
 imported. It is a one-time copy of custom label names and hierarchy, not sync.

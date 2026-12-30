@@ -4,8 +4,8 @@ description: "Export and restore native labels and message assignments in Thunde
 
 # Back up labels and message assignments
 
-Open **Add-ons Manager → Thunder-G → Preferences → Import/Export**. **Export labels and
-assignments** creates one JSON file for moving Thunder-G labels to a new
+Open **Add-ons Manager → Thunder-G → Preferences → Labels** and select **Back up
+labels and message assignments** at the bottom. **Export labels and assignments** creates one JSON file for moving Thunder-G labels to a new
 Thunderbird setup after downloading the same mail again.
 
 The file includes native tag keys, names, colors, nesting, order, sidebar and
@@ -21,7 +21,7 @@ copies Gmail label names and nesting, without message assignments.
 ## Export from the old computer
 
 1. Open or synchronize the mail folders whose assignments you want to preserve.
-2. In **Import/Export**, choose **Show accounts**, then select the account whose message
+2. In **Labels**, choose **Show accounts**, then select the account whose message
    assignments you want to export. **All accounts** is available as an explicit
    choice. Label definitions are shared across the profile and are always included.
 3. Choose **Export labels and assignments** and save the file.
@@ -39,7 +39,7 @@ Virtual search folders are excluded to avoid exporting duplicate views.
 
 1. Install Thunder-G, add the same mail accounts, and let Thunderbird download
    the message lists for the same folders. Message bodies can stay on the server.
-2. In **Import/Export**, choose the JSON file, then **Preview restore**.
+2. In **Labels**, choose the JSON file, then **Preview restore**.
 3. Review the labels to create, existing labels, conflicts, and matched, missing
    or ambiguous messages. Preview makes no label or message changes.
 4. Choose **Restore labels** to apply the reviewed changes. Existing message

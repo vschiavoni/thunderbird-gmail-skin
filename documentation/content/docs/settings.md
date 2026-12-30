@@ -81,11 +81,6 @@ and reduced-motion preference.
   starred flag and the extra Thunder-G marker property are separate; another
   client may show only the flag.
 - **Show new-message symbol** (off): show the client's golden new-mail indicator.
-- **Use Gmail labels** (off): show the labels of Gmail accounts under Labels with your
-  own, once per name and with the same colors, and change them there too. Uses the Google
-  sign-in of each account; see
-  [Gmail labels](../guides/labels-workflow.md#see-gmail-labels-beside-your-own).
-- **Use Gmail-style label icons** (off): filled shapes using native label colors.
 - **Personal level indicators** (off): `›` for mail addressed to you and others,
   `»` for mail addressed only to you, based on configured identities and To/Cc headers; List-ID mailing-list messages
   are excluded.
@@ -119,6 +114,41 @@ Returned messages rise by their return time in date-sorted Inbox views; their
 original message date is unchanged. Other sort modes retain their native order.
 The scheduler runs locally: when Thunderbird is closed, overdue reminders wait
 until it is reopened and online. This does not activate Gmail's native snooze.
+
+## Labels
+
+- **Use Gmail labels** (off): show the labels of Gmail accounts under Labels with your
+  own, once per name and with the same colors, and change them there too. Uses the Google
+  sign-in of each account; see
+  [Gmail labels](../guides/labels-workflow.md#see-gmail-labels-beside-your-own).
+- **Where Gmail labels appear in the sidebar**: only under Labels (default), or also as
+  folders below each account. Pictures show both; see
+  [Labels as folders](../guides/labels-workflow.md#labels-as-folders).
+- **Label icons**: Thunderbird style (default) or Gmail style, filled shapes using each
+  label's color.
+
+**Sync with Gmail** lists your Gmail accounts, each with how long ago its labels and
+colors were synced, or why they were not. **Sync labels** and
+**Sync colors** do it at once, instead of waiting for the next automatic sync. Below
+them, **Labels missing in Gmail** copies labels you set only in Thunderbird. See
+[Sync labels and colors](../guides/labels-workflow.md#sync-labels-and-colors).
+
+**Back up labels and message assignments** (closed at the bottom of the section;
+select it to open it) exports one file containing label
+definitions, visibility and assignments to identifiable messages. Choose **Show
+accounts**, then select one account or explicitly choose **All accounts**. Label
+definitions are profile-wide; message assignments follow your selection. On a new
+computer, add the same accounts and download the message lists, then choose the
+file, **Preview restore**, and **Restore labels**. Existing labels and assignments
+are kept; missing or ambiguous messages are skipped. No message text, attachments
+or credentials are exported. See the [label backup guide](label-backup.md).
+
+**Import labels from Gmail** is optional and starts with a dry run. Connect using
+an optional Google Desktop OAuth client, choose custom labels and a destination
+(default `GMAIL-Labels`), then review every proposed local change before importing.
+System labels, emails, assignments and colors are excluded. Existing labels are
+never overwritten. See the [Gmail import guide](gmail-import.md) for setup, Google
+permissions, session-only credentials, conflict handling and safe retries.
 
 ## Conversations
 
@@ -182,33 +212,11 @@ An ordinary DKIM Verifier installation does not provide this integration.
 > Only the advertised logo is downloaded, without an external logo lookup service.
 > Logos and missing results are cached for one hour during the session. **Turning this off stops new downloads and restores the usual avatars.**
 
-## Import/Export
-
-**Sync with Gmail** lists your Gmail accounts, each with how long ago its labels and
-colors were synced, or why they were not. **Sync labels** and
-**Sync colors** do it at once, instead of waiting for the next automatic sync. Below
-them, **Labels missing in Gmail** copies labels you set only in Thunderbird. See
-[Sync labels and colors](../guides/labels-workflow.md#sync-labels-and-colors).
-
-**Back up labels and message assignments** exports one file containing label
-definitions, visibility and assignments to identifiable messages. Choose **Show
-accounts**, then select one account or explicitly choose **All accounts**. Label
-definitions are profile-wide; message assignments follow your selection. On a new
-computer, add the same accounts and download the message lists, then choose the
-file, **Preview restore**, and **Restore labels**. Existing labels and assignments
-are kept; missing or ambiguous messages are skipped. No message text, attachments
-or credentials are exported. See the [label backup guide](label-backup.md).
+## Lists, search and shortcuts
 
 The **Label as** picker lists every label at the same level using its full path
 (for example, `Work/Projects/Example`). Search matches that full path. The
 sidebar continues to display expandable nested labels.
-
-**Import labels from Gmail** is optional and starts with a dry run. Connect using
-an optional Google Desktop OAuth client, choose custom labels and a destination
-(default `GMAIL-Labels`), then review every proposed local change before importing.
-System labels, emails, assignments and colors are excluded. Existing labels are
-never overwritten. See the [Gmail import guide](gmail-import.md) for setup, Google
-permissions, session-only credentials, conflict handling and safe retries.
 
 Global searches open in the styled message list by default. Turn off **Inbox → Always show search results as a list** to use Thunderbird’s timeline and faceted search view for new searches. The option uses the complete native result set and does not change Thunderbird’s global preferences.
 

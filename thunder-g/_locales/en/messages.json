@@ -2198,10 +2198,6 @@
     "message": "Choose an available account for the label backup.",
     "description": "Choose an available account for the label backup."
   },
-  "import_export_title": {
-    "message": "Import/Export",
-    "description": "Settings section for Gmail import and label backup/restore"
-  },
   "label_backup_done": {
     "message": "Done",
     "description": "Done"
@@ -2646,6 +2642,22 @@
   "gmail_sync_kept": {"message": "different by your choice in Gmail: $1", "description": "different by your choice in Gmail: $1"},
   "gmail_label_copy_none": {"message": "Every label on your Gmail emails is also in Gmail.", "description": "Every label on your Gmail emails is also in Gmail."},
   "gmail_label_copy_checking": {"message": "Checking your labels…", "description": "Checking your labels…"},
+  "settings_labels": {"message": "Labels", "description": "Labels"},
+  "settings_labels_help": {"message": "Everything about your labels and those of your Gmail accounts.", "description": "Everything about your labels and those of your Gmail accounts."},
+  "gmail_label_folders": {"message": "Where Gmail labels appear in the sidebar", "description": "Where Gmail labels appear in the sidebar"},
+  "gmail_label_folders_help": {"message": "As folders, Gmail sends only the labels with Show in IMAP turned on, so one account can show many and another none. No email is moved.", "description": "As folders, Gmail sends only the labels with Show in IMAP turned on, so one account can show many and another none. No email is moved."},
+  "gmail_label_icons": {"message": "Label icons", "description": "Label icons"},
+  "mini_account": {"message": "Your account", "description": "Your account"},
+  "mini_inbox": {"message": "Inbox", "description": "Inbox"},
+  "mini_sent": {"message": "Sent", "description": "Sent"},
+  "mini_labels": {"message": "Labels", "description": "Labels"},
+  "mini_travel": {"message": "Travel", "description": "Travel"},
+  "mini_bills": {"message": "Bills", "description": "Bills"},
+  "gmail_label_folders_off": {"message": "Only under Labels", "description": "Only under Labels"},
+  "gmail_label_folders_on": {"message": "Also as folders", "description": "Also as folders"},
+  "mini_work": {"message": "Work", "description": "Work"},
+  "gmail_label_icons_off": {"message": "Thunderbird style", "description": "Thunderbird style"},
+  "gmail_label_icons_on": {"message": "Gmail style", "description": "Gmail style"},
   "gmail_sync_account": {"message": "Account", "description": "Account"},
   "gmail_label_copy_one": {"message": "Copy $1 label to Gmail", "description": "Copy $1 label to Gmail"},
   "gmail_label_copy_many": {"message": "Copy $1 labels to Gmail", "description": "Copy $1 labels to Gmail"},

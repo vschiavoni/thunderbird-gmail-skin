@@ -34,7 +34,7 @@ relabel the mailbox in bulk.
 
 ## See Gmail labels beside your own
 
-Turn on **Inbox > Use Gmail labels** in the settings to see the labels
+Turn on **Labels > Use Gmail labels** in the settings to see the labels
 your Gmail accounts already have, in the message list, in conversations and in
 the **Labels** section of the sidebar. It works with Gmail accounts connected
 through IMAP.
@@ -51,7 +51,8 @@ through IMAP.
 
 Gmail also sends labels to mail programs as folders, but only those with **Show in
 IMAP**, so one account may have a long list and another none. Thunder-G hides these
-folders in the account list, because the same labels are under **Labels**.
+folders in the account list, because the same labels are under **Labels**. To see them,
+choose **Labels > Also as folders** in the settings.
 
 They also stay visible when the Labels list is not shown, when you add one to the
 favorites, or while one is open. A label that Thunderbird uses as archive or templates
@@ -87,7 +88,7 @@ has sublabels in Gmail cannot be removed until you move or remove them.
 ### Copy labels you set before
 
 Labels set before you turned this option on, or while it was off, are Thunderbird tags
-that Gmail does not have. **Labels missing in Gmail**, under **Import/Export > Sync
+that Gmail does not have. **Labels missing in Gmail**, under **Labels > Sync
 with Gmail** in the settings, lists them for each Gmail account, with the number of
 messages. Tick those you want in Gmail and select **Copy labels to Gmail**; nothing is
 ticked beforehand. Labels that Gmail lacks are created, and
@@ -119,12 +120,12 @@ page says so, and only the labels with **Show in IMAP** are available.
 Thunder-G uses what Thunderbird has already downloaded, so a change made elsewhere
 appears after Thunderbird updates that label's folder.
 
-To sync without waiting, open **Import/Export > Sync with Gmail** in the settings.
+To sync without waiting, open **Labels > Sync with Gmail** in the settings.
 **Sync labels** reads the labels and their messages again and updates the label folders;
 **Sync colors** compares colors only. The table below has one line for each account: how
 long ago its labels and colors were synced, what changed, or why it failed.
 
-If a label is missing, look under **Import/Export > Sync with Gmail** for an error of
+If a label is missing, look under **Labels > Sync with Gmail** for an error of
 its account, or turn on **Show in IMAP** for it in Gmail, under **Settings > Labels**, then restart Thunderbird. If it is still missing, right-click the
 account, select **Subscribe** and select the label. Labels deleted in Gmail are
 not shown, even when older messages in Thunderbird still mention them.

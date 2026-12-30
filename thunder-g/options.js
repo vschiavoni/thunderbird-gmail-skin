@@ -247,23 +247,36 @@ if (unifiedLabels) {
   });
 }
 
-const gmailLabelIcons = document.getElementById('gmail-label-icons');
-if (gmailLabelIcons) {
-  gmailLabelIcons.disabled = true;
-  browser.storage.local.get({gmailLabelIcons:false}).then(settings => {
-    gmailLabelIcons.checked = settings.gmailLabelIcons === true;
-    gmailLabelIcons.disabled = false;
-  }).catch(console.error);
-  gmailLabelIcons.addEventListener('change', async () => {
-    gmailLabelIcons.disabled = true;
+// Two pictures to choose from, saved as an on/off option.
+function visualPicker(id, setting) {
+  const picker = document.getElementById(id);
+  if (!picker?.querySelectorAll) return null;
+  const choices = [...picker.querySelectorAll('input[type="radio"]')];
+  const show = on => { for (const choice of choices) choice.checked = (choice.value === 'on') === on; };
+  let saved = false;
+  picker.disabled = true;
+  browser.storage.local.get({[setting]:false}).then(settings => { show(saved = settings[setting] === true); }).catch(console.error);
+  picker.addEventListener('change', async event => {
+    const on = event.target.value === 'on';
     try {
-      await browser.storage.local.set({gmailLabelIcons:gmailLabelIcons.checked});
-    } catch (error) {
-      gmailLabelIcons.checked = !gmailLabelIcons.checked;
-      console.error(error);
-    } finally {
-      gmailLabelIcons.disabled = false;
+      await browser.storage.local.set({[setting]:on});
+      saved = on;
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      show(saved);
+      reportStatus(gmText("Unable to save. Please try again."));
     }
+  });
+  return picker;
+}
+const gmailLabelIcons = visualPicker('gmail-label-icons', 'gmailLabelIcons');
+if (gmailLabelIcons) gmailLabelIcons.disabled = false;
+const gmailLabelFolders = visualPicker('gmail-label-folders', 'gmailLabelFolders');
+if (gmailLabelFolders) {
+  // Without Gmail labels, folders are the only way to show them.
+  browser.storage.local.get({unifiedLabels:false}).then(settings => { gmailLabelFolders.disabled = settings.unifiedLabels !== true; }).catch(console.error);
+  browser.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.unifiedLabels) gmailLabelFolders.disabled = changes.unifiedLabels.newValue !== true;
   });
 }
 

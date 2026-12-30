@@ -31,7 +31,7 @@ profile migration.
 ## Export from the old setup
 
 1. Open/synchronize the folders whose labels you want to carry over.
-2. Open **Preferences → Import/Export** and choose **Show accounts**.
+2. Open **Preferences → Labels** and choose **Show accounts**.
 3. Select one account, or explicitly select **All accounts**. Label definitions
    are profile-wide and always included; the account choice scopes message assignments.
 4. Choose **Export labels and assignments**, save the file, and review warnings.
@@ -45,7 +45,7 @@ as a portable match. Synchronize the affected folder and export again if needed.
 1. Install the add-on and configure the same accounts.
 2. Download the message lists for the same folders. Bodies need not be downloaded
    just to match the label backup.
-3. In **Import/Export**, choose the saved JSON file and **Preview restore**.
+3. In **Labels**, choose the saved JSON file and **Preview restore**.
 4. Review labels to create/reuse, conflicts, and matched/missing/ambiguous messages.
 
 Preview makes no changes. Matching uses server type, hostname, username, relative
