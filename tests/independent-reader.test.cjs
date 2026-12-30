@@ -2305,3 +2305,88 @@ test('mark unread pauses automatic reads during lookup and ignores a dismissed c
     f.reader.close();
   }
 });
+
+// Four notifications about a renamed pull request, all replying to a message
+// that is not in the mailbox: one native thread, two subjects.
+function renamedThread(prepare=item=>item){
+ const items=[1,2,3,4].map(i=>prepare(references(message(i,'note-'+i),'missing')));
+ items[0].mime2DecodedSubject='Re: Add tests for 37 styles';
+ for(const item of items.slice(1))item.mime2DecodedSubject='Re: Add tests for styles';
+ return items;
+}
+function threadedView(threads){
+ const rows=threads.map(thread=>thread[0]);
+ return {rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>threads.findIndex(thread=>thread.includes(h)),
+  getThreadContainingIndex:i=>({numChildren:threads[i].length,getChildHdrAt:n=>threads[i][n]})};
+}
+const loadInbox=scope=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),scope);
+
+test('a conversation includes every message of its list row, and subjects still separate messages outside it',()=>{
+ const scope=context(),items=renamedThread(),outside=references(message(9,'outside'),'missing');
+ outside.mime2DecodedSubject='Another discussion';
+ const ids=list=>Array.from(list,h=>h.messageId);
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[0],items)),['note-1','note-2','note-3','note-4']);
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[3],items)),['note-1','note-2','note-3','note-4']);
+ const answer=references(message(5,'answer','sent'),'missing','note-1');answer.mime2DecodedSubject='Thanks';
+ assert.deepEqual(ids(scope.independentMessages([...items,answer],items[3],items)),['note-1','note-2','note-3','note-4','answer'],'a reply to a message of the row follows it');
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[3])),['note-2','note-3','note-4'],'without a row the subject still decides');
+});
+
+test('opening a row shows all the messages it stands for, whichever one is opened',async()=>{
+ for(const opened of [0,3]){
+  const f=readerFixture();loadInbox(f.scope);
+  const items=renamedThread(f.prepare),other=f.prepare(message(8,'other'));
+  other.mime2DecodedSubject='Something else';
+  f.win.gDBView=threadedView([items,[other]]);
+  await f.reader.open(items[opened]);
+  assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2,3,4]);
+  f.reader.close();
+ }
+});
+
+test('rows shown as one bring all the messages of each',async()=>{
+ const f=readerFixture();loadInbox(f.scope);
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ const items=renamedThread(f.prepare),next=f.prepare(message(9,'next'));
+ next.mime2DecodedSubject=items[0].mime2DecodedSubject;
+ for(const item of [...items,next])item.author='bot@example.org';
+ f.win.gDBView=threadedView([[next],items]);
+ await f.reader.open(next);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey).sort(),[1,2,3,4,9]);
+ f.reader.close();
+});
+
+test('rows grouped by date or sender are not opened as one conversation',async()=>{
+ const f=readerFixture();loadInbox(f.scope);
+ const items=renamedThread(f.prepare);
+ f.win.gDBView=threadedView([items]);f.win.gViewWrapper={showGroupedBySort:true};
+ await f.reader.open(items[0]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1]);
+ f.reader.close();
+});
+
+test('the count and the names of a row cover the whole native thread after it resolves',async()=>{
+ const scope=context();loadInbox(scope);
+ const items=renamedThread();let shown=null,drawn=null,frame;
+ scope.registerInboxRowUpdates=undefined;scope.createSentCandidateCache=()=>({invalidateFolders(){},close(){}});
+ scope.acquireConversationLookups=()=>({get:()=>({promise:Promise.resolve({messages:[items[0]]})}),close(){}});
+ scope.renderConversationParticipants=(_win,_row,messages)=>{drawn=Array.from(messages,h=>h.messageId);};
+ scope.renderThreadCount=(_win,_row,count)=>{shown=count;};
+ const row={index:0,dataset:{},querySelector:()=>null};
+ const win={gDBView:threadedView([items]),CustomEvent:class{},document:{querySelectorAll:selector=>selector.startsWith('#threadTree')?[row]:[],getElementById:()=>null},
+  setTimeout(){},clearTimeout(){},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}};
+ const ui=scope.installConversationCounts(win,{accounts:{},mfn:{addListener(){},removeListener(){}}},{nsIMsgFolderNotificationService:{}});
+ ui.render(row);await new Promise(setImmediate);frame();
+ assert.equal(shown,4);assert.deepEqual(drawn,['note-1','note-2','note-3','note-4']);
+ assert.equal(row._gmResolvedConversation.length,4);
+ ui.close();
+});
+
+test('actions on a selected row reach every message it stands for',async()=>{
+ const scope=context();loadInbox(scope);
+ scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
+ const items=renamedThread();
+ scope.acquireConversationLookups=()=>({get:h=>({promise:Promise.resolve({messages:[h]})}),close(){}});
+ const result=await scope.resolveSelectedConversations({gDBView:threadedView([items])},[items[3]]);
+ assert.deepEqual(Array.from(result,h=>h.messageKey).sort(),[1,2,3,4]);
+});

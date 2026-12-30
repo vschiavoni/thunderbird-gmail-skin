@@ -299,7 +299,9 @@ function stopConversationReadTimers(frames) {
 function independentMessageKey(message) {
   return JSON.stringify([message.folder?.URI,message.messageKey]);
 }
-function independentMessages(messages, anchor) {
+// row: the messages one list row stands for, when known. Archive and Delete act on
+// all of them, so none may be missing from the conversation.
+function independentMessages(messages, anchor, row=[]) {
   const physical=new Map();
   const subject=header=>String(header?.mime2DecodedSubject ?? header?.subject ?? '')
     .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'').normalize('NFC').trim().toLocaleLowerCase();
@@ -323,8 +325,19 @@ function independentMessages(messages, anchor) {
     }
   }
   const pending=[...accepted];
-  for(let i=0;i<pending.length;i++)for(const next of edges.get(pending[i]) || []){
-    if(!accepted.has(next)){accepted.add(next);pending.push(next);}
+  function follow(){
+    for(let message;(message=pending.pop());)for(const next of edges.get(message) || []){
+      if(!accepted.has(next)){accepted.add(next);pending.push(next);}
+    }
+  }
+  follow();
+  // Thunderbird's own thread is one row even when the subject changed and the
+  // message in between is not in this folder.
+  const others=row.length?candidates.filter(message=>!accepted.has(message)):[];
+  if(others.length){
+    const together=new Set(row.map(independentMessageKey));
+    for(const message of others)if(together.has(independentMessageKey(message))){accepted.add(message);pending.push(message);}
+    follow();
   }
   for(const message of candidates) {
     if(!accepted.has(message))continue;
@@ -416,6 +429,16 @@ function independentFolderThread(header) {
   } catch (_) { /* An unindexed/deleted folder still allows the selected message. */ }
   return independentMessages(messages,header);
 }
+// A row of a list across folders can hold more than its folder's own thread.
+// Rows grouped by date or sender are not conversations.
+function independentRowMessages(win,headers) {
+  const view=win.gDBView;
+  if(win.gViewWrapper?.showGroupedBySort || typeof nativeThreadMessages!=='function')return [];
+  return headers.flatMap(header=>{
+    const index=view?.findIndexOfMsgHdr?.(header,false) ?? -1;
+    return index>=0 && index<view.rowCount?nativeThreadMessages(view,index):[];
+  });
+}
 function independentInboxFolder(headers, flags=Ci.nsMsgFolderFlags, removed=new Set()) {
   return headers.find(header=>!removed.has(independentMessageKey(header)) &&
     header.folder?.isSpecialFolder?.(flags.Inbox,false))?.folder || null;
@@ -437,7 +460,8 @@ async function resolveSelectedConversations(win,selected,anchor=null){
       const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
       const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
       const result=await lookup.get(h,{requireComplete:true}).promise;
-      return independentMessages([...result.messages,...[h,...neighbors].flatMap(independentFolderThread)],h);
+      const row=independentRowMessages(win,[h,...neighbors]);
+      return independentMessages([...result.messages,...row,...[h,...neighbors].flatMap(independentFolderThread)],h,row);
     })),messages=new Map();
     for(const result of results)for(const h of result)messages.set(independentMessageKey(h),h);
     return [...messages.values()];
@@ -1984,7 +2008,7 @@ function installIndependentReader(win, returnToList) {
       if(pendingSentCopies.size>=20)pendingSentCopies.delete(pendingSentCopies.keys().next().value);
       pendingSentCopies.set(sentId,header);
     }else pendingSentCopies.delete(sentId);
-    const next=independentMessages(related,currentHeaders[0] || header);
+    const next=independentMessages(related,currentHeaders[0] || header,currentHeaders);
     if(next.length===currentHeaders.length){reconcilePendingReplies();return;}
     // Insert only the new card: existing viewers, scroll state and any other
     // unsent composer remain alive, even if the server reports an older date.
@@ -2949,12 +2973,14 @@ function installIndependentReader(win, returnToList) {
       gmBindValue(status, 'textContent', () => gmText('Loading conversation…'));
       query = lookups.get(header);
       // Cached membership avoids first rendering an incomplete folder-only list.
+      const row = independentRowMessages(win, [header, ...neighbors]);
       const initial = [
         ...(query.cached?.messages || []),
+        ...row,
         ...[header, ...neighbors].flatMap(independentFolderThread)
       ];
       render(
-        independentMessages(initial, header).filter(
+        independentMessages(initial, header, row).filter(
           (message) => !draft || message.folder?.URI !== draft.folder?.URI
         ),
         header,
@@ -2964,7 +2990,7 @@ function installIndependentReader(win, returnToList) {
       recordStage(false);
       stopProgress=query.subscribe?.(partial=>{
         if(closed || token!==ticket || !resolving)return;
-        const headers=independentMessages([...currentHeaders,...partial.messages],header)
+        const headers=independentMessages([...currentHeaders,...partial.messages],header,currentHeaders)
           .filter(message=>!draft || message.folder?.URI!==draft.folder?.URI);
         // Only add cards. Existing viewers, selections and scroll anchors survive.
         if(headers.length<=currentHeaders.length)return;
@@ -2978,7 +3004,7 @@ function installIndependentReader(win, returnToList) {
       resolving = false;
       // A Sent notification can arrive while the initial index query is still
       // running. Keep that confirmed message when the older query finishes.
-      result.messages = independentMessages([...result.messages, ...currentHeaders], header).filter(
+      result.messages = independentMessages([...result.messages, ...currentHeaders], header, currentHeaders).filter(
         (message) => !draft || message.folder?.URI !== draft.folder?.URI
       );
       const same =
@@ -3256,6 +3282,8 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
   const sentCache=createSentCandidateCache(win,Date.now,10000,30000,true);
   const lookups=acquireConversationLookups(win,mail,interfaces);
   const cache=createConversationCountCache((header,fresh)=>lookups.get(header,{fresh}),schedule,Date.now,500,Infinity,{paused:()=>typeof metadataOpeningPaused==='function' && metadataOpeningPaused(win),later:fn=>win.setTimeout(fn,50),cancel:id=>win.clearTimeout(id)});
+  // Complete each lookup once, not every time its row is drawn.
+  const wholeRows=new WeakMap();
   function render(row){
     let count,messages=null;
     row._gmResolvedConversation=null;
@@ -3266,8 +3294,17 @@ function installConversationCounts(win,mail=globalThis.MailServices,interfaces=t
         let size=null;try{size=view.getThreadContainingIndex?.(row.index)?.numChildren ?? null;}catch(_){}
         count=cache.get(header,size);
         // Until the whole conversation resolves, show the native thread's people.
-        messages=cache.messages(header) || nativeThreadMessages(view,row.index);
-        row._gmResolvedConversation=cache.messages(header) || null;
+        const found=cache.messages(header);
+        let resolved=found?wholeRows.get(found):null;
+        if(!resolved){
+          const native=nativeThreadMessages(view,row.index);
+          if(found){
+            resolved=native.length>1?independentMessages([...found,...native],header,native):found;
+            wholeRows.set(found,resolved);
+          }else messages=native;
+        }
+        if(resolved){messages=resolved;count=resolved.length;}
+        row._gmResolvedConversation=resolved || null;
         if(row._gmResolvedConversation)win.document.getElementById?.('threadTree')?.dispatchEvent(new win.CustomEvent('gm-conversation-resolved'));
       }
     }catch(_){/* Row may have been recycled while the folder changed. */}
