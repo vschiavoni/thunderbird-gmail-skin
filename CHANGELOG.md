@@ -7,6 +7,7 @@
 - Mark emails that are still in the inbox when they are listed elsewhere, as Gmail does: in labels, searches and All Mail. A settings choice with pictures turns it off.
 - Show only the matching settings when searching in the settings, with the words highlighted and names first, instead of whole sections.
 - Find Gmail labels with `label:` when that option is on, and open one exact label with `label:/path`.
+- Apply labels chosen with `L` in the message list to every message of a row that groups several, and show a dash instead of a tick when only some of them have the label. The label button of an open conversation now covers the whole conversation too, like `L`.
 - Fix advanced searches that found nothing after Thunder-G was updated or reloaded until Thunderbird was restarted.
 
 ## 0.38.0

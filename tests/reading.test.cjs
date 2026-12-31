@@ -318,7 +318,7 @@ test('label checkboxes distinguish all, some, none, legacy labels and exact keys
   assert.deepEqual(state([]),{checked:false,mixed:false});
   assert.equal(scope.labelAssignmentState({key:'$label1'},[msg('',1)]).checked,true);
 });
-for(const independentMode of [false,true]) test(`label picker covers the full active scope (independent reader: ${independentMode})`,()=>{
+for(const independentMode of [false,true]) test(`label picker covers the full active scope (independent reader: ${independentMode})`,async()=>{
   const nodes=[];
   function el(name){const events={}, attrs={};const n={name,events,children:[],style:{},value:'',isConnected:true,
     classList:{add(){},remove(){}},setAttribute(k,v){attrs[k]=v},getAttribute:k=>attrs[k],
@@ -347,7 +347,7 @@ for(const independentMode of [false,true]) test(`label picker covers the full ac
     setTimeout(){return 1},clearTimeout(){},addEventListener(name,fn){windowEvents[name]=fn},removeEventListener(name){delete windowEvents[name]}};
   let conversationMessages=[...messages,{messageKey:1,folder:{URI:'Sent'},getStringProperty:()=>''}],refreshes=0;
   if(independentMode) {
-    scope.installIndependentReader=()=>({open:()=>Promise.resolve(),getMessages:()=>conversationMessages,refresh(){refreshes++},hide(){},close(){}});
+    scope.installIndependentReader=()=>({open:()=>Promise.resolve(),getMessages:()=>conversationMessages,getActiveMessage:()=>conversationMessages[0],refresh(){refreshes++},hide(){},close(){}});
     for(const header of conversationMessages) {
       header.folder.addKeywordsToMessages=(headers,key)=>calls.push(['add',header.folder.URI,Array.from(headers,h=>h.messageKey),key]);
       header.folder.removeKeywordsFromMessages=(headers,key)=>calls.push(['remove',header.folder.URI,Array.from(headers,h=>h.messageKey),key]);
@@ -361,7 +361,9 @@ for(const independentMode of [false,true]) test(`label picker covers the full ac
     assert.ok(nodes.some(n=>n.textContent==='Label as:'));
     assert.equal(nodes.find(n=>n.className==='gm-label-scope').hidden,true,'scope remains in the accessible panel name');
     assert.equal(nodes.find(n=>n.name==='panel').getAttribute('aria-label'),'Label as — entire conversation, 3 messages, includes sent replies');
-    const checkbox=nodes.find(n=>n.type==='checkbox' && n.getAttribute('aria-label')==='Project One');checkbox.checked=true;checkbox.events.change[0]();
+    nodes.find(n=>n.title==='Labels… (L)').events.click[0]();
+    assert.equal(nodes.find(n=>n.name==='panel').getAttribute('aria-label'),'Label as — entire conversation, 3 messages, includes sent replies','the toolbar button has the same scope as L');
+    const checkbox=nodes.filter(n=>n.type==='checkbox' && n.getAttribute('aria-label')==='Project One').at(-1);checkbox.checked=true;checkbox.events.change[0]();
     assert.equal(calls.length,0,'checking a label stages it until Enter');
     const enter=()=>nodes.find(n=>n.className==='gm-label-picker').events.keydown[0]({key:'Enter',target:checkbox,preventDefault(){},stopPropagation(){}});
     enter();
@@ -462,6 +464,28 @@ for(const independentMode of [false,true]) test(`label picker covers the full ac
   form.events.submit[0]({preventDefault(){}});
   assert.deepEqual(additions,[['Project One/New Child','','']]);
   assert.deepEqual(undone.at(-1),[[1,2],'new-child-key'],'apply the new label to all selected conversation messages');
+  // One selected message whose row also stands for the other one.
+  const box=name=>nodes.filter(n=>n.type==='checkbox' && n.getAttribute('aria-label')===name).at(-1);
+  const look=name=>[!!box(name).checked,!!box(name).indeterminate];
+  win.gDBView.findIndexOfMsgHdr=header=>messages.indexOf(header);
+  scope.consecutiveConversationRows=(_view,header)=>messages.filter(other=>other!==header);scope.independentRowMessages=()=>[];
+  selected=[messages[0]];nodes.find(n=>n.title==='Labels… (L)').events.click[0]();
+  assert.equal(nodes.find(n=>n.name==='panel').getAttribute('aria-label'),'Label as — 2 selected messages');
+  assert.deepEqual(look('Project One'),[false,true],'a label on one message of the row is a dash');
+  // A sent reply without the label turns a tick into a dash, but not a choice already made.
+  const saved=scope.listLabelMessages;let finish;
+  scope.consecutiveConversationRows=()=>[];scope.independentSentFolders=()=>[{URI:'Sent'}];
+  scope.listLabelMessages=()=>new Promise(resolve=>{finish=resolve;});
+  try{
+    nodes.find(n=>n.title==='Labels… (L)').events.click[0]();
+    assert.deepEqual(look('Project One'),[true,false]);
+    const chosen=box('Other');chosen.checked=true;chosen.events.change[0]();
+    finish([messages[0],messages[1]]);await new Promise(setImmediate);
+    assert.deepEqual(look('Project One'),[false,true]);assert.deepEqual(look('Other'),[true,false]);
+  }finally{
+    scope.listLabelMessages=saved;
+    for(const name of ['independentSentFolders','consecutiveConversationRows','independentRowMessages'])delete scope[name];
+  }
   controller.close();
 });
 test('conversation scope resolves exact Conversations IDs across Inbox and Sent, deduplicating copies of the same header',()=>{

@@ -133,6 +133,26 @@ function conversationLabelScope(messages,folders=null,{requireReferences=false}=
   return [...found.values()];
 }
 
+// One list row can fold separate messages that share sender and subject. Labels
+// must read and change all of them, as the row and the opened conversation show.
+function listRowMessages(win,selected){
+  const view=win.gDBView;
+  if(typeof consecutiveConversationRows!=='function' || !view?.findIndexOfMsgHdr)return selected;
+  const rowOf=header=>view.findIndexOfMsgHdr(header,false);
+  // An expanded thread is a row of its own.
+  const expanded=index=>!!view.isContainer?.(index) && !!view.isContainerOpen?.(index);
+  const found=new Map();
+  const remember=header=>{const key=mailActionKey(header);if(!found.has(key))found.set(key,header);};
+  for(const header of selected)remember(header);
+  for(const header of selected){
+    const index=rowOf(header);
+    if(!(index>=0 && index<view.rowCount) || expanded(index))continue;
+    const folded=consecutiveConversationRows(view,header,index,MailServices.headerParser).filter(other=>!expanded(rowOf(other)));
+    for(const other of [...folded,...independentRowMessages(win,folded)])remember(other);
+  }
+  return [...found.values()];
+}
+
 // A reply stored only in Sent references the selected Inbox message in one
 // direction. Resolve those descendants from the local Sent summaries as well.
 async function listLabelMessages(selected,folders,win,cancelled,sentCache=null) {
@@ -997,7 +1017,7 @@ function installReadingMode(win) {
   }
   picker.append(heading, scopeNote, searchBox, tagList, empty, footer); tagPopup.append(picker);
   let pickerMessages = [], pickerSelection = [], pickerTags = [], pickerOpen = false, returnFocus = null;
-  let pickerConversation = null, pickerMessage = null;
+  let pickerConversation = null;
   const pendingLabels=new Map();
   const pickerOptions=new Map();
   function conversationDocument() {
@@ -1018,10 +1038,7 @@ function installReadingMode(win) {
     } catch (_) { return null; }
   }
   function applyPickerLabel(key, add, messages=pickerMessages) {
-    if(pickerMessage){
-      applyMessageLabels([pickerMessage],key,add,win,()=>independent.refresh());
-      independent.refresh();
-    }else if (pickerConversation) {
+    if (pickerConversation) {
       applyConversationLabel(pickerMessages, key, add, win, () => independent?.refresh?.());
       independent?.refresh?.();
     }
@@ -1032,11 +1049,15 @@ function installReadingMode(win) {
     const selected = win.gDBView?.getSelectedMsgHdrs() || [];
     // A sent draft can disappear from the list or leave a successor selected.
     // The active reader’s validated native scope, not that stale row, is authoritative.
-    if(pickerMessage)return conversationDocument()===independent && sameLabelMessages([independent.getActiveMessage()].filter(Boolean),[pickerMessage]);
     if(pickerConversation && pickerConversation===independent)return conversationDocument()===independent && sameLabelMessages(independent.getMessages(),pickerMessages);
     if (!sameLabelMessages(Array.from(selected), pickerSelection)) return false;
     return !pickerConversation || (conversationDocument() === pickerConversation &&
       sameLabelMessages(resolveConversation(pickerConversation), pickerMessages));
+  }
+  function showLabelState(checkbox,tag){
+    const state=labelAssignmentState(tag,pickerMessages),pending=pendingLabels.has(tag.key);
+    checkbox.checked=pending?pendingLabels.get(tag.key):state.checked;
+    checkbox.indeterminate=!pending && state.mixed;
   }
   function renderTags() {
     pickerOptions.clear();
@@ -1046,8 +1067,7 @@ function installReadingMode(win) {
       const checkbox = doc.createElement('input'); checkbox.type = 'checkbox';
       pickerOptions.set(checkbox,tag.key);
       if(pickerOptions.size===1)row.setAttribute('data-gm-first-label','true');
-      const state = labelAssignmentState(tag, pickerMessages);
-      checkbox.checked = pendingLabels.has(tag.key)?pendingLabels.get(tag.key):state.checked; checkbox.indeterminate = !pendingLabels.has(tag.key) && state.mixed;
+      showLabelState(checkbox,tag);
       checkbox.setAttribute('aria-label', tag.tag);
       const name = doc.createElement('span'); name.textContent = tag.tag;
       row.title=tag.tag;
@@ -1060,7 +1080,7 @@ function installReadingMode(win) {
     }
     empty.hidden = tagList.childElementCount > 0;
   }
-  function showLabels(anchor,single=false) {
+  function showLabels(anchor) {
     pendingLabels.clear();
     if(!active)syncBulk();
     anchor=labelPickerAnchor(doc,toolbar,labelsButton,anchor);
@@ -1068,14 +1088,13 @@ function installReadingMode(win) {
     if (!messages.length && !(active && useIndependent)) return;
     pickerSelection = Array.from(messages);
     pickerConversation = conversationDocument();
-    pickerMessage=single && pickerConversation && pickerConversation===independent ? independent.getActiveMessage?.() : null;
-    pickerMessages = pickerMessage ? [pickerMessage] : pickerConversation ? resolveConversation(pickerConversation) : pickerSelection;
+    pickerMessages = pickerConversation ? resolveConversation(pickerConversation) : listRowMessages(win,pickerSelection);
     if (pickerConversation && pickerConversation!==independent && pickerMessages && !pickerSelection.every(selected =>
       pickerMessages.some(message => message.messageKey === selected.messageKey && message.folder.URI === selected.folder?.URI))) pickerMessages = null;
     const count = pickerMessages?.length;
     gmBindValue(heading, "textContent", () => gmText("Label as:"));
     scopeNote.hidden = true;
-    gmBindAttribute(tagPopup, 'aria-label', () => pickerConversation && !pickerMessage
+    gmBindAttribute(tagPopup, 'aria-label', () => pickerConversation
       ? gmText("Label as — entire conversation, $1 messages, includes sent replies", count ?? 'loading')
       : gmText("Label as — $1 selected messages", count));
     if (!pickerMessages) {
@@ -1155,7 +1174,7 @@ function installReadingMode(win) {
   });
   function createSidebarLabel(event){event.preventDefault();showNewLabel(event.detail.anchor,false);}
   win.addEventListener('gm-create-sidebar-label',createSidebarLabel);
-  const labelsButton = materialAction(gmText("Labels… (L)"), 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z', anchor=>showLabels(anchor,true));
+  const labelsButton = materialAction(gmText("Labels… (L)"), 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z', showLabels);
   search.addEventListener('input', renderTags);
   tagPopup.addEventListener('popupshown', () => {
     pickerOpen = true; search.focus();
@@ -1180,9 +1199,19 @@ function installReadingMode(win) {
     const job={selection};
     // Capture failures so background preparation cannot reject unhandled;
     // Apply reports them through the existing error UI.
-    job.promise=listLabelMessages(selection,folders,win,cancelled,labelLookups)
+    job.promise=listLabelMessages(pickerMessages,folders,win,cancelled,labelLookups)
       .then(messages=>({messages}),error=>({error}));
-    pickerResolution=job;return job;
+    pickerResolution=job;
+    // Sent replies count too: a tick must mean the whole conversation.
+    job.promise.then(({messages})=>{
+      if(!messages || cancelled() || pickerResolution!==job)return;
+      pickerMessages=messages;
+      for(const [checkbox,key] of pickerOptions){
+        const tag=pickerTags.find(item=>item.key===key);
+        if(tag)showLabelState(checkbox,tag);
+      }
+    });
+    return job;
   }
   async function confirmPickerLabels(){
       if(!sameSelection()){tagPopup.hidePopup();return;}
@@ -1202,8 +1231,8 @@ function installReadingMode(win) {
           messages=result.messages;
         }
         // Resolve membership and exact physical copies once, not once per
-        // checked label. Keep single-message Tag scoped to that message.
-        const scope=pickerMessage ? [pickerMessage] : conversationLabelScope(messages);
+        // checked label.
+        const scope=conversationLabelScope(messages);
         const physical= pendingLabels.size ? conversationPhysicalMessages(scope) : [];
         runLabelUpdates(()=>{
           for(const [key,add] of pendingLabels){
