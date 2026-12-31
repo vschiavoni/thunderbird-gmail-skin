@@ -135,6 +135,28 @@ test('independent reader is opt-in, restored at startup and propagated on prefer
   changed({independentReader:{newValue:true}},'sync');assert.equal(calls.length,3);
 });
 
+test('sidebar label search is off by default and follows local setting changes',async()=>{
+  for(const initial of [undefined,true]){
+    const calls=[];
+    let changed;
+    const scope=require('./localization-context.cjs').createContext({console,browser:{
+      storage:{
+        local:{async get(defaults){assert.equal(defaults.sidebarLabelFilter,false);return initial===undefined?defaults:{...defaults,sidebarLabelFilter:initial};}},
+        onChanged:{addListener(listener){changed=listener;}},
+      },
+      inlineLabels:{onDkimRequest:{addListener(){}},async setCompactConversations(){},async setIndependentReader(){},
+        async setHideTodayPane(){},async setComposeAutosave(){},async setMessagesPerPage(){},async start(){},
+        async setSidebarLabelFilter(enabled){calls.push(enabled);}},
+    }});
+    await vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/background.js'),'utf8'),scope);
+    assert.deepEqual(calls,[initial===true]);
+    changed({sidebarLabelFilter:{newValue:!initial}},'sync');
+    assert.equal(calls.length,1);
+    changed({sidebarLabelFilter:{newValue:!initial}},'local');
+    assert.deepEqual(calls,[initial===true,!initial]);
+  }
+});
+
 test('optional compose and BIMI preferences load once and retain explicit opt-in values',async()=>{
   let reads=0;const calls=[];
   const scope=require('./localization-context.cjs').createContext({console,browser:{

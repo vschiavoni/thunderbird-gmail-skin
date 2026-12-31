@@ -397,7 +397,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, sidebarLabelFilter=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
     const contextMenus = new Map();
     const readers = new Map();
     const tagMenus=new Map();
@@ -589,6 +589,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
       const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
+      nestedLabels.setFilterEnabled?.(sidebarLabelFilter);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
       doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
@@ -621,7 +622,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const conversationBrowser = watchConversationBrowser(doc.defaultView, attach);
       const detach=event=>{if(event.target!==doc)return;const controller=documents.get(doc);documents.delete(doc);controller?.close();};
       doc.defaultView.addEventListener('unload',detach,{once:true});
-      documents.set(doc, { setPreviewTrimming:inbox.setPreviewTrimming, setColoredStars:inbox.setColoredStars, setPersonalIndicators:inbox.setPersonalIndicators, setInboxDensity:inbox.setInboxDensity, setThreadExpandArrows:inbox.setThreadExpandArrows, setThreadGuides(enabled){inbox.setThreadGuides(enabled);}, refresh() { labels.refresh(); dates.refresh(); }, close() {
+      documents.set(doc, { setSidebarLabelFilter:nestedLabels.setFilterEnabled, setPreviewTrimming:inbox.setPreviewTrimming, setColoredStars:inbox.setColoredStars, setPersonalIndicators:inbox.setPersonalIndicators, setInboxDensity:inbox.setInboxDensity, setThreadExpandArrows:inbox.setThreadExpandArrows, setThreadGuides(enabled){inbox.setThreadGuides(enabled);}, refresh() { labels.refresh(); dates.refresh(); }, close() {
         doc.defaultView.removeEventListener('unload',detach);
         searchStatus.close();folderSize.close();
         contextMenus.delete(doc); contextMenu.close();
@@ -836,6 +837,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       async setPreviewTrimming(value){previewTrimming=value;for(const controller of documents.values())controller.setPreviewTrimming?.(value);},
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
+      async setSidebarLabelFilter(enabled){
+        sidebarLabelFilter=enabled===true;
+        for(const controller of documents.values())controller.setSidebarLabelFilter?.(sidebarLabelFilter);
+      },
       async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},
       async setGmailContextMenu(enabled){gmailContextMenu=enabled!==false;for(const menu of contextMenus.values())menu.refresh?.();},
       async setShowNewMessageSymbol(enabled){showNewMessageSymbol=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);},

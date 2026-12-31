@@ -224,6 +224,26 @@ if (showNewMessageSymbol) {
   });
 }
 
+const sidebarLabelFilter = document.getElementById('sidebar-label-filter');
+if (sidebarLabelFilter) {
+  browser.storage.local.get({sidebarLabelFilter:false}).then(settings => {
+    sidebarLabelFilter.checked = settings.sidebarLabelFilter === true;
+    sidebarLabelFilter.disabled = false;
+  }).catch(() => reportStatus(gmText('Unable to load settings.')));
+  sidebarLabelFilter.addEventListener('change', async () => {
+    sidebarLabelFilter.disabled = true;
+    try {
+      await browser.storage.local.set({sidebarLabelFilter:sidebarLabelFilter.checked});
+      reportStatus(gmText('Saved.'));
+    } catch (_) {
+      sidebarLabelFilter.checked = !sidebarLabelFilter.checked;
+      reportStatus(gmText('Unable to save. Please try again.'));
+    } finally {
+      sidebarLabelFilter.disabled = false;
+    }
+  });
+}
+
 const gmailLabelIcons = document.getElementById('gmail-label-icons');
 if (gmailLabelIcons) {
   gmailLabelIcons.disabled = true;
