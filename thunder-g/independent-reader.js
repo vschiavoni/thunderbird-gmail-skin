@@ -299,8 +299,7 @@ function stopConversationReadTimers(frames) {
 function independentMessageKey(message) {
   return JSON.stringify([message.folder?.URI,message.messageKey]);
 }
-function independentMessages(messages, anchor) {
-  const physical=new Map();
+function conversationMembers(messages, anchor) {
   const subject=header=>String(header?.mime2DecodedSubject ?? header?.subject ?? '')
     .replace(/^\s*(?:(?:(?:re|aw|fw|fwd|wg)\s*:|\[(?:!|externe|external)\])\s*)+/gi,'').normalize('NFC').trim().toLocaleLowerCase();
   const anchorSubject=subject(anchor);
@@ -326,8 +325,11 @@ function independentMessages(messages, anchor) {
   for(let i=0;i<pending.length;i++)for(const next of edges.get(pending[i]) || []){
     if(!accepted.has(next)){accepted.add(next);pending.push(next);}
   }
-  for(const message of candidates) {
-    if(!accepted.has(message))continue;
+  return accepted;
+}
+function independentMessages(messages, anchor) {
+  const physical=new Map();
+  for(const message of conversationMembers(messages,anchor)) {
     if(message?.folder?.URI && message.messageKey !== undefined) physical.set(independentMessageKey(message),message);
   }
   const logical=new Map();
@@ -991,6 +993,32 @@ function conversationDependencies(messages){
   }
   return tokens;
 }
+// Folder keys can be reassigned while a cached header still describes the old mail.
+function cachedMessageIdentity(header){
+  return JSON.stringify([independentMessageKey(header),header.messageId,
+    header.mime2DecodedSubject ?? header.subject,header.dateInSeconds]);
+}
+function validCachedConversation(anchor,messages,identities){
+  try{
+    if(!identities || !messages.length || messages.length!==identities.length)return false;
+    const anchorId=cachedMessageIdentity(anchor);
+    if(!identities.includes(anchorId))return false;
+    const live=[];
+    for(const [index,header] of messages.entries()){
+      if(cachedMessageIdentity(header)!==identities[index])return false;
+      const folder=header.folder;
+      const lookup=folder.getMsgHdr || folder.GetMessageHeader;
+      const current=lookup ? lookup.call(folder,header.messageKey) : header;
+      if(!current || cachedMessageIdentity(current)!==identities[index])return false;
+      live.push(current);
+    }
+    const accepted=conversationMembers(live,anchor);
+    return live.every(header=>accepted.has(header));
+  }catch(_){
+    // A folder may be closing or a message may have just moved.
+    return false;
+  }
+}
 function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=300000){
   const entries=new Map();let closed=false;
   // Evicting an archive lookup must not resolve it with a partial thread.
@@ -1000,7 +1028,11 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
     get(header,context,{requireComplete=false}={}){
       const key=JSON.stringify([independentMessageKey(header),context]);
       let entry=entries.get(key);
-      if(entry && entry.expires<=now()){entries.delete(key);entry=null;}
+      if(entry && (entry.expires<=now() || entry.anchorId!==cachedMessageIdentity(header) ||
+          (entry.result && !validCachedConversation(header,entry.result.messages,entry.identities)))){
+        entries.delete(key);
+        entry=null;
+      }
       if(conversationDiagnostics)conversationDiagnostics[entry?.result?'hits':'misses']++;
       if(entry){
         entries.delete(key);
@@ -1011,12 +1043,15 @@ function createConversationLookupCache(resolve,now=()=>Date.now(),limit=200,ttl=
         if(limit===0 && !closed)return {...resolve(header),cached:null};
         if(closed)return {promise:Promise.resolve({messages:[header],indexed:false}),cancel(){}};
         if(entries.size>=limit){const [id,victim]=entries.entries().next().value;entries.delete(id);cancelUnused(victim);}
-        const job=resolve(header),item={job,result:null,expires:Infinity};entry=item;entries.set(key,item);
+        const job=resolve(header),item={job,result:null,expires:Infinity,anchorId:cachedMessageIdentity(header)};entry=item;entries.set(key,item);
         item.promise=job.promise.then(result=>{
           if(entries.get(key)===item && result.messages.length<=200){
             item.result={...result,messages:result.messages.slice()};
             item.expires=now()+ttl;
-            try{item.dependencies=conversationDependencies(result.messages);}catch(_){entries.delete(key);}
+            try{
+              item.identities=result.messages.map(cachedMessageIdentity);
+              item.dependencies=conversationDependencies(result.messages);
+            }catch(_){entries.delete(key);}
           }else if(entries.get(key)===item)entries.delete(key);
           return result;
         },error=>{if(entries.get(key)===item)entries.delete(key);throw error;});
@@ -1979,7 +2014,7 @@ function installIndependentReader(win, returnToList) {
       pendingSentCopies.set(sentId,header);
     }else pendingSentCopies.delete(sentId);
     const next=independentMessages(related,currentHeaders[0] || header);
-    if(next.length===currentHeaders.length){reconcilePendingReplies();return;}
+    if(!next.includes(header) || next.length!==currentHeaders.length+1){reconcilePendingReplies();return;}
     // Insert only the new card: existing viewers, scroll state and any other
     // unsent composer remain alive, even if the server reports an older date.
     const previous=messageCards.get(actionHeader);
@@ -2893,7 +2928,8 @@ function installIndependentReader(win, returnToList) {
           warm.focus === focusMessage &&
           warm.folder === win.gFolder?.URI &&
           warm.expires > Date.now() &&
-          warm.signature === warmSignature();
+          warm.signature === warmSignature() &&
+          validCachedConversation(header,currentHeaders,warm.identities);
         const scroll = warm.scroll;
         if (reuse) {
           if (typeof inlineComposeControllers !== 'undefined') {
@@ -3041,6 +3077,7 @@ function installIndependentReader(win, returnToList) {
           focus: openedFocus,
           folder: win.gFolder?.URI,
           signature: warmSignature(),
+          identities: currentHeaders.map(cachedMessageIdentity),
           scroll: host.scrollTop,
           expires: Date.now() + 8000
         };

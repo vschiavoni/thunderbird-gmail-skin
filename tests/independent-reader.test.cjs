@@ -2305,3 +2305,28 @@ test('mark unread pauses automatic reads during lookup and ignores a dismissed c
     f.reader.close();
   }
 });
+
+test('cached thread rejects reused keys and unrelated mail but retains a retitled direct reply',async()=>{
+  const s=context(),root=message(1,'meeting'),reply=message(2,'reply');
+  reply.mime2DecodedSubject='Updated agenda';
+  reply.numReferences=1;
+  reply.getStringReference=()=>root.messageId;
+  let live=reply;
+  reply.folder.getMsgHdr=()=>live;
+  let calls=0;
+  const cache=s.createConversationLookupCache(()=>{
+    calls++;
+    return {promise:Promise.resolve({messages:calls===1?[root,reply]:[root]})};
+  });
+  await cache.get(root).promise;
+  assert.equal(cache.get(root).cached.messages.length,2);
+  live=message(2,'notification');
+  live.mime2DecodedSubject='Citation notification';
+  const refreshed=cache.get(root);
+  assert.equal(refreshed.cached,null);
+  assert.deepEqual(Array.from((await refreshed.promise).messages),[root]);
+  assert.equal(calls,2);
+  const mixed=[root,live];
+  assert.equal(s.validCachedConversation(root,mixed,mixed.map(s.cachedMessageIdentity)),false);
+  cache.close();
+});
