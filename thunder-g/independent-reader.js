@@ -368,8 +368,11 @@ function independentDisplayMessage(frame,win,header) {
   else frame.displayMessage(uri);
 }
 
-// Adjacency is a property of the current folder view, never of a mailbox-wide
-// subject search. A missing header, group heading or expanded child is a boundary.
+// Gmail joins emails that are not replies when sender and subject are the same and
+// each follows an earlier one soon. Its help page says within one week
+// (https://support.google.com/mail/answer/5900), but Gmail itself stops at about
+// twelve hours. A conversation holds at most 100 emails.
+const repeatedMailSeconds=12*60*60,repeatedMailLimit=100;
 function consecutiveConversationKey(header,parser){
   if(!header?.folder?.URI)return null;
   const subject=String(header.mime2DecodedSubject ?? header.subject ?? '')
@@ -390,27 +393,95 @@ function adjacentReplyChain(view,i,j,parser){
     return alternateReplyChain(a,[b],[],parser,known);
   }catch(_){return [];}
 }
-function consecutiveConversationRows(view,anchor,index,parser){
-  if(!view || index<0 || index>=view.rowCount || !anchor.folder?.URI)return [];
-  function row(i){
-    if(view.getLevel?.(i)>0 || (view.getFlagsAt?.(i)&0x20000000))return null;
-    return view.getMsgHdrAt(i);
+// What one list row brings to the rule. An expanded conversation stays on its own.
+function repeatedMailRow(view,index,parser,seen){
+  if(seen.has(index))return seen.get(index);
+  let row=null;
+  if(!((view.getFlagsAt?.(index) || 0)&0x20000000)){
+    const header=view.getMsgHdrAt(index),child=view.getLevel?.(index)>0;
+    const thread=!child && view.isContainer?.(index)?view.getThreadContainingIndex?.(index):null;
+    const date=Number(header?.dateInSeconds) || 0;
+    if(header)row={index,header,date,thread,
+      // Where the row stands in a list sorted by date; the messages of an expanded conversation do not count.
+      position:child?null:Math.max(date,Number(thread?.newestMsgDate) || 0),
+      key:child || (thread && view.isContainerOpen?.(index))?null:consecutiveConversationKey(header,parser)};
   }
-  try{
-    const current=row(index),wanted=consecutiveConversationKey(anchor,parser);
-    if(!wanted || !current || independentMessageKey(current)!==independentMessageKey(anchor))return [];
-    const result=[];
+  seen.set(index,row);
+  return row;
+}
+function repeatedMailJoins(a,b){
+  const [earlier,later]=a.date<b.date || (a.date===b.date && a.index>b.index)?[a,b]:[b,a];
+  const messages=earlier.thread?Array.from({length:earlier.thread.numChildren},(_,i)=>earlier.thread.getChildHdrAt(i)):[earlier.header];
+  const soon=h=>{const gap=later.date-(Number(h.dateInSeconds) || 0);return gap>=0 && gap<=repeatedMailSeconds;};
+  if(!messages.some(soon))return false;
+  if(!later.header.numReferences)return true;
+  const known=new Set(messages.flatMap(independentReferenceIds));
+  return independentReferenceIds(later.header).some(id=>known.has(id));
+}
+// The rows of the current list that Gmail shows as one, newest first. Every row of
+// a group must find the same group, or an email would be hidden and never shown.
+function consecutiveConversationGroup(view,index,parser,seen=new Map()){
+  const start=repeatedMailRow(view,index,parser,seen);
+  if(!start?.key)return start?[start]:[];
+  if(start.group)return start.group;
+  // A draft opens from its own row: none may be hidden.
+  const flags=typeof Ci==='undefined'?null:Ci.nsMsgFolderFlags;
+  if(start.header.folder.isSpecialFolder?.((flags?.Drafts ?? 0x400)|(flags?.Templates ?? 0x400000),true))return start.group=[start];
+  function candidates(first,last){
+    const found=[start];
     for(const step of [-1,1]){
-      for(let i=index+step;i>=0 && i<view.rowCount;i+=step){
-        const next=row(i);
-        if(consecutiveConversationKey(next,parser)!==wanted){
-          if(next && i===index+step && !(view.isContainer?.(i) && view.isContainerOpen(i)) && !(view.isContainer?.(index) && view.isContainerOpen(index))){
-            result.push(...adjacentReplyChain(view,index,i,parser).filter(h=>independentMessageKey(h)!==independentMessageKey(anchor)));
-          }
-          break;
-        }
-        result.push(next);
+      let low=start.position,high=low,distance=0;
+      for(let i=index+step;i>=first && i<=last && found.length<=repeatedMailLimit && ++distance<=200;i+=step){
+        const row=repeatedMailRow(view,i,parser,seen);
+        if(!row)break;
+        if(row.position===null)continue;
+        low=Math.min(low,row.position);high=Math.max(high,row.position);
+        if(high-low>repeatedMailSeconds)break;
+        if(row.key===start.key){found.push(row);low=high=row.position;distance=0;}
       }
+    }
+    return found;
+  }
+  let found=candidates(0,view.rowCount-1);
+  if(found.length>repeatedMailLimit){
+    // Fixed blocks, counted from the end of the list so that new emails do not move them.
+    const last=view.rowCount-1-Math.floor((view.rowCount-1-index)/repeatedMailLimit)*repeatedMailLimit;
+    found=candidates(Math.max(0,last-repeatedMailLimit+1),last);
+  }
+  const group=new Set([start]);
+  for(const row of group)for(const other of found)if(!group.has(other) && repeatedMailJoins(row,other))group.add(other);
+  const rows=[...group].sort((a,b)=>b.position-a.position || a.index-b.index);
+  for(const row of rows)row.group=rows;
+  return rows;
+}
+// Rows that stand inside another row of the list.
+function isRepeatedMailInside(view,index,parser,seen){
+  try{return (consecutiveConversationGroup(view,index,parser,seen)[0]?.index ?? index)!==index;}catch(_){return false;}
+}
+// Deleting, moving or reporting a row also covers the rows inside it, as in Gmail.
+// In Trash, where it cannot be undone, only what the user selected is deleted.
+function selectRowsInside(win,tree){
+  const view=win.gDBView,selected=Array.from(tree.selectedIndices || []),all=new Set(selected),seen=new Map();
+  if(!view || win.gViewWrapper?.showGroupedBySort || win.gFolder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Trash,true))return;
+  for(const index of selected)for(const row of consecutiveConversationGroup(view,index,MailServices.headerParser,seen))all.add(row.index);
+  if(all.size<=selected.length)return;
+  // The list clears selections that follow an action. This one is the action's own.
+  const pending=tree._gmSmartActionPending;
+  tree._gmSmartActionPending=false;
+  try{tree.selectedIndices=[...all].sort((a,b)=>a-b);}
+  finally{tree._gmSmartActionPending=pending;}
+}
+function consecutiveConversationRows(view,anchor,index,parser,seen=new Map()){
+  if(!view || index<0 || index>=view.rowCount || !anchor.folder?.URI)return [];
+  try{
+    const current=repeatedMailRow(view,index,parser,seen);
+    if(!current || current.position===null || independentMessageKey(current.header)!==independentMessageKey(anchor))return [];
+    const group=consecutiveConversationGroup(view,index,parser,seen),result=group.filter(row=>row!==current).map(row=>row.header);
+    if(group.length>1 || !current.key)return result;
+    for(const i of [index-1,index+1]){
+      const next=i>=0 && i<view.rowCount?repeatedMailRow(view,i,parser,seen):null;
+      if(!next?.key || consecutiveConversationGroup(view,i,parser,seen).length>1)continue;
+      result.push(...adjacentReplyChain(view,index,i,parser).filter(h=>independentMessageKey(h)!==independentMessageKey(anchor)));
     }
     return result;
   }catch(_){return [];}
@@ -457,10 +528,10 @@ async function resolveSelectedConversations(win,selected,anchor=null){
         for(let i=first.value;i<=last.value;i++){const h=view.getMsgHdrAt(i);if(h)roots.push(h);}
       }
     }
-    const seeds=anchor?[anchor]:roots.length?roots:selected;
+    const seeds=anchor?[anchor]:roots.length?roots:selected,seen=new Map();
     const results=await Promise.all(seeds.map(async h=>{
       const index=view?.findIndexOfMsgHdr?.(h,false) ?? -1;
-      const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser);
+      const neighbors=consecutiveConversationRows(view,h,index,MailServices.headerParser,seen);
       const result=await lookup.get(h,{requireComplete:true}).promise;
       const row=independentRowMessages(win,[h,...neighbors]);
       return independentMessages([...result.messages,...row,...[h,...neighbors].flatMap(independentFolderThread)],h,row);

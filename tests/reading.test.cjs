@@ -292,6 +292,7 @@ test('navigation skips group headers, honors boundaries and current view order',
   assert.equal(scope.adjacentMessageIndex(view,2,-1),0);
   assert.equal(scope.adjacentMessageIndex(view,0,-1),-1);
   assert.equal(scope.adjacentMessageIndex(view,3,1),-1);
+  assert.equal(scope.adjacentMessageIndex(view,0,1,index=>index===2),3,'a row shown inside another one is not a stop');
 });
 test('L is restricted to unmodified mail browsing, never text entry or composition',()=>{
   const event={key:'l',target:{closest:()=>null}};

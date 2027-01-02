@@ -172,6 +172,8 @@ test('a list row that folds separate messages is labelled as a whole, and only t
  const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent');sent.messages=sent.headers;
  const notice=(id,subject='Paper 100',author='Notices <notify@example.com>')=>Object.assign(f.message(inbox,id),{subject,mime2DecodedSubject:subject,author});
  const newest=notice('d'),third=notice('c'),second=notice('b'),oldest=notice('a'),other=notice('other','Paper 200'),apart=notice('apart');
+ for(const header of [newest,third,second,oldest,other])header.dateInSeconds=1e6;
+ apart.dateInSeconds=1e6-13*3600;
  const child=notice('child','Renamed');oldest.thread=[oldest,child];child.thread=oldest.thread;
  f.mail.headerParser={parseEncodedHeader:value=>{const [,name,email]=value.match(/^(.*) <(.*)>$/);return [{name,email}];}};
  f.scope.nativeThreadMessages=(view,index)=>view.rows[index].thread || [view.rows[index]];

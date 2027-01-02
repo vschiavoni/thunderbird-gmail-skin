@@ -133,7 +133,7 @@ function conversationLabelScope(messages,folders=null,{requireReferences=false}=
   return [...found.values()];
 }
 
-// One list row can fold separate messages that share sender and subject. Labels
+// One list row can stand for separate messages that share sender and subject. Labels
 // must read and change all of them, as the row and the opened conversation show.
 function listRowMessages(win,selected){
   const view=win.gDBView;
@@ -141,13 +141,13 @@ function listRowMessages(win,selected){
   const rowOf=header=>view.findIndexOfMsgHdr(header,false);
   // An expanded thread is a row of its own.
   const expanded=index=>!!view.isContainer?.(index) && !!view.isContainerOpen?.(index);
-  const found=new Map();
+  const found=new Map(),seen=new Map();
   const remember=header=>{const key=mailActionKey(header);if(!found.has(key))found.set(key,header);};
   for(const header of selected)remember(header);
   for(const header of selected){
     const index=rowOf(header);
     if(!(index>=0 && index<view.rowCount) || expanded(index))continue;
-    const folded=consecutiveConversationRows(view,header,index,MailServices.headerParser).filter(other=>!expanded(rowOf(other)));
+    const folded=consecutiveConversationRows(view,header,index,MailServices.headerParser,seen).filter(other=>!expanded(rowOf(other)));
     for(const other of [...folded,...independentRowMessages(win,folded)])remember(other);
   }
   return [...found.values()];
@@ -635,11 +635,11 @@ function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResol
   });
 }
 
-function adjacentMessageIndex(view, index, direction) {
+function adjacentMessageIndex(view, index, direction, inside = () => false) {
   for (let next = index + direction; next >= 0 && next < view.rowCount; next += direction) {
     try {
       // Group headers do not represent messages.
-      if (!(view.getFlagsAt(next) & 0x20000000) && view.getMsgHdrAt(next)) return next;
+      if (!(view.getFlagsAt(next) & 0x20000000) && view.getMsgHdrAt(next) && !inside(next)) return next;
     } catch (_) { /* Skip invalid view rows. */ }
   }
   return -1;
@@ -822,6 +822,7 @@ function installReadingMode(win) {
     return true;
   }
   function dispatchMail(name,arg){
+    if(['cmd_deleteMessage','cmd_moveMessage','cmd_markAsJunk','cmd_markAsNotJunk'].includes(name) && typeof selectRowsInside==='function')selectRowsInside(win,tree);
     const selected=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
     if(name==='cmd_archive' && archiveInboxSelection(win,selected,
       active && useIndependent ? independent?.getMessages() : null))return;
@@ -1295,13 +1296,19 @@ function installReadingMode(win) {
     for(const row of doc.querySelectorAll?.('#threadTree tr.table-layout, #threadTree tr.card-layout') || [])
       row.setAttribute('data-gm-keyboard-cursor',String(keyboardCursor!=null && keyboardCursor.view===win.gDBView && row.index===keyboardCursor.index));
   }
+  // Rows shown inside another one are not stops of their own.
+  function insideAnotherRow(view){
+    const seen=new Map(),folded=new Set(Array.from(tree.querySelectorAll?.('[data-gm-folded-member]') || [],row=>row.index));
+    return index=>folded.has(index) || (typeof isRepeatedMailInside==='function' && !win.gViewWrapper?.showGroupedBySort &&
+      isRepeatedMailInside(view,index,MailServices.headerParser,seen));
+  }
   function cursorIndex(view){
     if(keyboardCursor!=null && view!=null && keyboardCursor.view===view && keyboardCursor.index>=0 && keyboardCursor.index<view.rowCount)
       return keyboardCursor.index;
     return tree.currentIndex>=0?tree.currentIndex:tree.selectedIndex>=0?tree.selectedIndex:0;
   }
   function moveKeyboardCursor(view,direction){
-    const next=adjacentMessageIndex(view,cursorIndex(view),direction);
+    const next=adjacentMessageIndex(view,cursorIndex(view),direction,insideAnotherRow(view));
     if(next<0)return;
     keyboardCursor={view,index:next};tree._gmKeyboardCursor=keyboardCursor;
     tree.scrollToIndex?.(next);syncKeyboardCursor();
@@ -1519,7 +1526,7 @@ function installReadingMode(win) {
   function navigate(direction) {
     const current = messageViewIndex(win.gDBView, previous?.message, previous?.index);
     if (current < 0) { previousButton.disabled = nextButton.disabled = true; return; }
-    const index = adjacentMessageIndex(win.gDBView, current, direction);
+    const index = adjacentMessageIndex(win.gDBView, current, direction, insideAnotherRow(win.gDBView));
     if (index < 0) return;
     tree.selectedIndex = index;
     tree.scrollToIndex?.(index);
@@ -1688,8 +1695,9 @@ function installReadingMode(win) {
     printButton.hidden = false;
     gmBindValue(printButton, "title", () => useIndependent ? gmText("Print message") : gmText("Print conversation"));
     gmBindAttribute(printButton,'aria-label',()=>printButton.title);
-    previousButton.disabled = adjacentMessageIndex(win.gDBView, row.index, -1) < 0;
-    nextButton.disabled = adjacentMessageIndex(win.gDBView, row.index, 1) < 0;
+    const inside = insideAnotherRow(win.gDBView);
+    previousButton.disabled = adjacentMessageIndex(win.gDBView, row.index, -1, inside) < 0;
+    nextButton.disabled = adjacentMessageIndex(win.gDBView, row.index, 1, inside) < 0;
     layout.classList.add('gm-reading');
     // A single click must both reveal the pane and display the selected mail.
     // Do not rely only on a splitter expansion event to refresh the reader.

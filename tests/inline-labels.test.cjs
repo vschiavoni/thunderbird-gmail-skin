@@ -191,3 +191,22 @@ test('an open Gmail label is not repeated on every row, and a search shows every
   f.win._gmSearchHistory.query='tickets';controller.refresh();assert.deepEqual(names(),['Project <A>','Trips "one"','Bills']);
   controller.close();
 });
+
+test('a row that stands for hidden rows shows their labels too, and never those of another message',async()=>{
+  const f=fixture(),events=new Map();
+  const tree={addEventListener:(name,fn)=>events.set(name,fn),removeEventListener:name=>events.delete(name)};
+  f.win.document.getElementById=id=>id==='threadTree'?tree:null;
+  const of=(messageKey,keywords,label=0)=>({messageKey,label,getStringProperty:()=>keywords});
+  f.win.gDBView.getMsgHdrAt=()=>of(7,'project');
+  const controller=f.scope.installInlineLabels();await Promise.resolve();
+  const names=()=>(f.row.line.querySelector('.gm-inline-labels')?.children || []).map(chip=>chip.textContent).join();
+  const changed=value=>{f.row._gmRowsInside=value;events.get('gm-rows-inside-changed')({detail:f.row});};
+  assert.equal(names(),'Project <A>');
+  changed({messageKey:7,rows:[{index:5,header:of(5,'project institution')}]});
+  assert.equal(names(),'Project <A>,University','each label once');
+  f.row.fillRow();assert.equal(names(),'Project <A>,University');
+  changed({messageKey:7,rows:[{index:5,header:of(5,'')}]});assert.equal(names(),'Project <A>','a label removed from the hidden message');
+  changed({messageKey:8,rows:[{index:5,header:of(5,'institution')}]});assert.equal(names(),'Project <A>','left over from another message');
+  changed(null);assert.equal(names(),'Project <A>');
+  controller.close();assert.equal(events.size,0);
+});

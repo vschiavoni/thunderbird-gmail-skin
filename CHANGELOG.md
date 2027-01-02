@@ -8,6 +8,7 @@
 - Show only the matching settings when searching in the settings, with the words highlighted and names first, instead of whole sections.
 - Find Gmail labels with `label:` when that option is on, and open one exact label with `label:/path`.
 - Apply labels chosen with `L` in the message list to every message of a row that groups several, and show a dash instead of a tick when only some of them have the label. The label button of an open conversation now covers the whole conversation too, like `L`.
+- Show separate emails with the same sender and subject in one row as Gmail does: each within twelve hours of an earlier one, also when other emails stand between them. Emails further apart keep their own row. The row shows the labels of all its emails, and deleting, moving or archiving it covers them all.
 - Fix advanced searches that found nothing after Thunder-G was updated or reloaded until Thunderbird was restarted.
 
 ## 0.38.0

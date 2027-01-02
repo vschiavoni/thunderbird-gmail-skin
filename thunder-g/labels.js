@@ -172,14 +172,18 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     try {
       const header = window.gDBView?.getMsgHdrAt(row.index);
       if (!header) {existing?.remove();return;}
-      const keywords=header.getStringProperty('keywords') || '',legacy=header.label || 0;
+      // The list row can stand for other rows, which are then hidden.
+      const inside=row._gmRowsInside;
+      const shown=[{header,index:row.index},...(inside && inside.messageKey===header.messageKey?inside.rows:[])];
+      const keywords=shown.map(item=>item.header.getStringProperty('keywords') || '').join(' ').trim();
+      const legacy=shown.map(item=>item.header.label || '').join(' ').trim();
       const activeKey=openLabelKey();
       const previous=rendered.get(row);
-      const gmail=gmailRowLabels(header,row.index),gmailSignature=gmail.length?JSON.stringify([window.gFolder?.URI,gmail.map(label=>[label.name,label.folder?.URI,gmailLabelColor(unifiedLabelKey(label.path)),labelForeground(gmailLabelColor(unifiedLabelKey(label.path)),'gmail:'+unifiedLabelKey(label.path))])]):'';
-      const inbox=inboxOfRow(header,row.index),inboxURI=inbox?.URI;
+      const gmail=[...new Map(shown.flatMap(item=>gmailRowLabels(item.header,item.index)).map(label=>[label.name,label])).values()],gmailSignature=gmail.length?JSON.stringify([window.gFolder?.URI,gmail.map(label=>[label.name,label.folder?.URI,gmailLabelColor(unifiedLabelKey(label.path)),labelForeground(gmailLabelColor(unifiedLabelKey(label.path)),'gmail:'+unifiedLabelKey(label.path))])]):'';
+      const inbox=shown.reduce((found,item)=>found || inboxOfRow(item.header,item.index),null),inboxURI=inbox?.URI;
       if(existing && previous?.revision===revision && previous.activeKey===activeKey && previous.keywords===keywords && previous.legacy===legacy && previous.gmailSignature===gmailSignature && previous.inboxURI===inboxURI)return;
       const keys=new Set(keywords.split(/\s+/));
-      if(legacy)keys.add(`$label${legacy}`);
+      for(const number of legacy.split(' '))if(number)keys.add(`$label${number}`);
       if(activeKey)keys.delete(activeKey);
       // Look up only assigned keys, retaining Thunderbird's label order.
       labels=[...keys].map(key=>definitions.get(key)).filter(Boolean)
@@ -234,6 +238,9 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
   window.addEventListener("folderURIChanged",refresh);
   window.addEventListener("gm-labels-written",refresh);
   window.addEventListener("gm-search-view",refresh);
+  const threadTree=doc.getElementById?.("threadTree");
+  const rowsInsideChanged=event=>render(event.detail);
+  threadTree?.addEventListener?.("gm-rows-inside-changed",rowsInsideChanged);
   // Archiving, or moving back to the inbox, changes rows of other lists too.
   let inboxTimer=null;
   function inboxChanged(folder){
@@ -267,6 +274,7 @@ function installInlineLabels(window = globalThis.window, MailServices = globalTh
     window.removeEventListener("folderURIChanged",refresh);
     window.removeEventListener("gm-labels-written",refresh);
     window.removeEventListener("gm-search-view",refresh);
+    threadTree?.removeEventListener?.("gm-rows-inside-changed",rowsInsideChanged);
     if(folderEvents)MailServices.mfn?.removeListener?.(inboxListener);
     if(inboxTimer!==null)window.clearTimeout(inboxTimer);
     labelRows?.close();
