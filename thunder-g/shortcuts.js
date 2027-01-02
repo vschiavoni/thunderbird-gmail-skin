@@ -71,6 +71,21 @@ function createGmailShortcutRouter(run,now=()=>Date.now()){
 function installGmailComposeShortcuts(native){
   const documents=new Set(),recipientUndo=[];let closed=false;
   const clearRecipientUndo=()=>{recipientUndo.length=0;};
+  function removeWithUndo(recipients,remove){
+    const items=Array.from(recipients.getAllSelectedPills?.() || [],pill=>({pill,parent:pill.parentNode,next:pill.nextSibling}));
+    remove();
+    const removed=items.filter(item=>!item.pill.isConnected && item.parent);
+    if(removed.length){recipientUndo.push({area:recipients,items:removed});if(recipientUndo.length>20)recipientUndo.shift();}
+  }
+  // The chip's own remove button drops only that recipient, even when others
+  // are selected, and leaves the cursor in the row like Gmail.
+  function removeRecipient(pill){
+    const recipients=pill.closest('mail-recipients-area'),input=pill.rowInput;
+    if(!recipients)return;
+    recipients.deselectAllPills();pill.toggleAttribute('selected',true);
+    removeWithUndo(recipients,()=>recipients.removeSelectedPills());
+    input?.focus();
+  }
   function key(event){
     if(closed || event.defaultPrevented || event.isComposing)return;
     const mac=/Mac/i.test(native.navigator?.platform || ''),accel=mac?event.metaKey&&!event.ctrlKey:event.ctrlKey&&!event.metaKey;
@@ -103,10 +118,7 @@ function installGmailComposeShortcuts(native){
       if(pill && !pill.isEditing && !pill.hasAttribute('disabled') &&
          typeof recipients?.handleKeyPress==='function'){
         event.preventDefault();event.stopImmediatePropagation();
-        const items=Array.from(recipients.getAllSelectedPills?.() || [],pill=>({pill,parent:pill.parentNode,next:pill.nextSibling}));
-        recipients.handleKeyPress(pill,event);
-        const removed=items.filter(item=>!item.pill.isConnected && item.parent);
-        if(removed.length){recipientUndo.push({area:recipients,items:removed});if(recipientUndo.length>20)recipientUndo.shift();}
+        removeWithUndo(recipients,()=>recipients.handleKeyPress(pill,event));
         return;
       }
     }
@@ -135,6 +147,7 @@ function installGmailComposeShortcuts(native){
   function loaded(){watch(native.document.getElementById('messageEditor')?.contentDocument);}
   watch(native.document);loaded();native.addEventListener('load',loaded,true);
   return {
+    removeRecipient,
     close() {
       closed = true;
       native.removeEventListener('load', loaded, true);

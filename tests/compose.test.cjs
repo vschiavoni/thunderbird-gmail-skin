@@ -417,9 +417,15 @@ test('composer body styling uses a native sheet without editing document content
  const style=scope.styleComposeBody(native,true);
  assert.equal(calls[0][0],'load');assert.equal(calls[0][2],1);
  const inlineCSS=decodeURIComponent(calls[0][1].split(',').slice(1).join(','));
- assert.match(inlineCSS,/body\{margin:12px 20px;/);
+ assert.match(inlineCSS,/body\{margin:12px 16px 12px;/);
+ assert.match(inlineCSS,/table:is\(\[empty-cells\],\[border="0"\],:not\(\[border\]\)\).*form,label\{border:0 none\}/,'no red editing guides around borderless tables');
+ assert.doesNotMatch(inlineCSS,/border:0 none!important/,'borders of the message itself win');
+ assert.match(inlineCSS,/overflow-wrap:break-word/);
+ assert.match(inlineCSS,/prefers-color-scheme:dark\)\{body:not\(\[bgcolor\]/);
  assert.match(inlineCSS,/body>pre,pre\.moz-signature\{font:small\/1\.5 Arial,Helvetica,sans-serif;letter-spacing:normal;/);
  style.close();assert.equal(calls[1][0],'remove');assert.equal(calls[0][1],calls[1][1]);
+ const compactStyle=scope.styleComposeBody(native,true,true);
+ assert.match(decodeURIComponent(calls[2][1]),/body\{margin:0px 16px 12px;/,'reply text starts right below the recipients');compactStyle.close();calls.splice(2,2);
  native.gMsgCompose.composeHTML=true;
  const classic=scope.styleComposeBody(native);
  const classicCSS=decodeURIComponent(calls[2][1].split(',').slice(1).join(','));
@@ -463,6 +469,29 @@ test('compose header layout detects native grid while retaining the earlier flex
   assert.match(css,/#msgSubjectContainer \{ grid-column:2 \/ -1/);
 });
 
+test('reply headers keep the sender visible below the recipients and leave other composers alone',()=>{
+  for(const grid of [true,false]){
+    const css=scope.inlineReplyHeaderCSS(grid);
+    assert.match(css,/#recipientsContainer\{order:0/);assert.match(css,/#top-gradient-box\{order:1/);
+    assert.doesNotMatch(css,/#(top-gradient-box|msgIdentity)\{[^}]*display:none/);
+    assert.equal(/subgrid/.test(css),grid,'Thunderbird before 159 has no header grid');
+    for(const rule of css.matchAll(/^\s*([^\s/{}][^{}]*)\{/gm))assert.match(rule[1],/^:root\[data-gm-(inline-)?reply\]/);
+  }
+});
+
+test('leaving the recipients drops only unused Cc and Bcc lines',()=>{
+  const row=({pill=false,text='',hidden=false}={})=>({classList:{contains:name=>name==='hidden' && hidden},
+    querySelector:selector=>selector==='mail-address-pill'?(pill?{}:null):{value:text}});
+  const dropped=rows=>{
+    const calls=[];
+    scope.hideEmptyCopyRows({document:{getElementById:id=>rows[id] || null},addressRowSetVisibility:(row,show)=>calls.push([Object.keys(rows).find(id=>rows[id]===row),show])});
+    return calls;
+  };
+  assert.deepEqual(dropped({addressRowCc:row(),addressRowBcc:row({text:'  '})}),[['addressRowCc',false],['addressRowBcc',false]]);
+  assert.deepEqual(dropped({addressRowCc:row({pill:true}),addressRowBcc:row({text:'sam@exam'})}),[],'recipients and unfinished text stay');
+  assert.deepEqual(dropped({addressRowCc:row({hidden:true}),addressRowReply:row()}),[],'other lines are left alone');
+  scope.hideEmptyCopyRows({});scope.hideEmptyCopyRows(undefined);
+});
 
 test('resumed drafts scroll to the composer after layout and do not steal scroll after navigation',()=>{
   const frames=[],positions=[];
@@ -486,8 +515,10 @@ test('direct draft parsing restores saved fields, identity, body and attachments
   assert.equal(params.type,9);assert.equal(params.format,1);assert.equal(params.identity,identity);
   assert.equal(fields.draftId,'draft://42');assert.equal(fields.body,'Saved answer, not a new reply');assert.equal(fields.subject,'Saved subject');assert.equal(fields.bcc,'Hidden <hidden@example.org>');assert.equal(fields.references,'<original>');
   assert.equal(added.length,1);assert.equal(added[0].url,'imap://local?part=1.2');assert.equal(added[0].name,'notes.pdf');
+  assert.equal(fields.deliveryFormat,undefined,'a draft without a saved format uses the default');
+  mime.headers['x-mozilla-draft-info']=['internal/draft; vcard=0; receipt=0; DSN=0; uuencode=0; attachmentreminder=0; deliveryformat=1'];
   mime.parts=[{contentType:'text/html',body:'<p>Saved HTML<img src="cid:picture"></p>'},{contentType:'image/png',url:'imap://local?part=1.3',headers:{'content-id':['<picture>']}}];
-  const html=await scope.inlineDraftParams(header,services,interfaces,classes,modules);assert.equal(html.format,2);assert.match(fields.body,/src="imap:\/\/local\?part=1.3"/);
+  const html=await scope.inlineDraftParams(header,services,interfaces,classes,modules);assert.equal(html.format,2);assert.equal(fields.deliveryFormat,1);assert.match(fields.body,/src="imap:\/\/local\?part=1.3"/);
   mime.isEncrypted=true;
   await assert.rejects(scope.inlineDraftParams(header,services,interfaces,classes,modules),/encrypted draft/);
 });
@@ -692,4 +723,31 @@ test('formatGmailRecipientSummary formats Name <email> as Name (email) with fall
  assert.equal(scope.formatGmailRecipientSummary('Amazon <account-update@amazon.com>','Recipients'),'Amazon (account-update@amazon.com)');
  assert.equal(scope.formatGmailRecipientSummary('"Jane Doe" <jane@example.com>, bob@example.com','Recipients'),'Jane Doe (jane@example.com), bob@example.com');
  assert.equal(scope.formatGmailRecipientSummary('   ','Recipients'),'Recipients');
+});
+
+test('replies fold the quote with a style sheet only, and only when the answer goes above it',()=>{
+ const scope=require('./localization-context.cjs').createContext({});vm.runInContext(fs.readFileSync('thunder-g/compose.js','utf8'),scope);
+ const types={New:0,Reply:1,ReplyAll:2,ForwardInline:4};
+ function setup({type=1,replyOnTop=1,autoQuote=true,parts=2,ready=true}={}){
+  const sheets=new Set(),listeners=new Map(),buttons=[];let deleted=false;
+  const quote={classList:{contains:()=>false},matches:()=>true,contains:()=>false};
+  const prefix={classList:{contains:name=>name==='moz-cite-prefix'},contains:()=>false,nextElementSibling:parts>1?quote:null};
+  const doc={body:{get firstElementChild(){return deleted?null:prefix;}},getSelection:()=>null,
+   addEventListener:(name,handler)=>listeners.set(name,handler),removeEventListener:name=>listeners.delete(name),
+   defaultView:{windowUtils:{USER_SHEET:1,loadSheetUsingURIString:uri=>sheets.add(uri),removeSheetUsingURIString:uri=>sheets.delete(uri)}}};
+  const native={gCurrentIdentity:{replyOnTop,autoQuote},focused:0,GetCurrentEditor:()=>({document:doc}),
+   document:{getElementById:()=>({after:node=>buttons.push(node),contentWindow:{focus(){native.focused++;}}}),createElementNS:()=>({attributes:{},setAttribute(name,value){this.attributes[name]=value;},
+    addEventListener(name,handler){this[name]=handler;},remove(){buttons.splice(buttons.indexOf(this),1);}})}};
+  const fold=scope.installReplyQuoteFold(native,{type,identity:native.gCurrentIdentity},types);if(ready)fold.ready();
+  return {native,sheets,listeners,buttons,remove:value=>{deleted=value;},fold};
+ }
+ const f=setup();
+ assert.equal(f.sheets.size,1);assert.equal(f.buttons.length,1);
+ const css=decodeURIComponent([...f.sheets][0]);assert.match(css,/height:0!important/);assert.doesNotMatch(css,/display:none/,'removing the boxes changes the plain text that is sent');
+ f.remove(true);f.listeners.get('input')();assert.equal(f.buttons[0].hidden,true);f.remove(false);f.listeners.get('input')();assert.equal(f.buttons[0].hidden,false);
+ f.buttons[0].click();assert.equal(f.sheets.size,0);assert.equal(f.buttons.length,0);assert.equal(f.listeners.size,0);assert.equal(f.native.focused,1);
+ f.fold.close();
+ const early=setup({ready:false});assert.equal(early.buttons.length,1,'the button is there before the body');assert.equal(early.sheets.size,0);
+ early.buttons[0].click();early.fold.ready();assert.equal(early.sheets.size,0,'an early click keeps the quote visible');
+ for(const options of [{type:0},{type:4},{replyOnTop:0},{replyOnTop:2},{autoQuote:false},{parts:1}]){const other=setup(options);assert.equal(other.sheets.size,0,JSON.stringify(options));assert.equal(other.buttons.length,0);other.fold.close();}
 });

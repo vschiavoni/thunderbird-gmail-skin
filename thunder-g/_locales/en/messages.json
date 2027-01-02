@@ -2605,5 +2605,25 @@
   "conversation_attachment_mark": {
     "message": "Has attachment",
     "description": "Has attachment"
+  },
+  "remove_recipient": {
+    "message": "Remove $1",
+    "description": "Remove $1"
+  },
+  "compose_more_options": {
+    "message": "More options",
+    "description": "More options"
+  },
+  "compose_plain_text_mode": {
+    "message": "Plain text mode",
+    "description": "Plain text mode"
+  },
+  "compose_print": {
+    "message": "Print",
+    "description": "Print"
+  },
+  "compose_hidden_recipient": {
+    "message": "You weren't among the visible recipients. Replying to all lets everyone know that you received this message.",
+    "description": "You weren't among the visible recipients. Replying to all lets everyone know that you received this message."
   }
 }

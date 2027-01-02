@@ -112,3 +112,16 @@ test('recipient undo restores adjacent Cc addresses in order and leaves body und
  const afterTyping=event('z',{metaKey:true,target:input});key(afterTyping);assert.equal(afterTyping.prevented,undefined,'later typing takes precedence over recipient undo');
  f.controller.close();assert.equal(f.events.size,0);assert.equal(f.bodyEvents.size,0);
 });
+
+test('the chip remove button drops only its recipient, keeps the cursor in the row and can be undone',()=>{
+ const f=composer();let focused=null;
+ const row={isConnected:true,children:[],insertBefore(pill,next){const index=this.children.indexOf(next);this.children.splice(index<0?this.children.length:index,0,pill);pill.parentNode=this;}};
+ const area={getAllSelectedPills:()=>row.children.filter(p=>p.selected),deselectAllPills(){for(const p of row.children)p.selected=false;},removeSelectedPills(){for(const p of this.getAllSelectedPills()){row.children.splice(row.children.indexOf(p),1);p.parentNode=null;}}};
+ const input={closest:()=>area,focus(){focused=this;}};
+ const pill=name=>({name,selected:false,parentNode:row,rowInput:input,closest:()=>area,toggleAttribute(n,v){this.selected=v;},focus(){focused=this;},get isConnected(){return !!this.parentNode;},get nextSibling(){return row.children[row.children.indexOf(this)+1] || null;}});
+ const a=pill('a'),b=pill('b'),c=pill('c');a.selected=true;row.children=[a,b,c];
+ f.controller.removeRecipient(b);
+ assert.deepEqual(row.children.map(p=>p.name),['a','c'],'a selected neighbour must survive');assert.equal(focused,input);
+ f.events.get('keydown')(event('z',{metaKey:true,target:input}));
+ assert.deepEqual(row.children.map(p=>p.name),['a','b','c']);
+});

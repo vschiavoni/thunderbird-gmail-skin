@@ -33,6 +33,23 @@ uses the verifier's policies rather than synthesizing a success badge.
 No public-provider compatibility is implied by these steps. The integration
 notes record the supported local patch and the limits of its live checks.
 
+Recipient chips in the embedded composer use the same contact photos. They also
+reuse a BIMI logo that the reader already showed for that domain in this session,
+but never look one up: other recipients keep the generic avatar. With the BIMI
+option off they show no logos.
+
+The reader and the chips also follow Thunderbird's own **Show sender's profile
+picture** option, under **More actions (⋮) → Customize…** in an open message.
+With it off, they show only names, without photos, logos, initials or generic
+avatars, and Thunder-G does not look up BIMI logos.
+
+**Larger profile picture**, in the same panel, enlarges the picture of open
+messages from 40 to 56 pixels. We recommend leaving it off: the standard size
+matches Gmail and already equals Thunderbird's own large picture.
+
+Photos are matched by address, never by name. A notification sent on someone's
+behalf, such as a document comment, therefore shows initials instead of their photo.
+
 ## Network and caching behavior
 
 The reader looks up the sender's `default._bimi` record, falling back to the
