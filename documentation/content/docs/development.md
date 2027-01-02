@@ -39,7 +39,8 @@ controllers, including cleanup when windows or the extension close.
 | List rendering, dates or pagination | `inbox.js`, `dates.js`, `pagination.js` |
 | Tag chips, picker, sidebar hierarchy or tag navigation | `labels.js`, `label-menu.js`, `nested-labels.js`, `label-navigation.js` |
 | Reader and conversation handling | `reading.js`, `conversation.js`, `independent-reader.js` |
-| Embedded writing | `compose.js` |
+| Embedded writing | `compose.js`; options menu in `compose-options.js` |
+| Message priority markers | `message-priority.js` |
 | Startup splash and mailbox readiness | `startup.js`; window lifecycle in `experiments/api.js` |
 | Settings and defaults | `options.html`, `options.js`, `background.js`; follow the setter into the experiment |
 | Gmail import | `gmail-import.js`, `gmail-import-options.js` and the native adapter in `experiments/api.js` |

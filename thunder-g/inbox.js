@@ -166,6 +166,20 @@ function conversationHasAttachment(view,index,header,related=[]) {
   try{return collapsedRowMessages(view,index,header,related).some(child=>child.flags&0x10000000);}
   catch(_){return false;}
 }
+// Show the priority chosen by the sender between the star and the names, where
+// Gmail puts its importance marker. The list keeps its order.
+function renderRowPriority(win,row,high) {
+  const cell=row.querySelector('.flaggedcol-column');
+  let mark=row.querySelector('.gm-priority-mark');
+  if(!high || !cell){mark?.remove();delete row.dataset.gmHighPriority;return;}
+  row.dataset.gmHighPriority='true';
+  if(mark)return;
+  mark=createPriorityMark(win.document,'gm-priority-mark');
+  // With personal level indicators on, both share one marker, like Gmail.
+  const level=row.querySelector('.gm-personal-indicator')?.title;
+  if(level){mark.title+=' · '+level;mark.setAttribute('aria-label',mark.title);}
+  cell.append(mark);
+}
 
 // Gmail lists the people in a conversation instead of one sender. With one
 // participant it shows the full name. With several it shows short names, in
@@ -2396,7 +2410,12 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       : []);
     tree.toggleAttribute?.('data-gm-personal-indicators', personalIndicators);
     reader?.refreshLabels?.();
-    for (const row of tree.querySelectorAll('tr.table-layout')) renderPersonalIndicator(row);
+    for (const row of tree.querySelectorAll('tr.table-layout')) {
+      renderPersonalIndicator(row);
+      const high = row.dataset.gmHighPriority === 'true';
+      renderRowPriority(win, row, false);
+      renderRowPriority(win, row, high);
+    }
   }
   setPersonalIndicators(personalIndicators);
   const restoreRangeUpdates=installInboxRangeUpdates(win,tree);
@@ -2692,6 +2711,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       selectionCell.append(handle);
     }
     renderPersonalIndicator(row);
+    renderRowPriority(win,row,false);
     renderThreadGuide(row);
     stars.render(row);
     row._gmDraftChanged=()=>consecutiveRows.schedule();
@@ -2765,6 +2785,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
           if(mark)try{doc.l10n?.setAttributes(mark,'tree-list-view-row-attach');}catch(_){}
         }
       }else delete row.dataset.gmConversationAttachment;
+      try{renderRowPriority(win,row,(collapsed?collapsedRowMessages(view,index,header,related):[header]).some(isHighPriority));}catch(_){/* The view can change meanwhile. */}
       identity.related=related;
       // The preview is the earliest unread, or a read message if none remain.
       // The last reply can change status without changing the preview key.
@@ -2897,11 +2918,11 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     tree.removeEventListener('pointermove',resumeHover);
     delete tree._gmSmartActionPending;tree.removeAttribute?.('data-gm-smart-action-done');
     if (prototype?.fillRow === wrapped) prototype.fillRow = original;
-    for (const node of doc.querySelectorAll('.gm-row-actions, .gm-message-snippet, .gm-message-drag-handle, .gm-participants')) node.remove();
+    for (const node of doc.querySelectorAll('.gm-row-actions, .gm-message-snippet, .gm-message-drag-handle, .gm-participants, .gm-priority-mark')) node.remove();
     for (const node of doc.querySelectorAll('.gm-native-thread-sender')) node.replaceWith(...node.childNodes);
     for (const line of doc.querySelectorAll('.gm-has-snippet')) line.classList.remove('gm-has-snippet');
     for (const row of doc.querySelectorAll('#threadTree tr.table-layout')) {
-      delete row.dataset.gmThreadGuide;delete row.dataset.gmConversationUnread;delete row.dataset.gmConversationAttachment;
+      delete row.dataset.gmThreadGuide;delete row.dataset.gmConversationUnread;delete row.dataset.gmConversationAttachment;delete row.dataset.gmHighPriority;
     }
     style.remove();
     previews.close();

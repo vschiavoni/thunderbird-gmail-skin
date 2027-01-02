@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Send a message with high priority from the new **⋮** menu of embedded composers. Messages whose sender chose a high priority show Gmail's yellow marker between the star and the sender and after the subject of the open conversation; the list order does not change.
+
 ## 0.38.0
 
 - Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.

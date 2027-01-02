@@ -281,8 +281,10 @@ function installNativeSummaryStyle(win, mail = MailServices) {
       color:var(--gm-summary-tag-fg) !important; }
   `;
   doc.head.append(style);
+  const priority=typeof installSummaryPriority==='function' ? installSummaryPriority(win) : null;
   function refresh() {
     if(closed)return;
+    priority?.refresh();
     for(const [node,value] of originals)if(node.isConnected===false){originals.delete(node);}
     const tags=mail.tags.getAllTags();
     for(const node of doc.querySelectorAll('#messageList .tag')) {
@@ -308,7 +310,7 @@ function installNativeSummaryStyle(win, mail = MailServices) {
   const observer=new win.MutationObserver(refresh);
   observer.observe(doc,{childList:true,subtree:true});refresh();
   return {refresh,close(){
-    if(closed)return;closed=true;observer.disconnect();doc.removeEventListener('click',click);style.remove();
+    if(closed)return;closed=true;observer.disconnect();priority?.close();doc.removeEventListener('click',click);style.remove();
     for(const [node,value] of originals){if(value===null)node.removeAttribute('style');else node.setAttribute('style',value);}
     originals.clear();
   }};

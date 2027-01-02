@@ -1892,10 +1892,15 @@ function installIndependentReader(win, returnToList) {
         level=personalRecipientLevel(actionHeader,identities,MailServices.headerParser);
       } catch (_) { /* Missing or malformed recipients. */ }
     }
-    const signature=JSON.stringify([level,inbox?.URI || null,gmText("Inbox"),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
+    const highPriority=typeof isHighPriority==='function' && currentHeaders.some(isHighPriority);
+    const signature=JSON.stringify([highPriority,level,inbox?.URI || null,gmText("Inbox"),tagSignature([...tags.values()].filter(tag=>common.has(tag.key)))]);
     if(signature===titleTagSignature)return;
     titleTagSignature=signature;
     titleTags.replaceChildren();
+    if(highPriority){
+      const mark=createTitlePriorityMark(doc);mark.style.marginInlineStart='0';
+      titleTags.append(mark);
+    }
     if(level){
       const indicator=text('span',level===2?'title-personal double':'title-personal','');
       indicator.title=level===2?gmText("Sent only to me"):gmText("Sent to me and others");

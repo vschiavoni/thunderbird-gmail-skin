@@ -63,6 +63,13 @@ Changing folders or starting another message keeps existing work available.
 Turning an in-window setting off affects future openings rather than discarding
 an editor already in progress. Use the editor's close action to finish with a draft.
 
+## Message priority
+
+In an embedded composer, choose **⋮ → High priority** to tell the recipients that a
+message is urgent; choose it again to go back to normal. Every new message and reply
+starts at normal, and drafts keep the choice. The priority travels with the message
+in its `X-Priority` header; each mail program decides whether and how to show it.
+
 ## Attachments, signatures and drafts
 
 The editor uses native account identities, signatures, recipients, formatting,

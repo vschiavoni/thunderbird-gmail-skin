@@ -517,9 +517,11 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         if (!win || win.browsingContext?.embedderElement?.hasAttribute('data-gm-markup-owned')) return;
         const controller = installNativeEmailMarkup(win);
         if (!controller) return;
+        const priority = typeof installMessagePriority === 'function' ? installMessagePriority(win) : null;
         function detach() {
           win.removeEventListener('unload', detach);
           controller.close();
+          priority?.close();
           messageMarkupDocuments.delete(doc);
         }
         messageMarkupDocuments.set(doc, detach);

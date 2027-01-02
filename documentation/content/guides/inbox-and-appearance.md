@@ -86,6 +86,16 @@ Personal indicators compare configured identities with To/Cc recipients. Message
 identified as mailing-list mail by List-ID do not show these indicators.
 They are a visual hint, not an access-control or sender-authentication check.
 
+## High priority messages
+
+A yellow marker between the star and the sender means that the sender gave the
+message a high priority. A collapsed conversation shows it when any of its messages
+has one, and the open conversation repeats it after the subject. The marker never
+moves a message: the list keeps its order. It needs the star column.
+
+Thunderbird reads the priority when it receives the message, from the `X-Priority`
+and `Priority` headers. It is the sender's choice, not Gmail's own importance.
+
 ## Language and macOS Dock icon
 
 **Interface language** offers Automatic, English and Italiano. Automatic selects

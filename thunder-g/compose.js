@@ -906,9 +906,14 @@ async function inlineDraftParams(header,services=MailServices,interfaces=Ci,clas
   params.identity=identityKey?services.accounts.getIdentity(identityKey):null;
   if(!params.identity){const {MailUtils}=modules.importESModule('resource:///modules/MailUtils.sys.mjs');[params.identity]=MailUtils.getIdentityForHeader(header,params.type)}
   if(!params.identity)throw new Error('The draft account identity is unavailable.');
-  for(const [name,property] of Object.entries({'from':'from','to':'to','cc':'cc','bcc':'bcc','reply-to':'replyTo','subject':'subject','references':'references','newsgroups':'newsgroups','followup-to':'followupTo','organization':'organization','priority':'priority','fcc':'fcc','x-mozilla-fcc2':'fcc2'})) {
+  for(const [name,property] of Object.entries({'from':'from','to':'to','cc':'cc','bcc':'bcc','reply-to':'replyTo','subject':'subject','references':'references','newsgroups':'newsgroups','followup-to':'followupTo','organization':'organization','fcc':'fcc','x-mozilla-fcc2':'fcc2'})) {
     if(forward && !['subject'].includes(property))continue;
     const raw=value(name);if(raw)fields[property]=services.mimeConverter?.decodeMimeHeader(raw,null,false,true) || raw;
+  }
+  // Thunderbird writes "X-Priority: 2 (High)", while the field holds only the name.
+  if(!forward){
+    const level=/^\s*([1-5])/.exec(value('x-priority'))?.[1];
+    if(level)fields.priority=['Highest','High','','Low','Lowest'][level-1];
   }
   if(!forward)fields.draftId=uri;fields.body=body.body;
   const info=value('x-mozilla-draft-info');
@@ -1006,13 +1011,14 @@ function createInlineCompose(win,hooks={}) {
   const doc=win.document;let browser=null,panel=null,originalHeader=null,originalCommand=null,ready=false,observer=null;
   let restoreChrome=null,loadingTimer=null,inlineContainer=null,hasConversation=false,scrollHost=null,presentation='inline',bar=null,title=null,floatButton=null,windowButton=null,transferBusy=false,attachmentPicker=null,draftStatus=null,floatingResize=null,sendStatus=null;
   let sendNotice=null,noticeTimer=null,scrim=null,minimized=false,minimizeButton=null,bodyReadyWatcher=null,bodySheet=null,composeContentBridge=null;
-  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null;
+  let changeAutosave=null,attachmentDrop=null,composeZoom=null,pendingForward=null,composeShortcuts=null,syncInlineReplyChrome=null,composeOptions=null;
   const main=win.browsingContext.topChromeWindow;
   function stopObserver(){if(observer){Services.obs.removeObserver(observer,'chrome-document-global-created');observer=null;}}
   function dispose(){
     pendingForward=null;
     bodyReadyWatcher?.close();bodyReadyWatcher=null;bodySheet?.close();bodySheet=null;
     composeShortcuts?.close();composeShortcuts=null;syncInlineReplyChrome=null;
+    composeOptions?.close();composeOptions=null;
     changeAutosave?.close();changeAutosave=null;
     sendStatus?.close();sendStatus=null;
     draftStatus?.close();draftStatus=null;floatingResize?.close();floatingResize=null;
@@ -1557,7 +1563,7 @@ function createInlineCompose(win,hooks={}) {
           #extraAddressRowsArea{flex:0 0 auto!important;margin-inline-start:auto!important}
           #gm-discard-draft:hover{background:light-dark(#e8eaed,#3c4043)!important}
           #MsgHeadersToolbar{border:0!important;padding:4px 8px!important}
-        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();frame.contentDocument.documentElement.append(style);
+        `;if(headerGrid)style.textContent+=inlineComposeGridCSS();if(typeof COMPOSE_OPTIONS_CSS==='string')style.textContent+=COMPOSE_OPTIONS_CSS;frame.contentDocument.documentElement.append(style);
         const cDoc=frame.contentDocument;
         const headersToolbar=cDoc.getElementById('MsgHeadersToolbar');
         cDoc.addEventListener?.('mousedown',event=>{
@@ -1607,6 +1613,8 @@ function createInlineCompose(win,hooks={}) {
               typeof installGmailComposeShortcuts === 'function'
                 ? installGmailComposeShortcuts(native)
                 : null;
+            composeOptions =
+              typeof installComposeOptions === 'function' ? installComposeOptions(native) : null;
             const editorDoc = native.GetCurrentEditor?.()?.document;
             editorDoc?.addEventListener?.(
               'mousedown',

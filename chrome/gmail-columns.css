@@ -215,6 +215,53 @@
   scale: -1 1;
 }
 
+/* High priority chosen by the sender: Gmail's yellow marker, between the star
+   and the names. Only marked rows make room for it. */
+#threadTree tr[data-gm-high-priority] .flaggedcol-column {
+  position: relative;
+  overflow: visible !important;
+}
+#threadTree .gm-priority-mark {
+  position: absolute;
+  inset-inline-start: 100%;
+  inset-block: 0;
+  z-index: 1;
+  inline-size: 1.375em;
+  display: grid;
+  place-items: center;
+}
+#threadTree .gm-priority-mark::before {
+  content: "";
+  inline-size: 18px;
+  block-size: 14px;
+  background-color: light-dark(#f4b400, #fdd663);
+  clip-path: path("M1.56 13.13h9.63c.59 0 1.11-.29 1.43-.74L16.44 7 12.62 1.61A1.75 1.75 0 0 0 11.19.88H1.56L5.8 7z");
+}
+#threadTree .gm-priority-mark:dir(rtl)::before {
+  scale: -1 1;
+}
+#threadTree:not([data-gm-personal-indicators]) tr[data-gm-high-priority] .flaggedcol-column + td {
+  padding-inline-start: 2em !important;
+}
+/* Like Gmail, the personal level is drawn inside the yellow marker. */
+#threadTree[data-gm-personal-indicators] .gm-priority-mark {
+  inset-inline: auto 0;
+  inline-size: var(--gm-row-indicator-track);
+}
+#threadTree tr[data-gm-high-priority] .gm-personal-indicator,
+#threadTree tr[data-gm-high-priority]:hover .gm-personal-indicator {
+  z-index: 2;
+  color: #5f4300;
+  pointer-events: none;
+}
+#threadTree tr[data-gm-high-priority] .gm-personal-indicator::before {
+  inline-size: 9px;
+  block-size: 9px;
+}
+#threadTree tr[data-gm-high-priority] .gm-personal-indicator[data-level="0"] {
+  display: none;
+}
+
 /* Message rows open a conversation when clicked. */
 #threadTree tbody > tr:is(.table-layout, .card-layout):not([data-properties~="dummy"]):not([data-gm-outside-page]),
 #threadTree tbody > tr:is(.table-layout, .card-layout):not([data-properties~="dummy"]):not([data-gm-outside-page]) :is(td, .cell-text, .subject-line, .gm-message-snippet, .tree-view-row-select img),
