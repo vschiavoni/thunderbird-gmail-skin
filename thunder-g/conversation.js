@@ -120,7 +120,7 @@ function installConversationStyle(win, css, resolveTags = null, removeLabel = nu
           if(!removeLabel)throw new Error('Conversation label removal unavailable');
           removeLabel(lists.map(list=>Number(list.getAttribute('msgid'))),tag.key);
           refreshMessageTags();
-        }catch(error){remove.title='Could not remove label from every message. Try again.';}
+        }catch(error){remove.title=gmText('Could not remove label from every message. Try again.');}
       });
       chip.append(remove);
       titleChips.append(chip);

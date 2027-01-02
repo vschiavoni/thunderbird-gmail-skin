@@ -23,7 +23,7 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue((profile/installer.ADDON).exists())
             loader=(profile/'chrome/userChrome.css').read_text()
             self.assertTrue(loader.startswith('@charset "UTF-8";'))
-            self.assertEqual(loader.encode(), originals['chrome/userChrome.css'])
+            self.assertEqual((profile/'chrome/userChrome.css').read_bytes(), originals['chrome/userChrome.css'])
             with self.assertRaises(RuntimeError): installer.install(profile)
             # Simulate Thunderbird persisting the installed setting and other changes.
             (profile/'prefs.js').write_text('user_pref("' + installer.PREF + '", true);\nuser_pref("other", 8);\n')

@@ -47,12 +47,12 @@ function showAutosave(settings){
   autosaveTiming.value=settings.composeAutosaveMode==='fixed'?String([1,2,5,10].includes(settings.composeAutosaveMinutes)?settings.composeAutosaveMinutes:1):'auto';
   autosave.disabled=false;autosaveTiming.disabled=!autosave.checked;
 }
-browser.storage.local.get(savedAutosave).then(settings=>{savedAutosave=settings;showAutosave(settings)}).catch(()=>reportStatus('Unable to load settings.'));
+browser.storage.local.get(savedAutosave).then(settings=>{savedAutosave=settings;showAutosave(settings)}).catch(()=>reportStatus(gmText('Unable to load settings.')));
 async function saveAutosave(){
   autosave.disabled=autosaveTiming.disabled=true;
   const settings={composeAutosave:autosave.checked,composeAutosaveMode:autosaveTiming.value==='auto'?'auto':'fixed',composeAutosaveMinutes:autosaveTiming.value==='auto'?savedAutosave.composeAutosaveMinutes:Number(autosaveTiming.value)};
-  try{await browser.storage.local.set(settings);savedAutosave=settings;reportStatus('Saved. Applies to open and new composers.');}
-  catch(_){reportStatus('Unable to save. Please try again.');}
+  try{await browser.storage.local.set(settings);savedAutosave=settings;reportStatus(gmText('Saved. Applies to open and new composers.'));}
+  catch(_){reportStatus(gmText('Unable to save. Please try again.'));}
   finally{showAutosave(savedAutosave)}
 }
 autosave.addEventListener('change',saveAutosave);autosaveTiming.addEventListener('change',saveAutosave);
@@ -401,8 +401,8 @@ browser.storage.local.get({compactConversations:true}).then(settings=>{
 }).catch(()=>reportStatus(gmText("Unable to load settings.")));
 compactConversations.addEventListener('change',async()=>{
   compactConversations.disabled=true;
-  try{await browser.storage.local.set({compactConversations:compactConversations.checked});reportStatus('Saved. Applies when opening a conversation.');}
-  catch(_){compactConversations.checked=!compactConversations.checked;reportStatus('Unable to save. Please try again.');}
+  try{await browser.storage.local.set({compactConversations:compactConversations.checked});reportStatus(gmText('Saved. Applies when opening a conversation.'));}
+  catch(_){compactConversations.checked=!compactConversations.checked;reportStatus(gmText('Unable to save. Please try again.'));}
   finally{compactConversations.disabled=false;}
 });
 
@@ -410,14 +410,14 @@ const interfaceLanguage = document.getElementById('interface-language');
 interfaceLanguage.disabled = true;
 let savedLanguage = 'auto';
 browser.storage.local.get({interfaceLanguage:'auto'}).then(settings => {
-  savedLanguage = ['en','it'].includes(settings.interfaceLanguage) ? settings.interfaceLanguage : 'auto';
+  savedLanguage = ['en','it','pl'].includes(settings.interfaceLanguage) ? settings.interfaceLanguage : 'auto';
   interfaceLanguage.value = savedLanguage;
   interfaceLanguage.disabled = false;
 }).catch(() => reportStatus(gmText('Unable to load settings.')));
 interfaceLanguage.addEventListener('change', async () => {
   interfaceLanguage.disabled = true;
   try {
-    const value = ['en','it'].includes(interfaceLanguage.value) ? interfaceLanguage.value : 'auto';
+    const value = ['en','it','pl'].includes(interfaceLanguage.value) ? interfaceLanguage.value : 'auto';
     await browser.storage.local.set({interfaceLanguage:value});
     savedLanguage = value;
     ThunderGI18n.setPreference(value);
@@ -676,15 +676,15 @@ const addressDisplayStatus = document.getElementById('address-display-status');
 const ADDRESS_DISPLAY_LABELS = ['Full name and email address', 'Email only', 'Name only'];
 function showAddressDisplayFormat(format) {
   if (!addressDisplayCurrent) return;
-  const label = ADDRESS_DISPLAY_LABELS[format];
+  const label = ADDRESS_DISPLAY_LABELS[format] && gmText(ADDRESS_DISPLAY_LABELS[format]);
   addressDisplayCurrent.textContent = '';
   if (!label) return;
   if (typeof addressDisplayCurrent.append === 'function' && typeof document.createElement === 'function') {
     const strong = document.createElement('strong');
     strong.textContent = label;
-    addressDisplayCurrent.append('Current Thunderbird setting: ', strong);
+    addressDisplayCurrent.append(gmText('Current Thunderbird setting: '), strong);
   } else {
-    addressDisplayCurrent.textContent = `Current Thunderbird setting: ${label}`;
+    addressDisplayCurrent.textContent = gmText('Current Thunderbird setting: ') + label;
   }
 }
 async function refreshAddressDisplayFormat() {

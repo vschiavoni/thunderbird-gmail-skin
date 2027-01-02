@@ -88,8 +88,9 @@ They are a visual hint, not an access-control or sender-authentication check.
 
 ## Language and macOS Dock icon
 
-**Interface language** offers Automatic, English and Italiano. Automatic selects
-Italian for Italian client locales and English otherwise. Changing it updates
+**Interface language** offers Automatic, English, Italiano and Polski. Automatic
+selects Italian for Italian client locales, Polish for Polish ones and English
+otherwise. Changing it updates
 Thunder-G controls in existing windows, without translating message text or user
 label names. Native client controls retain their own language.
 
