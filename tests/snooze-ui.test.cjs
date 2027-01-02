@@ -14,7 +14,7 @@ test('date fields reject rollover and malformed dates',()=>{
   for(const value of ['31 feb 2026','Feb 29, 2026','2026-02-31','2026-13-01','2026-00-12','not a date','3 nov'])assert.equal(scope.snoozeParseDate(value,value.includes('feb')||value.includes('nov')?'it':'en'),null,value);
 });
 
-scope.gmText=(text,...values)=>text.replace(/\$(\d+)/g,(_,n)=>values[Number(n)-1]??'$'+n);scope.gmLocale=()=> 'en';
+scope.gmText=(text,...values)=>text.replace(/\$(\d+)/g,(_,n)=>values[Number(n)-1]??'$'+n);scope.gmLocale=scope.gmDateLocale=()=> 'en';
 function operationFixture(){
   const fixture=require('./snooze-ui-fixture.cjs')();let accept,resolve,reject;
   const pending=new Promise((yes,no)=>{resolve=yes;reject=no});
@@ -217,4 +217,13 @@ test('shared snooze Undo targets only the newly accepted jobs and refuses resche
  jobs.push({id:'other',due:jobs[0].due,state:'sleeping'});
  undo();assert.deepEqual(cancelled,['fresh']);
  jobs[0].due++;undo();assert.deepEqual(cancelled,['fresh']);ui.close();
+});
+
+test('day-first English dates round trip and accept both September abbreviations',()=>{
+  const locale='en-GB-u-hc-h23';
+  for(let day=new Date(2026,0,1);day.getFullYear()===2026;day.setDate(day.getDate()+1))
+    assert.equal(scope.snoozeParseDate(scope.snoozeFormatDate(day,locale),locale)?.getTime(),day.getTime());
+  const expected=new Date(2026,8,5).getTime();
+  for(const typed of ['5 sep 2026','5 Sept 2026','sep 5 2026','5 September 2026','5/9/2026'])
+    assert.equal(scope.snoozeParseDate(typed,locale)?.getTime(),expected,typed);
 });

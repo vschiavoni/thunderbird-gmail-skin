@@ -37,6 +37,8 @@ with TemporaryDirectory(dir=root) as temporary:
                 catalogs = {language: json.loads((source / '_locales' / language / 'messages.json').read_text(encoding='utf-8')) for language in ['en', 'it', 'pl']}
                 data += ('\nvar THUNDER_G_CATALOGS = ' + json.dumps(catalogs) + ';\n').encode()
                 data += b'\n' + (source / 'localization.js').read_bytes()
+                data += b'\n' + (source / 'addresses.js').read_bytes()
+                data += b'\n' + (source / 'message-order.js').read_bytes()
                 data += b'\n' + (source / 'gmail-import.js').read_bytes()
                 data += b'\n' + (source / 'email-markup.js').read_bytes()
                 data += b'\n' + (source / 'label-navigation.js').read_bytes()

@@ -498,6 +498,8 @@ test('a pending initial lookup cannot discard a newly arrived sent reply',async(
 test('a delayed Sent copy is inserted in chronological order without replacing loaded cards',async()=>{
   const f=readerFixture();await f.reader.open(f.anchor);f.loaded();
   const original=f.cards.children[0],reply=sentReplyFixture(f);reply.dateInSeconds=0;
+  // The open message answers the one that appears late.
+  references(reply);references(f.anchor,reply.messageId);
   f.tagListener.msgAdded(reply);
   assert.equal(f.cards.children.length,2);assert.equal(f.cards.children[1],original);
   assert.equal(f.reader.getMessages()[0],reply);
@@ -882,6 +884,34 @@ test('mail notifications batch exact changed messages and folders instead of cle
   assert.equal(changed.length,1);assert.equal(changed[0].length,1,'duplicate events are coalesced');
   assert.equal(changed[0][0],header);assert.equal(sent[0].length,2);assert.equal(sent[0][1],destination);
   ui.close();
+});
+
+test('a row redrawn after its thread grew refreshes names and count without a mail notification',async()=>{
+  const scope=context();let shown=null;
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),scope);
+  const root=message(1,'root'),reply=references(message(2,'reply'),'root'),later=references(message(3,'later'),'root');
+  let thread=[root],resolved=[root],lookups=[],drawn=null,fail=false;
+  scope.registerInboxRowUpdates=undefined;scope.createSentCandidateCache=()=>({invalidateFolders(){if(fail)throw Error('folder is gone');},close(){}});
+  scope.acquireConversationLookups=()=>({get(header,options){lookups.push(!!options?.fresh);const messages=resolved.slice();return {promise:Promise.resolve({messages})};},close(){}});
+  scope.renderConversationParticipants=(_win,_row,messages)=>{drawn=messages.map(item=>item.messageId).join();};
+  scope.renderThreadCount=(_win,_row,count)=>{shown=count;};
+  const row={index:0,dataset:{},querySelector:()=>null};let frame,listener;const timers=[];
+  const view={getMsgHdrAt:()=>root,getThreadContainingIndex:()=>({numChildren:thread.length,getChildHdrAt:i=>thread[i]})};
+  const win={gDBView:view,CustomEvent:class{},document:{querySelectorAll:selector=>selector.startsWith('#threadTree')?[row]:[],getElementById:()=>null},
+    setTimeout:fn=>timers.push(fn),clearTimeout(){},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}};
+  const ui=scope.installConversationCounts(win,{accounts:{},mfn:{addListener:value=>listener=value,removeListener(){}}},{nsIMsgFolderNotificationService:{}});
+  const settle=async()=>{await new Promise(setImmediate);if(frame){const run=frame;frame=null;run();}};
+  ui.render(row);await settle();assert.equal(drawn,'root');assert.equal(shown,1);
+  for(let i=0;i<20;i++)ui.render(row);
+  assert.deepEqual(lookups,[false],'an unchanged thread is not looked up again');
+  thread=[root,reply];resolved=[root,reply];ui.render(row);
+  assert.equal(drawn,'root,reply','the new sender shows at once');
+  await settle();assert.equal(shown,2);assert.deepEqual(lookups,[false,true],'the shared lookup is refreshed too');
+  thread=[root];resolved=[root];ui.render(row);await settle();assert.equal(shown,1,'a removed reply is dropped');
+  // One failing notification must not block the following ones.
+  fail=true;listener.msgAdded(reply);timers.shift()();await settle();fail=false;
+  resolved=[root,later];listener.msgAdded(later);timers.shift()();await settle();await settle();
+  assert.equal(drawn,'root,later');ui.close();
 });
 
 test('ordinary refreshes retain settled counts after idle time until a relevant message changes',async()=>{
@@ -2257,4 +2287,58 @@ test('immediate reopen after reading the last two replies shows only the newest 
   assert.deepEqual(expanded(),[false,false,true]);
   assert.equal(f.reader.getActiveMessage(),messages[2]);
   f.reader.close();
+});
+
+test('mark unread pauses automatic reads during lookup and ignores a dismissed conversation',async()=>{
+  for(const dismiss of [false,true]){
+    const f=readerFixture();
+    let lookup,collection,cancelled=false;
+    f.scope.Services.prefs.getBoolPref=()=>true;
+    f.scope.ChromeUtils.importESModule=()=>({Gloda:{getMessageCollectionForHeader(header,listener){lookup=listener;return {}}}});
+    const writes=[];
+    f.scope.runConversationContextAction=(_,command,headers)=>{
+      assert.equal(command,'cmd_markAsUnread');
+      writes.push(...headers);
+    };
+    const sent=f.prepare(message(2,'sent-reply','sent'));
+    const opening=f.reader.open(f.anchor);
+    f.loaded();
+    const browser=f.browsers[0];
+    browser.contentWindow.ClearPendingReadTimer=()=>{cancelled=true};
+    const item=browser.messageMenu.children.find(node=>node.id==='gm-message-markUnreadFromHere');
+    item.emit('command',{preventDefault(){},stopImmediatePropagation(){}});
+    assert.ok(cancelled,'do not allow read timers to fire while waiting for Sent');
+    assert.deepEqual(writes,[]);
+    lookup.onQueryCompleted({items:[{conversation:{getMessagesCollection(listener){collection=listener;return {}}}}]});
+    if(dismiss)f.reader.hide(false);
+    collection.onQueryCompleted({items:[{folderMessage:sent},{folderMessage:f.anchor}]});
+    await opening;
+    assert.deepEqual(writes,dismiss ? [] : [f.anchor,sent]);
+    f.reader.close();
+  }
+});
+
+test('cached thread rejects reused keys and unrelated mail but retains a retitled direct reply',async()=>{
+  const s=context(),root=message(1,'meeting'),reply=message(2,'reply');
+  reply.mime2DecodedSubject='Updated agenda';
+  reply.numReferences=1;
+  reply.getStringReference=()=>root.messageId;
+  let live=reply;
+  reply.folder.getMsgHdr=()=>live;
+  let calls=0;
+  const cache=s.createConversationLookupCache(()=>{
+    calls++;
+    return {promise:Promise.resolve({messages:calls===1?[root,reply]:[root]})};
+  });
+  await cache.get(root).promise;
+  assert.equal(cache.get(root).cached.messages.length,2);
+  live=message(2,'notification');
+  live.mime2DecodedSubject='Citation notification';
+  const refreshed=cache.get(root);
+  assert.equal(refreshed.cached,null);
+  assert.deepEqual(Array.from((await refreshed.promise).messages),[root]);
+  assert.equal(calls,2);
+  const mixed=[root,live];
+  assert.equal(s.validCachedConversation(root,mixed,mixed.map(s.cachedMessageIdentity)),false);
+  cache.close();
 });

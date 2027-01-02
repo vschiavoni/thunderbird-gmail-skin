@@ -63,7 +63,7 @@ function gmailMetadataMatch(atom,header,context) {
       to:header.mime2DecodedRecipients || header.recipients,cc:header.ccList,bcc:header.bccList})[field];
     if(needle!=='me')return contains(text);
     const addresses=context.addresses(text || '');
-    return addresses.some(address=>context.identities.has(address.toLowerCase()));
+    return addresses.some(address=>context.identities.has(personalMailbox(address)));
   }
   if(field==='subject')return contains(header.mime2DecodedSubject);
   if(field==='label'){
@@ -480,7 +480,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
       const metadata={
         flags:interfaces.nsMsgFolderFlags,attachmentFlag:interfaces.nsMsgMessageFlags.Attachment,
         tags:mail.tags.getAllTags(),
-        identities:new Set(Array.from(mail.accounts.allIdentities,identity=>identity.email.toLowerCase())),
+        identities:new Set(Array.from(mail.accounts.allIdentities,identity=>personalMailbox(identity.email))),
         addresses:text=>mail.headerParser.extractHeaderAddressMailboxes(text).split(',').map(value=>value.trim()),
       };
       let registered=false,done=false;
@@ -570,7 +570,7 @@ function installGmailSearch(win,mail,interfaces=Ci,components=Cc,modules=ChromeU
             const {Gloda}=modules.importESModule('resource:///modules/gloda/GlodaPublic.sys.mjs');
             const {GlodaConstants}=modules.importESModule('resource:///modules/gloda/GlodaConstants.sys.mjs');
             const matches=compileGmailMetadataMatch(indexedPlan.filter,{flags:interfaces.nsMsgFolderFlags,attachmentFlag:interfaces.nsMsgMessageFlags.Attachment,
-              tags:mail.tags.getAllTags(),identities:new Set(Array.from(mail.accounts.allIdentities,identity=>identity.email.toLowerCase())),
+              tags:mail.tags.getAllTags(),identities:new Set(Array.from(mail.accounts.allIdentities,identity=>personalMailbox(identity.email))),
               addresses:text=>mail.headerParser.extractHeaderAddressMailboxes(text).split(',').map(value=>value.trim())});
             hybrid={AbortController:win.AbortController,filter:(signal,onHit)=>nativeSearch(indexedPlan.filter,folders,signal,onHit),
               accept:header=>allowedFolders.has(header.folder?.URI) && matches(header),reportError:report,

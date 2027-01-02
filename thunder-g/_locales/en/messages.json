@@ -2733,6 +2733,19 @@
   "emails_selected_count": {
     "message": "$1 emails selected"
   },
+  "personal_only_me": {
+    "message": "Sent only to me"
+  },
+  "personal_shared": {
+    "message": "Sent to me and others"
+  },
+  "personal_important": {
+    "message": "Important"
+  },
+  "conversation_attachment_mark": {
+    "message": "Has attachment",
+    "description": "Has attachment"
+  },
   "polski": {
     "message": "Polski",
     "description": "Polish language name"

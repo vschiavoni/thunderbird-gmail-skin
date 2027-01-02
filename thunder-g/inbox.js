@@ -135,31 +135,50 @@ function installConversationPreparation(win,tree,prepare,now=()=>Date.now()){
   return {close(){closed=true;cancel();for(const [name,handler] of Object.entries(handlers))tree.removeEventListener?.(name,handler,true);win.removeEventListener?.('blur',cancel);}};
 }
 
+function isSavedDraft(header) {
+  return !!header?.folder?.isSpecialFolder?.(0x0400,true);
+}
+// Everything a collapsed row stands for, in Gmail's order. Related messages can
+// come from any folder: Sent and Drafts belong here, Trash and Junk do not.
+function collapsedRowMessages(view,index,header,related=[]) {
+  const native=[],ids=new Set();
+  const thread=view?.getThreadContainingIndex?.(index);
+  if(thread?.numChildren>1)for(let i=0;i<thread.numChildren;i++)native.push(thread.getChildHdrAt(i));
+  else native.push(header);
+  for(const child of native)if(child?.messageId)ids.add(child.messageId);
+  const others=related.filter(child=>child && !native.includes(child) &&
+    // A read copy of a message shown here adds nothing; an unread one does.
+    !(child.isRead!==false && ids.has(child.messageId)) && !child.folder?.isSpecialFolder?.(0x40000100,true));
+  // At the same time, the row's own messages come last.
+  return gmailMessageOrder([...others,...native]);
+}
 function threadPreviewHeader(view,index,header,related=[]) {
-  // Native threads can be in reply-tree order. A folded row can also include
-  // other roots, but the all-read fallback still belongs to the native row.
-  let unread=null,earliest=Infinity,latest=header,latestDate=-Infinity;
-  function consider(child,native){
-    if(!child)return;
-    const date=child.dateInSeconds ?? (child.date || 0)/1000000;
-    if(child.isRead===false && date<earliest){unread=child;earliest=date;}
-    if(native && date>=latestDate){latest=child;latestDate=date;}
-  }
+  // Like Gmail: the first unread message or, once all are read, whatever came
+  // last, including your own reply in Sent or a draft.
   try {
-    const thread=view?.getThreadContainingIndex?.(index);
-    if(thread?.numChildren>1){
-      for(let i=0;i<thread.numChildren;i++)consider(thread.getChildHdrAt(i),true);
-    }else consider(header,true);
-    for(const child of related)consider(child,false);
+    const messages=collapsedRowMessages(view,index,header,related);
+    // An unread saved draft is yours; it does not make the conversation unread.
+    return messages.find(child=>child.isRead===false && !isSavedDraft(child)) || messages.at(-1) || header;
   }catch(_){return header;}
-  return unread || latest;
+}
+// Thunderbird marks a collapsed row only when its first message has a file.
+function conversationHasAttachment(view,index,header,related=[]) {
+  try{return collapsedRowMessages(view,index,header,related).some(child=>child.flags&0x10000000);}
+  catch(_){return false;}
 }
 
 // Gmail lists the people in a conversation instead of one sender. With one
-// participant it shows the full name. With several it shows short names: the
-// people in order of their latest message; above three
-// people it keeps the earliest and the two most recent, joined by "..". Your own
-// messages appear as "me", and only people with unread messages are bold.
+// participant it shows the full name. With several it shows short names, in
+// message order, as many as fit in 20 characters. Checked against Gmail in
+// December 2026, the places go to:
+//   1. the first message's sender;
+//   2. the first unread message's sender;
+//   3. the last message's sender, then the previous ones, newest first.
+// Two names always fit; long ones are cut ("Massimi. .. Alessan."). ".." stands
+// for messages the list did not reach. Each name is bold only when the message
+// it stands for is unread, so whoever started a conversation and has a new
+// reply appears twice: "Al, me, **Al**". Your own messages appear as "me".
+const gmailParticipantBudget=20;
 function gmailParticipantShortName(name,email) {
   name=String(name || '').replace(/^["'\s]+|["'\s]+$/g,'');
   if(!name || name.includes('@'))return String(email || name).split('@')[0] || name;
@@ -167,17 +186,48 @@ function gmailParticipantShortName(name,email) {
   if(name.includes(',')){const given=name.split(',').slice(1).join(',').trim().split(/\s+/)[0];if(given)return given;}
   return name.split(/\s+/)[0];
 }
+// Thunderbird's own settings come before the Gmail look: senders are shortened
+// only with "Name only", and people who read mail as plain text (View > Message
+// Body As) get plain text previews.
+function sendersAreNameOnly() {
+  try{return typeof Services==='undefined' || Services.prefs.getIntPref('mail.addressDisplayFormat',0)===2;}
+  catch(_){return false;}
+}
+function mailIsReadAsPlainText() {
+  try{
+    return typeof Services!=='undefined' && (Services.prefs.getBoolPref('mailnews.display.prefer_plaintext',false) ||
+      Services.prefs.getIntPref('mailnews.display.html_as',0)===1);
+  }catch(_){return false;}
+}
+// Gmail cuts a lone sender at 20 characters and shows a bare address without
+// its domain. The full text stays available as the tooltip.
+function gmailSenderLabel(text) {
+  const value=String(text || '').trim(),label=/^[^\s@,]+@[^\s@,]+\.[^\s@.,]+$/.test(value)?value.split('@')[0]:value;
+  return gmailCutName(label,gmailParticipantBudget);
+}
+// Shorten to at most `limit` characters, "." included, without splitting an
+// emoji or an accented letter.
+var gmailNameSegmenter=null;
+function gmailCutName(text,limit) {
+  if(text.length<=limit)return text;
+  gmailNameSegmenter ||= new Intl.Segmenter(undefined,{granularity:'grapheme'});
+  let kept='';
+  for(const {segment} of gmailNameSegmenter.segment(text)){
+    if(kept && kept.length+segment.length>limit-1)break;
+    kept+=segment;
+  }
+  return kept+'.';
+}
 function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='me',isDraft=()=>false,draftLabel='Draft',addressCache=new Map()}={}) {
-  const seen=new Map(),people=new Map();let drafts=0;
-  for(const message of messages || []){
-    if(!message)continue;
+  const seen=new Map(),people=new Map(),entries=[];let drafts=0;
+  for(const message of gmailMessageOrder(messages)){
     const key=message.messageId || JSON.stringify([message.folder?.URI,message.messageKey]);
     const previous=seen.get(key);
     // A message filed in several folders counts once; it is unread if any copy is.
     if(previous){previous.unread=previous.unread || message.isRead===false;continue;}
-    seen.set(key,{message,unread:message.isRead===false,date:message.dateInSeconds || (message.date || 0)/1000000});
+    seen.set(key,{message,unread:message.isRead===false});
   }
-  const ordered=[...seen.values()].sort((a,b)=>a.date-b.date);
+  const ordered=[...seen.values()];
   ordered.forEach((item,index)=>{
     // Gmail lists your saved draft as a red "Draft" marker, never as "me".
     let draft=false;try{draft=!!isDraft(item.message);}catch(_){}
@@ -195,11 +245,10 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
       }catch(_){address=null;}
     }
     const email=String(address?.email || item.message.author || '').trim().toLowerCase();
-    const person=people.get(email) || {email,name:address?.name?.trim() || '',me:isMe(email),unread:false,first:index,last:index};
-    if(index!==person.first && item.unread)person.unreadReply=true;
+    const person=people.get(email) || {email,name:address?.name?.trim() || '',me:isMe(email),unread:false,last:index};
     person.unread=person.unread || item.unread;person.last=index;
     if(!person.name && address?.name)person.name=address.name.trim();
-    people.set(email,person);
+    people.set(email,person);entries.push({person,unread:item.unread});
   });
   const count=ordered.length;
   const draftItems=drafts?[{label:draftLabel,draft:true}]:[];
@@ -207,45 +256,83 @@ function gmailConversationParticipants(messages,{parser,isMe=()=>false,meLabel='
   const full=person=>person.me?meLabel:(person.name || person.email);
   const everyone=[...people.values()].sort((a,b)=>a.last-b.last);
   const title=everyone.map(full).join(', ');
-  if(everyone.length===1){const [person]=everyone;return {count,title,items:[{label:full(person),unread:person.unread},...draftItems]};}
-  const label=person=>person.me?meLabel:gmailParticipantShortName(person.name,person.email);
-  let shown=everyone;
-  if(everyone.length>3){
-    // In a shortened list the opening slot represents the original message.
-    // Later unread mail from that author belongs in the reply portion.
-    const opener=people.values().next().value;
-    const first=ordered[opener.first];
-    const replies=everyone.filter(person=>person!==opener || person.last!==person.first)
-      .map(person=>person===opener?{...person,unread:!!person.unreadReply}:person);
-    const unread=replies.filter(person=>person.unread);
-    const tail=replies.slice(-2);
-    shown=[{...opener,unread:first.unread},null];
-    if(opener.unreadReply || unread.length>=2){
-      shown.push(...unread.slice(-2));
-      if(unread.at(-1)!==replies.at(-1))shown.push(null);
-    }else{
-      if(unread.length && !tail.includes(unread[0]))tail[0]=unread[0];
-      shown.push(...tail);
-    }
-  }
-  return {count,title,items:[...shown.map(person=>person?{label:label(person),unread:person.unread}:{gap:true}),...draftItems]};
+  if(everyone.length===1){const [person]=everyone;return {count,title,items:[{label:sendersAreNameOnly()?gmailSenderLabel(full(person)):full(person),unread:person.unread},...draftItems]};}
+  for(const person of everyone)person.label=person.me?meLabel:gmailParticipantShortName(person.name,person.email);
+  return {count,title,items:[...gmailVisibleParticipants(entries),...draftItems]};
+}
+// entries: one {person,unread} per message, oldest first, from several people.
+function gmailVisibleParticipants(entries) {
+  const end=entries.length;
+  let shown=[],reached=end;
+  // Messages between two names were skipped only if the walk back from the
+  // newest one has not reached them; repeated senders leave no "..".
+  const gapAfter=(list,i,from)=>Math.min(list[i+1] ?? end,from)-list[i]>1;
+  const width=(list,from,size)=>list.reduce((total,index,i)=>total+size(entries[index].person)+
+    (gapAfter(list,i,from)?(i+1<list.length?4:3):(i+1<list.length?2:0)),0);
+  // Gmail does not charge "me" to the budget when choosing names.
+  const cost=person=>person.me?0:person.label.length;
+  const add=(index,from)=>{
+    const {person,unread}=entries[index];
+    // A sender is repeated only to show an unread message beside a read one.
+    if(shown.some(i=>entries[i].person===person && (entries[i].unread || !unread))){reached=from;return true;}
+    const next=[...shown,index].sort((a,b)=>a-b);
+    if(shown.length>=2 && width(next,from,cost)>gmailParticipantBudget)return false;
+    shown=next;reached=from;return true;
+  };
+  add(0,end);
+  const firstUnread=entries.findIndex(entry=>entry.unread);
+  if(firstUnread>0)add(firstUnread,end);
+  for(let i=end-1;i>0 && (shown.includes(i) || add(i,i));i--)reached=i;
+  // Cut every name to the longest common length that fits.
+  let longest=Math.max(...shown.map(i=>entries[i].person.label.length));
+  const cut=person=>person.me?person.label.length:Math.min(person.label.length,longest);
+  while(longest>2 && width(shown,reached,cut)>gmailParticipantBudget)longest--;
+  const items=[];
+  shown.forEach((index,i)=>{
+    const {person,unread}=entries[index];
+    const label=person.me?person.label:gmailCutName(person.label,longest);
+    items.push({label,unread});
+    if(gapAfter(shown,i,reached))items.push({gap:true});
+  });
+  return items;
 }
 function clearConversationParticipants(row) {
   row.querySelector('.gm-participants')?.remove();
   // Put Thunderbird's own sender text back where it was.
   for(const wrapper of row.querySelectorAll?.('.gm-native-thread-sender') || [])wrapper.replaceWith(...wrapper.childNodes);
 }
-const participantSettings=new WeakMap();
+// "var" so that each piece of the list can reach the state of a row.
+var participantSettings=new WeakMap(),participantMessages=new WeakMap(),savedRowDrafts=new WeakMap();
+// The people of a row, with the draft saved in Drafts as reply to one of them.
+function withSavedDraft(row,messages) {
+  const saved=savedRowDrafts.get(row),list=Array.from(messages || []);
+  if(!saved || !list.some(item=>item?.messageId===saved.id))return list;
+  // Gmail's All Mail keeps a copy of the draft that does not look like one.
+  const others=list.map(item=>item?.messageId===saved.draft.messageId?saved.draft:item);
+  return others.includes(saved.draft)?others:[...others,saved.draft];
+}
 function renderConversationParticipants(win,row,messages,options={}) {
-  participantSettings.set(row,options);
+  participantSettings.set(row,options);participantMessages.set(row,messages);
   const cell=row.querySelector('.sendercol-column, .correspondentcol-column');
   if(!cell || cell.querySelector('.gm-draft-sender-content')){clearConversationParticipants(row);return null;}
-  const summary=gmailConversationParticipants(messages,options);
-  // A single message keeps Thunderbird's own sender text.
-  if(summary.count<2 || !summary.items.length){clearConversationParticipants(row);return null;}
+  let summary=gmailConversationParticipants(withSavedDraft(row,messages),options);
+  const single=summary.count<2;
+  if(single){
+    // A single message keeps the name Thunderbird chose (an address book name,
+    // or the recipient of sent mail), only shortened the way Gmail does it.
+    const native=(cell.querySelector('.gm-native-thread-sender')?.textContent ??
+      [...cell.childNodes].filter(node=>node.nodeType===3).map(node=>node.textContent).join('')).trim();
+    const item=summary.items[0],mine=!item?.draft && !!options.meLabel && summary.title===options.meLabel;
+    // The Sender column names the author; Correspondent can name a recipient.
+    const sender=cell.matches?.('.sendercol-column');
+    // A list of recipients is not one long name: leave it to the column width.
+    const label=mine && sender?options.meLabel:!sender && native.includes(',')?native:gmailSenderLabel(native);
+    if(!item || item.draft || label===native || !sendersAreNameOnly()){clearConversationParticipants(row);return null;}
+    summary={count:1,title:native,items:[{label,unread:item.unread}]};
+  }else if(!summary.items.length){clearConversationParticipants(row);return null;}
   const signature=JSON.stringify([summary.title,summary.items]);
   const previous=cell.querySelector('.gm-participants');
-  if(previous && previous._gmSignature===signature)return summary;
+  if(previous && previous._gmSignature===signature)return single?null:summary;
   clearConversationParticipants(row);
   const doc=win.document;
   // Native fillRow writes the sender as plain text straight into the cell
@@ -270,7 +357,7 @@ function renderConversationParticipants(win,row,messages,options={}) {
   // Keep the list before the message count, which is appended after it.
   const count=cell.querySelector('.gm-thread-count');
   if(count)cell.insertBefore(list,count);else cell.append(list);
-  return summary;
+  return single?null:summary;
 }
 function nativeThreadMessages(view,index) {
   try{
@@ -282,13 +369,13 @@ function nativeThreadMessages(view,index) {
 
 // Fold adjacent rendered rows without changing Thunderbird's message indexes.
 function installConsecutiveInboxRows(win,tree,updatePreview=null){
-  if(!win.requestAnimationFrame)return {schedule(){},close(){}};
+  if(!win.requestAnimationFrame)return {schedule(){},refreshUnread(){},close(){}};
   let frame=null,closed=false;
-  let unreadChanged=false;
   const foldedParticipants=new WeakSet();
+  let readStateChanged=false;
   function refresh(){
     frame=null;
-    const refreshUnread=unreadChanged;unreadChanged=false;
+    const refreshReadState=readStateChanged;readStateChanged=false;
     const view=win.gDBView;
     const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
     const groupedIds=new Map(),combined=new Map(),members=new Set();
@@ -365,21 +452,21 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
     }
     // The visible row must summarize the same messages as its folded count.
     for(const row of rows){
-      const messages=combined.get(row);
+      const messages=combined.get(row) || (resolvedRows.has(row) ? row._gmResolvedConversation : null);
       if(updatePreview && !members.has(row)){
-        const resolved=resolvedRows.has(row) ? row._gmResolvedConversation : null;
-        updatePreview(row,messages || resolved || []);
+        updatePreview(row,messages || []);
       }
       const options=participantSettings.get(row);
       if(!options)continue;
-      if(messages){
+      if(messages && (combined.has(row) || refreshReadState || foldedParticipants.has(row))){
         const summary=renderConversationParticipants(win,row,messages,options);
         if(summary && row.dataset.gmRunCount!==String(summary.count)){
           row.dataset.gmRunCount=String(summary.count);
           renderThreadCount(win,row,summary.count);
         }
-        foldedParticipants.add(row);
-      }else if(foldedParticipants.delete(row) || (refreshUnread && !members.has(row))){
+        if(combined.has(row))foldedParticipants.add(row);
+        else foldedParticipants.delete(row);
+      }else if(foldedParticipants.delete(row) || (refreshReadState && !members.has(row))){
         if(view?.getLevel?.(row.index)>0 || (view?.isContainer?.(row.index) && view.isContainerOpen(row.index)))clearConversationParticipants(row);
         else renderConversationParticipants(win,row,resolvedRows.has(row)?row._gmResolvedConversation:nativeThreadMessages(view,row.index),options);
       }
@@ -388,11 +475,12 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
   function schedule(){
     if(!closed && frame===null)frame=win.requestAnimationFrame(refresh);
   }
+  function refreshUnread(){readStateChanged=true;schedule();}
   // Changing a reply in another folder need not refill the visible root row.
   const folderFlag=typeof Ci==='undefined'?null:Ci.nsIFolderListener?.intPropertyChanged;
   const session=typeof MailServices==='undefined'?null:MailServices.mailSession;
   const folderListener={onFolderIntPropertyChanged(folder,property,oldValue,newValue){
-    if(property==='TotalUnreadMessages' && oldValue!==newValue){unreadChanged=true;schedule();}
+    if(property==='TotalUnreadMessages' && oldValue!==newValue)refreshUnread();
   }};
   if(folderFlag!=null)session?.AddFolderListener?.(folderListener,folderFlag);
   const events=['viewchange','rowcountchange','gm-page-changed','gm-conversation-resolved','scroll'];
@@ -401,7 +489,7 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
     if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.localName==='tr')))schedule();
   });
   observer.observe(tree,{childList:true,subtree:true});
-  return {schedule,close(){
+  return {schedule,refreshUnread,close(){
     closed=true;observer.disconnect();if(frame!==null)win.cancelAnimationFrame(frame);
     if(folderFlag!=null)session?.RemoveFolderListener?.(folderListener);
     for(const event of events)tree.removeEventListener(event,schedule);
@@ -505,7 +593,17 @@ function installSenderDraftLabels(win,mail=globalThis.MailServices,interfaces=ty
     let header;try{header=win.gDBView?.getMsgHdrAt(row.index)}catch(_){delete row.dataset.gmDraftRow;clear(row);return;}
     const target=header?draftRowTarget(header,win.gDBView,row.index,drafts,isDraft):null;
     markDraftRow(row,header,target);
-    if(!target){clear(row);return;}
+    // A row that lists its people shows "Draft" among them, like Gmail. The
+    // label below would hide everyone but the first.
+    const listed=participantSettings.has(row) && participantMessages.get(row) && inboxRowIsConversation(win.gDBView,row.index);
+    const saved=listed && target && !ownDraft(header,target)?target:null,before=savedRowDrafts.get(row);
+    if(saved)savedRowDrafts.set(row,{id:header.messageId,draft:saved});else savedRowDrafts.delete(row);
+    if(saved || !target)clear(row);
+    if(listed && (before?.draft!==saved || (saved && before?.id!==header.messageId)) && (saved || before)){
+      renderConversationParticipants(win,row,participantMessages.get(row),participantSettings.get(row));
+      row._gmDraftChanged?.();
+    }
+    if(saved || !target)return;
     const labelText=gmText('Draft');
     const counterpart=draftCounterpart(ownDraft(header,target) || header);
     const existing=row.querySelector('.gm-sender-draft');
@@ -635,11 +733,18 @@ function previewTextSettings(value) {
     lines:Math.max(0,Math.min(100,Math.floor(Number(value?.lines)||0))),
     text:typeof value?.text==='string'?value.text.trim().slice(0,2000):''};
 }
+// Latin-1 entity names in code point order, starting at U+00A0.
+const PREVIEW_LATIN1_ENTITIES=new Map(('nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest '+
+  'Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig '+
+  'agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml').split(' ').map((name,i)=>[name,String.fromCharCode(160+i)]));
+for(const [name,value] of Object.entries({euro:'€',bull:'•',trade:'™',lsaquo:'‹',rsaquo:'›',sbquo:'‚',bdquo:'„',OElig:'Œ',oelig:'œ',Scaron:'Š',scaron:'š',Yuml:'Ÿ'}))PREVIEW_LATIN1_ENTITIES.set(name,value);
 function decodePreviewEntities(text) {
   const named={nbsp:' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",rsquo:"'",lsquo:"'",rdquo:'"',ldquo:'"',mdash:'—',ndash:'–',hellip:'…',zwnj:'',zwj:'',shy:'',lrm:'',rlm:'',ensp:' ',emsp:' ',thinsp:' ',hairsp:' ',numsp:' ',puncsp:' '};
-  return text.replace(/&([a-z]+|#\d+|#x[0-9a-f]+);/gi,(full,entity)=>{
+  return text.replace(/&([a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/gi,(full,entity)=>{
     const lower=entity.toLowerCase();
     if(Object.hasOwn(named,lower))return named[lower];
+    // Case matters here: &Eacute; and &eacute; are different letters.
+    if(PREVIEW_LATIN1_ENTITIES.has(entity))return PREVIEW_LATIN1_ENTITIES.get(entity);
     const code=lower.startsWith('#x')?parseInt(lower.slice(2),16):lower.startsWith('#')?parseInt(lower.slice(1),10):NaN;
     return Number.isFinite(code) && code>=32 && code<=0x10FFFF && !(code>=0xD800 && code<=0xDFFF)?String.fromCodePoint(code):full;
   });
@@ -679,14 +784,19 @@ function cleanPreviewBody(text) {
     if(kept.length && (/^--\s*$/.test(line) || /^-{5,}\s*Original Message\s*-{5,}$/i.test(line) || /^On .+wrote:\s*$/i.test(line)))break;
     kept.push(line);
   }
-  return kept.join('\n').replace(/[─━│┃┄┅┆┇┈┉┊┋═║•·∙‣⁃*_=-]{3,}/g,' ');
+  let result=kept.join('\n');
+  // "+++ heading ++" markers. Keep "A+++", "C++" and a lone " ++ ".
+  if(/(?<!\S)\+{3,}(?!\S)/.test(result))result=result.replace(/(?<!\S)\+{2,}(?!\S)/g,' ');
+  // Drop drawn separators: rules and dot leaders.
+  return result.replace(/[─━│┃┄┅┆┇┈┉┊┋═║•·∙‣⁃*_=-]{3,}|\.{4,}|…{2,}|(?<!\S)(?:[-_=*.·•][^\S\n]+){3,}[-_=*.·•]?(?!\S)/g,' ');
 }
 function cropPreviewWordBoundary(text,limit=239) {
   if(text.length<=limit+1)return text;
   const slice=text.slice(0,limit);
   const lastSpace=slice.lastIndexOf(' ');
   const cropped=(lastSpace>Math.floor(limit*0.6)?slice.slice(0,lastSpace):slice).trimEnd();
-  return `${cropped}…`;
+  // Never leave half an emoji before the ellipsis.
+  return `${cropped.replace(/[\ud800-\udbff]$/,'')}…`;
 }
 function trimPreviewText(text,settings) {
   text=String(text || '');
@@ -696,7 +806,7 @@ function trimPreviewText(text,settings) {
     if(settings.text){
       // Match only a leading literal banner. Whitespace differences introduced
       // by MIME extraction do not prevent a match.
-      const normalized=text.replace(/\s+/g,' ').trimStart();
+      const normalized=decodePreviewEntities(text).replace(/\s+/g,' ').trimStart();
       const prefix=settings.text.replace(/\s+/g,' ');
       if(normalized.startsWith(prefix))text=normalized.slice(prefix.length).trimStart();
     }
@@ -707,7 +817,9 @@ function trimPreviewText(text,settings) {
 function cachedMessagePreview(header,settings) {
   try {
     let normalized=trimPreviewText(header.getStringProperty?.('preview') || '',settings)
-      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ')
+      // Thunderbird can cut its stored preview in the middle of a character.
+      .replace(/\ufffd+\s*$/,'').trim();
     if(settings?.smartCrop!==false){
       const subject=String(header.mime2DecodedSubject || header.subject || '').replace(/\s+/g,' ').trim();
       if(subject && normalized.toLowerCase().startsWith(subject.toLowerCase())){
@@ -716,7 +828,7 @@ function cachedMessagePreview(header,settings) {
       }
       return cropPreviewWordBoundary(normalized,239);
     }
-    return normalized.slice(0,240);
+    return normalized.slice(0,240).replace(/[\ud800-\udbff]$/,'');
   } catch (_) { return ''; }
 }
 function openMsgInputStream(folder,header) {
@@ -767,45 +879,101 @@ function fetchMessagePreview(header,ready) {
   } catch (_) { return false; }
 }
 
+const PREVIEW_SKIPPED_TAGS=new Set(['head','style','script','title','template','xml']);
+const PREVIEW_BLOCK_TAGS=new Set(('address article aside blockquote body br center dd div dl dt fieldset footer form '+
+  'h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul').split(' '));
+// Text of an HTML body in reading order. Like Gmail, this includes the hidden
+// introduction newsletters put first. One forward pass that stops as soon as
+// there is enough text, so a huge or malformed body stays cheap.
+function previewHtmlText(html,limit=4000) {
+  html=String(html || '');
+  const end=Math.min(html.length,524288),tag=/<(\/?)([a-z][a-z0-9:-]*)/iy;
+  let text='',at=0;
+  while(at<end && text.length<limit){
+    let open=html.indexOf('<',at);
+    if(open<0 || open>end)open=end;
+    text+=html.slice(at,open).replace(/\s+/g,' ');
+    if(open===end)break;
+    if(html.startsWith('<!--',open)){
+      const close=html.indexOf('-->',open+4);
+      if(close<0)break;
+      at=close+3;continue;
+    }
+    tag.lastIndex=open;
+    const match=tag.exec(html),declaration=!match && /[!?]/.test(html[open+1] || '');
+    if(!match && !declaration){text+='<';at=open+1;continue;}
+    // The tag ends at the first ">" outside a quoted attribute value.
+    let close=open+1,quote='';
+    for(;close<end;close++){
+      const char=html[close];
+      if(quote){if(char===quote)quote='';}
+      else if(match && (char==='"' || char==="'") && html[close-1]==='=')quote=char;
+      else if(char==='>')break;
+    }
+    if(close>=end)break;
+    at=close+1;
+    if(!match)continue;
+    const name=match[2].toLowerCase();
+    if(PREVIEW_SKIPPED_TAGS.has(name) && !match[1] && html[close-1]!=='/'){
+      const closing=new RegExp('</'+name+'\\s*>','gi');closing.lastIndex=at;
+      if(!closing.exec(html))break;
+      at=closing.lastIndex;
+    }else if(PREVIEW_BLOCK_TAGS.has(name))text+='\n';
+  }
+  return text;
+}
 function extractMimeBody(message,folder) {
   if(!message)return '';
-  let plain='',html='',count=0;
+  let count=0,pictures=false;
+  const preferHtml=!mailIsReadAsPlainText();
+  const filled=text=>!!cleanPreviewBody(text).replace(/[\s\u0000-\u001f\u007f]/g,'');
+  // Gmail previews the HTML version when a message offers both. Elsewhere the
+  // first part with text wins, so an attached message never hides the real one.
   function visit(part) {
-    if(!part || ++count>100 || part.isEncrypted)return;
+    if(!part || ++count>100 || part.isEncrypted)return null;
     const type=String(part.contentType || '').toLowerCase();
     if(type.startsWith('multipart/') || type==='message/rfc822') {
-      for(const child of part.parts || [])visit(child);
-      return;
+      let first=null;
+      for(const child of part.parts || []){
+        const found=visit(child);
+        if(found && (found.html===preferHtml || type!=='multipart/alternative'))return found;
+        first ||= found;
+      }
+      return first;
     }
-    if(typeof part.body!=='string' || !cleanPreviewBody(part.body).replace(/[\s\u0000-\u001f\u007f]/g,''))return;
-    if(type==='text/plain' && !plain)plain=part.body;
-    else if(type==='text/html' && !html)html=part.body;
+    if(typeof part.body!=='string' || !['text/plain','text/html'].includes(type))return null;
+    const html=type==='text/html',text=html?previewHtmlText(part.body):part.body;
+    if(filled(text))return {text,html};
+    if(html && preferHtml && /<img\b/i.test(part.body))pictures=true;
+    return null;
   }
-  visit(message);
-  if(plain)return plain;
+  const found=visit(message);
+  if(found)return found.text;
+  // Gmail shows no preview for a mail that is only pictures, not their labels.
+  if(pictures)return null;
   const coerced=message.coerceBodyToPlaintext?.(folder) || '';
-  if(cleanPreviewBody(coerced).replace(/[\s\u0000-\u001f\u007f]/g,''))return coerced;
-  return html || message.body || '';
+  return filled(coerced)?coerced:message.body || '';
 }
 
-function mimeMessagePreview(header,settings,done) {
+function mimeMessagePreview(header,settings,done,allowDownload=true) {
   let loader=null;
   const cu=typeof ChromeUtils!=='undefined'?ChromeUtils:globalThis.ChromeUtils;
   try{loader=cu?.importESModule?.('resource:///modules/gloda/MimeMessage.sys.mjs')?.MsgHdrToMimeMessage || null;}
   catch(_){loader=null;}
   if(!loader)return false;
   let settled=false;
-  const finish=text=>{if(settled)return;settled=true;done(text);};
+  const finish=(text,empty)=>{if(settled)return;settled=true;done(text,empty);};
   try{
     loader(header,null,(_hdr,message)=>{
-      let text='';
+      let text='',empty=false;
       try{
         const raw=extractMimeBody(message,header.folder);
-        const effective=settings?.smartCrop===false && /<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$))/i.test(raw)?{...settings,smartCrop:true}:settings;
+        empty=raw===null;
+        const effective=settings?.smartCrop===false && /<(?:!--|!|\/?[a-z][a-z0-9:_-]{1,}(?:[\s/>]|$))|&(?:[a-z][a-z0-9]*|#x?[0-9a-f]+);/i.test(raw)?{...settings,smartCrop:true}:settings;
         text=raw?cachedMessagePreview({getStringProperty:()=>raw,mime2DecodedSubject:header.mime2DecodedSubject,subject:header.subject},effective):'';
       }catch(_){text='';}
-      finish(text);
-    },true,{saneBodySize:(header.messageSize || 0)>2097152,examineEncryptedParts:false});
+      finish(text,empty);
+    },allowDownload,{saneBodySize:(header.messageSize || 0)>2097152,examineEncryptedParts:false});
     return true;
   }catch(_){return false;}
 }
@@ -813,7 +981,7 @@ function mimeMessagePreview(header,settings,done) {
 var sharedPreviewCaches=new WeakMap();
 function createPreviewQueue(win) {
   let shared=sharedPreviewCaches.get(win);
-  if(!shared){shared={cache:new Map(),users:0};sharedPreviewCaches.set(win,shared);}
+  if(!shared){shared={cache:new Map(),html:new Map(),users:0};sharedPreviewCaches.set(win,shared);}
   shared.users++;
   const cache=shared.cache,jobs=new Map();
   const stamp=header=>JSON.stringify([header.messageId || '',header.messageSize || 0,header.dateInSeconds || 0]);
@@ -826,7 +994,77 @@ function createPreviewQueue(win) {
     if(!entry.text && (entry.retryAt<=Date.now() || entry.flags!==header.flags))return null;
     cache.delete(key);cache.set(key,entry);return entry;
   }
-  let timer = null, fetchGuard = null, closed = false, fetching = false;
+  let timer = null, fetchGuard = null, closed = false, fetching = false, activeJob = null;
+  // Second pass: rows first show the preview Thunderbird already has, then the
+  // text of the HTML version, which is what Gmail shows. It reads only messages
+  // stored on this computer, one at a time, after all missing previews.
+  const htmlCache=shared.html,htmlJobs=new Map();
+  let htmlTimer=null,htmlBusy=null;
+  const htmlRetries=new Map();
+  function htmlEntry(header,key){
+    const entry=htmlCache.get(key);
+    if(!entry || entry.stamp!==stamp(header) || (!entry.text && entry.expiresAt<=Date.now()))return null;
+    htmlCache.delete(key);htmlCache.set(key,entry);return entry;
+  }
+  function queueHtml(key,job){
+    const {header,settings}=job;
+    // A redrawn row takes over the retry its previous contents were waiting for.
+    const retry=htmlRetries.get(key);
+    if(retry && retry.stamp===stamp(header)){
+      if(!retry.isCurrent()){retry.isCurrent=job.isCurrent;retry.ready=job.ready;}
+      return;
+    }
+    // Skipping lines counts those of the plain text, and raw previews are a choice.
+    if(closed || mailIsReadAsPlainText() || (settings?.enabled && settings.lines>0) || settings?.smartCrop===false || !(header.messageSize<=1048576) || htmlEntry(header,key))return;
+    if(htmlBusy?.key===key && htmlBusy.stamp===stamp(header)){
+      if(!htmlBusy.isCurrent()){htmlBusy.isCurrent=job.isCurrent;htmlBusy.ready=job.ready;}
+      return;
+    }
+    const waiting=htmlJobs.get(key);
+    if(waiting?.isCurrent())return;
+    if(htmlJobs.size>=100 && !waiting)htmlJobs.delete(htmlJobs.keys().next().value);
+    htmlJobs.set(key,{key,stamp:stamp(header),header,settings,isCurrent:job.isCurrent,ready:job.ready,failures:job.failures || 0});
+    scheduleHtml();
+  }
+  function scheduleHtml(delay=16){
+    if(!closed && htmlTimer===null && !htmlBusy && htmlJobs.size)htmlTimer=win.setTimeout(drainHtml,delay);
+  }
+  function drainHtml(){
+    htmlTimer=null;
+    if(closed)return;
+    if(fetching || jobs.size || metadataOpeningPaused(win)){scheduleHtml(50);return;}
+    for(const [key,job] of htmlJobs){
+      htmlJobs.delete(key);
+      if(!job.isCurrent())continue;
+      htmlBusy=job;
+      let guard=null;
+      const finish=(text,empty=false)=>{
+        if(htmlBusy!==job)return;
+        htmlBusy=null;
+        if(guard!==null)win.clearTimeout(guard);
+        if(closed)return;
+        if(htmlCache.size>=300)htmlCache.delete(htmlCache.keys().next().value);
+        // Reading can fail for a moment, for example while the folder is being
+        // synchronized. Try again after 2, 8 and 32 seconds if still on screen.
+        const delay=!text && !empty && job.failures<3?2000*4**job.failures:0;
+        htmlCache.set(key,{text,empty,stamp:job.stamp,expiresAt:Date.now()+(delay || 300000)});
+        if((text || empty) && job.isCurrent())job.ready();
+        if(delay){
+          const retry={...job,failures:job.failures+1};
+          if(htmlRetries.has(key))win.clearTimeout(htmlRetries.get(key).timer);
+          retry.timer=win.setTimeout(()=>{
+            if(htmlRetries.get(key)===retry)htmlRetries.delete(key);
+            if(retry.isCurrent())queueHtml(key,retry);
+          },delay+50);
+          htmlRetries.set(key,retry);
+        }
+        scheduleHtml();
+      };
+      if(!mimeMessagePreview(job.header,job.settings,finish,false))finish('');
+      else if(htmlBusy===job)guard=win.setTimeout(()=>{guard=null;finish('');},5000);
+      return;
+    }
+  }
   function clearFetchGuard(){if(fetchGuard!==null){win.clearTimeout?.(fetchGuard);fetchGuard=null;}}
   function armFetchGuard(onTimeout){
     clearFetchGuard();
@@ -855,6 +1093,7 @@ function createPreviewQueue(win) {
     return false;
   }
   function schedule(delay=16) {
+    if(!fetching)activeJob=null;
     if (!closed && timer === null && !fetching && jobs.size) timer = win.setTimeout(drain, delay);
   }
   function drain() {
@@ -865,6 +1104,7 @@ function createPreviewQueue(win) {
     if (!key) return;
     jobs.delete(key);
     if (job.isCurrent()) {
+      activeJob=job;
       // Another consumer may already have read this message while queued.
       const found=lookup(job.header,key),text=found?found.text:localMessagePreview(job.header,job.settings);
       if(!found){
@@ -884,6 +1124,8 @@ function createPreviewQueue(win) {
             const entry=cache.get(key);
             if(entry)entry.text=localMessagePreview(job.header,job.settings);
             if(entry && !entry.text && runMimeFallback(key,job,entry))return;
+            // Queue with this callback: refreshing the row below cannot repaint it later.
+            if(entry?.text)queueHtml(key,job);
           }
           if(!closed && job.isCurrent())job.ready();
           schedule();
@@ -905,6 +1147,7 @@ function createPreviewQueue(win) {
           if(runMimeFallback(key,job,entry))return;
         }
       }
+      if(text)queueHtml(key,job);
       if (!closed && job.isCurrent()) job.ready();
     }
     schedule();
@@ -912,24 +1155,38 @@ function createPreviewQueue(win) {
   return {
     get(header, isCurrent, ready, fetchMissing=false,settings=null) {
       if (closed) return '';
-      const native = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
-      if (native && !isTruncatedNativePreview(header,native,settings)) return native;
       const key = header.folder?.URI && header.messageKey !== undefined
         ? header.folder.URI+'#'+header.messageKey+((settings?.enabled || settings?.smartCrop===false)?JSON.stringify(settings):'') : null;
+      const html = key && !mailIsReadAsPlainText() && htmlEntry(header,key);
+      if (html?.text || html?.empty) return html.text;
+      const native = settings?.enabled && settings.lines>0?'':cachedMessagePreview(header,settings);
+      if (native && !isTruncatedNativePreview(header,native,settings)) {
+        if (key) queueHtml(key,{header,settings,isCurrent,ready});
+        return native;
+      }
       if (!key) return '';
+      // fillRow invalidates its old callback even when the same body is still loading.
+      if(fetching && activeJob?.key===key && activeJob.stamp===stamp(header) && !activeJob.isCurrent()){
+        activeJob.isCurrent=isCurrent;activeJob.ready=ready;
+        return '';
+      }
       const found=lookup(header,key);
+      if(found?.text)queueHtml(key,{header,settings,isCurrent,ready});
       if(found && (found.text || !fetchMissing || found.fetched))return found.text;
       // Keep the queue bounded when scrolling through many virtual rows.
       if (jobs.size >= 100 && !jobs.has(key)) jobs.delete(jobs.keys().next().value);
-      jobs.set(key,{header,isCurrent,ready,fetchMissing,settings}); schedule();
+      jobs.set(key,{key,stamp:stamp(header),header,isCurrent,ready,fetchMissing,settings}); schedule();
       return '';
     },
     close() {
       if(closed)return;closed = true;
       clearFetchGuard();
       if (timer !== null) win.clearTimeout(timer);
-      timer = null; jobs.clear();
-      if(--shared.users===0){cache.clear();sharedPreviewCaches.delete(win);}
+      timer = null; activeJob=null; jobs.clear();
+      if(htmlTimer!==null)win.clearTimeout(htmlTimer);
+      for(const retry of htmlRetries.values())win.clearTimeout(retry.timer);
+      htmlRetries.clear();htmlTimer=null;htmlBusy=null;htmlJobs.clear();
+      if(--shared.users===0){cache.clear();htmlCache.clear();sharedPreviewCaches.delete(win);}
     }
   };
 }
@@ -1926,9 +2183,24 @@ function personalRecipientLevel(header, identities, parser) {
   if (!header || !identities.size || header.getStringProperty?.('list-id')) return 0;
   const to = parser.parseDecodedHeader(header.mime2DecodedRecipients || header.recipients || '');
   const cc = parser.parseDecodedHeader(header.ccList || '');
-  const recipients = new Set([...to, ...cc].map(address => address.email?.toLowerCase()).filter(Boolean));
-  if (![...recipients].some(email => identities.has(email))) return 0;
+  const recipients = new Set([...to, ...cc].map(address => personalMailbox(address.email)).filter(Boolean));
+  const mine = new Set([...identities].map(personalMailbox));
+  if (![...recipients].some(email => mine.has(email))) return 0;
   return recipients.size === 1 ? 2 : 1;
+}
+
+// Gmail stores its importance marker as a label, which Thunderbird keeps with
+// each message. Returns null for other servers, which have no such marker.
+function gmailImportance(messages) {
+  let known=false;
+  for(const message of messages){
+    if(/\\Important(?!\w)/.test(message?.getStringProperty?.('X-GM-LABELS') || ''))return true;
+    try{
+      const server=message?.folder?.server;
+      known ||= !!(server?.isGMailServer ?? server?.QueryInterface?.(Ci.nsIImapIncomingServer).isGMailServer);
+    }catch(_){ /* Local folders and other server types. */ }
+  }
+  return known?false:null;
 }
 
 // Native range invalidations schedule one animation callback per row. Merge
@@ -2099,11 +2371,18 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
       const header = win.gDBView?.getMsgHdrAt(row.index);
       if (!header) return;
       const level = personalRecipientLevel(header, indicatorIdentities, MailServices.headerParser);
+      // The shape says who received the message, the colour whether Gmail marked
+      // it (or any message of a collapsed conversation) as important.
+      const collapsed = !(win.gDBView.isContainer?.(row.index) && win.gDBView.isContainerOpen(row.index)) &&
+        !(win.gDBView.getLevel?.(row.index)>0);
+      const important = gmailImportance(collapsed?[header,...nativeThreadMessages(win.gDBView,row.index)]:[header]);
       const indicator = doc.createElement('span');
       indicator.className = 'gm-personal-indicator';
       indicator.dataset.level = String(level);
-      if (level) {
-        indicator.title = level === 2 ? gmText("Sent only to me") : gmText("Sent to me and others");
+      indicator.dataset.important = String(important ?? level>0);
+      const meaning = [important?gmText("Important"):'',level===2?gmText("Sent only to me"):level?gmText("Sent to me and others"):''].filter(Boolean);
+      if (meaning.length) {
+        indicator.title = meaning.join(' · ');
         indicator.setAttribute('role', 'img');
         indicator.setAttribute('aria-label', indicator.title);
       } else {
@@ -2134,7 +2413,7 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
   const previewUpdates=new WeakMap();
   const consecutiveRows=installConsecutiveInboxRows(win,tree,(row,messages)=>previewUpdates.get(row)?.(messages));
   const stopReaderUpdates=reader?.onStateChange?.(()=>{
-    if(!reader.isActive())consecutiveRows.schedule();
+    if(!reader.isActive())consecutiveRows.refreshUnread();
   });
   reader?.setDraftOpener?.(drafts.openRow,drafts.getRowDraft);
   const compose = installComposeLabel(doc);
@@ -2417,11 +2696,15 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     renderPersonalIndicator(row);
     renderThreadGuide(row);
     stars.render(row);
+    row._gmDraftChanged=()=>consecutiveRows.schedule();
     drafts.render(row);
     conversationCounts.render(row);
+    // On its first drawing the row did not list its people yet.
+    if(participantMessages.get(row) && row.querySelector('.gm-draft-sender-content') && !row.dataset.gmDraftRow)drafts.render(row);
     consecutiveRows.schedule();
     actionTargets.delete(row);
     previewUpdates.delete(row);
+    delete row.dataset.gmConversationUnread;delete row.dataset.gmConversationAttachment;
     if ((row.dataset.properties || '').split(' ').includes('dummy')) {
       row._gmMailFeedback?.cancel();
       row.querySelector('.gm-row-actions')?.remove();
@@ -2469,15 +2752,30 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     let previewHeader=null;
     function updatePreview(related){
       if(!isCurrent())return;
-      const next=threadPreviewHeader(view,index,header,related);
+      if(related)related=withSavedDraft(row,related);
+      const collapsed=inboxRowIsConversation(view,index);
+      const next=collapsed ? threadPreviewHeader(view,index,header,related) : header;
+      // The only unread sender may be omitted from a shortened participant list.
+      const nextIsRead=next.isRead!==false || (collapsed && isSavedDraft(next));
+      if(!nextIsRead && collapsed){
+        if(!row.dataset.gmConversationUnread)row.dataset.gmConversationUnread='true';
+      }else delete row.dataset.gmConversationUnread;
+      if(collapsed && conversationHasAttachment(view,index,header,related)){
+        if(!row.dataset.gmConversationAttachment){
+          row.dataset.gmConversationAttachment='true';
+          const mark=row.querySelector('.attachmentcol-column img, .attachment-icon');
+          if(mark)try{doc.l10n?.setAttributes(mark,'tree-list-view-row-attach');}catch(_){}
+        }
+      }else delete row.dataset.gmConversationAttachment;
       identity.related=related;
       // The preview is the earliest unread, or a read message if none remain.
       // The last reply can change status without changing the preview key.
-      renderActions(line,inboxRowIsConversation(view,index) ? next.isRead : header.isRead);
+      renderActions(line,collapsed?nextIsRead:next.isRead);
       if(previewHeader && next.messageKey===previewHeader.messageKey && next.folder?.URI===previewHeader.folder?.URI)return;
       previewHeader=next;
-      // A delayed MIME lookup must still own both the row and its snippet.
-      const isPreviewCurrent=()=>isCurrent() && previewUpdates.get(row)===updatePreview && previewHeader===next;
+      // A delayed MIME lookup must still own both the row and its snippet. Rows
+      // the list has replaced keep their index, but must not take the result.
+      const isPreviewCurrent=()=>row.isConnected!==false && isCurrent() && previewUpdates.get(row)===updatePreview && previewHeader===next;
       const preview=previews.get(next,isPreviewCurrent,()=>{
         if(isPreviewCurrent())showPreview(previews.get(next,isPreviewCurrent,()=>{},false,previewSettings));
       },true,previewSettings);
@@ -2604,7 +2902,9 @@ function installInboxControls(win,{threadGuides=true,threadExpandArrows=false,pe
     for (const node of doc.querySelectorAll('.gm-row-actions, .gm-message-snippet, .gm-message-drag-handle, .gm-participants')) node.remove();
     for (const node of doc.querySelectorAll('.gm-native-thread-sender')) node.replaceWith(...node.childNodes);
     for (const line of doc.querySelectorAll('.gm-has-snippet')) line.classList.remove('gm-has-snippet');
-    for (const row of doc.querySelectorAll('#threadTree tr.table-layout')) delete row.dataset.gmThreadGuide;
+    for (const row of doc.querySelectorAll('#threadTree tr.table-layout')) {
+      delete row.dataset.gmThreadGuide;delete row.dataset.gmConversationUnread;delete row.dataset.gmConversationAttachment;
+    }
     style.remove();
     previews.close();
     reader?.setDraftOpener?.(null);
