@@ -7,6 +7,9 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
   imapFolder=typeof Ci==='undefined'?null:Ci.nsIMsgImapMailFolder,imapServer=typeof Ci==='undefined'?null:Ci.nsIImapIncomingServer}={}){
   const queues=new Map(),moved=new Set();let closed=false;
   const identity=header=>header.folder?.URI+'\n'+header.messageKey;
+  const refused=()=>new Error(gmText("Gmail did not accept the label change."));
+  const unsure=()=>Object.assign(new Error(gmText("Gmail did not confirm the label change. Check the label in Gmail before trying again.")),{unsure:true});
+  const listing=(server,path)=>service.online(server).find(item=>unifiedLabelKey(item.name)===unifiedLabelKey(path));
   const pause=ms=>new Promise(resolve=>clock.setTimeout(resolve,ms));
   async function until(test,limit=timeout){
     for(let spent=0;;spent+=100){
@@ -16,12 +19,16 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     }
   }
   // Thunderbird can merge requests and then never report back: stop as soon as
-  // the wanted state is there, or when it answers, or after a while.
+  // the wanted state is there, or when it answers, or after a while. Tells whether
+  // the folder was read.
   async function update(folder,ready=()=>false){
-    let answered=false;
-    try{(imapFolder?folder.QueryInterface(imapFolder):folder).updateFolderWithListener(null,{OnStartRunningUrl(){},OnStopRunningUrl(){answered=true;}});}catch(_){return;}
+    let answered=false,done=false;
+    try{(imapFolder?folder.QueryInterface(imapFolder):folder).updateFolderWithListener(null,{OnStartRunningUrl(){},OnStopRunningUrl(_url,status){answered=true;done=!status;}});}catch(_){return false;}
     for(let spent=0;!closed && !answered && !ready() && spent<timeout/2;spent+=100)await pause(100);
+    return done;
   }
+  // Folders renamed in Gmail itself are found by listing them again.
+  const expand=server=>{try{server.performExpand?.(null);}catch(_){/* They follow at the next connection. */}};
   // Without MOVE, Thunderbird copies and then deletes, and what Gmail does with
   // a deleted message depends on the account. Then leave the label alone.
   function moves(server){
@@ -29,19 +36,18 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
   }
   function transfer(source,headers,target,move){
     return new Promise((resolve,reject)=>{
-      const ids=move?headers.map(identity):[];for(const id of ids)moved.add(id);
-      const fail=()=>{for(const id of ids)moved.delete(id);reject(new Error(gmText("Gmail did not accept the label change.")));};
-      const timer=clock.setTimeout(fail,timeout*3);
+      if(move)for(const header of headers)moved.add(identity(header));
+      const timer=clock.setTimeout(()=>reject(unsure()),timeout*3);
       const listener={onStartCopy(){},onProgress(){},setMessageKey(){},getMessageId(){return null;},
-        onStopCopy(status){clock.clearTimeout(timer);if(status)fail();else resolve();}};
-      try{copy.copyMessages(source,headers,target,move,listener,msgWindow(),false);}catch(_){clock.clearTimeout(timer);fail();}
+        onStopCopy(status){clock.clearTimeout(timer);if(status)reject(refused());else resolve();}};
+      try{copy.copyMessages(source,headers,target,move,listener,msgWindow(),false);}catch(_){clock.clearTimeout(timer);reject(refused());}
     });
   }
   // Gmail hides some labels from IMAP. Those are changed through its own service.
   const hidden=label=>Boolean(label && !label.folder);
   const parents=path=>{const parts=path.split('/');return parts.slice(1).map((_,index)=>parts.slice(0,index+1).join('/'));};
   const inside=(path,parent)=>unifiedLabelKey(path).startsWith(unifiedLabelKey(parent)+'/');
-  function remote(){if(!service.remote)throw new Error(gmText("Gmail did not accept the label change."));return service.remote;}
+  function remote(){if(!service.remote)throw refused();return service.remote;}
   async function create(server,path){
     const known=parents(path).some(parent=>hidden(service.find(server,parent)));
     // Gmail's own service takes any name. As folders, Gmail refuses some or does
@@ -49,7 +55,7 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     if(known || (service.remote && service.connected(server))){
       for(const name of [...parents(path),path])if(!service.find(server,name))await remote().create(server,name);
       const made=service.find(server,path);
-      if(!made)throw new Error(gmText("Gmail did not accept the label change."));
+      if(!made)throw refused();
       return made;
     }
     let parent=server.rootFolder,made='',label=null;
@@ -69,10 +75,9 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
   // Folder commands of Thunderbird's own IMAP service, without its Trash detour.
   function command(send){
     return new Promise((resolve,reject)=>{
-      const fail=()=>reject(new Error(gmText("Gmail did not accept the label change.")));
-      const timer=clock.setTimeout(fail,timeout);
-      try{send({OnStartRunningUrl(){},OnStopRunningUrl(_url,status){clock.clearTimeout(timer);if(status)fail();else resolve();}},msgWindow());}
-      catch(_){clock.clearTimeout(timer);fail();}
+      const timer=clock.setTimeout(()=>reject(unsure()),timeout);
+      try{send({OnStartRunningUrl(){},OnStopRunningUrl(_url,status){clock.clearTimeout(timer);if(status)reject(refused());else resolve();}},msgWindow());}
+      catch(_){clock.clearTimeout(timer);reject(refused());}
     });
   }
   // Sublabels on the server, also those Thunderbird does not show.
@@ -80,7 +85,7 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     return new Promise((resolve,reject)=>{
       const target=subscribable?server.QueryInterface(subscribable):server;
       const done=answer=>{clock.clearTimeout(timer);try{target.subscribeListener=null;}catch(_){}answer();};
-      const fail=()=>done(()=>reject(new Error(gmText("Gmail did not accept the label change."))));
+      const fail=()=>done(()=>reject(refused()));
       const timer=clock.setTimeout(fail,timeout);
       try{
         target.subscribeListener={OnItemDiscovered(){},OnDonePopulating(){done(()=>{try{resolve(target.hasChildren(path));}catch(error){reject(error);}});}};
@@ -103,13 +108,36 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     }
     return groups.values();
   }
+  // Thunderbird can miss Gmail's answer, or report a failure for a change that was
+  // made. Settle what Gmail has, and report only the rest.
+  async function verify(server,ids,label,add,settle,error=null){
+    const found=new Map(),listed=listing(server,label.path),there=id=>{const held=service.header(label.folder,id);return Boolean(held) && !waiting(held);};
+    if(service.remote && listed)try{
+      // Gmail's lists can be a moment behind.
+      for(let again=true;;again=false){
+        const members=await remote().members(server,listed);
+        for(const [id,folder] of ids){const number=service.number(service.locate(server,id,folder));if(number)found.set(id,members.has(number)===add);}
+        if(!again || ![...found.values()].includes(false))break;
+        await pause(1000);
+      }
+    }catch(_){/* Ask the folder below. */}
+    const rest=[...ids.keys()].filter(id=>!found.has(id));
+    if(label.folder && rest.length){
+      const read=await update(label.folder);
+      for(const id of rest)if(read || (add && there(id)))found.set(id,there(id)===add);
+    }else if(label.folder)void update(label.folder);
+    for(const id of ids.keys())if(found.get(id))settle(id,true);
+    const answers=[...ids.keys()].map(id=>found.get(id));
+    if(answers.every(Boolean))return;
+    throw error || (answers.includes(false)?refused():unsure());
+  }
   async function run(server,ids,path,add,settle){
     online();
     let label=service.find(server,path);
     if(!label && !add){for(const id of ids.keys())settle(id,true);return;}
     if(!label){label=await create(server,path);if(typeof thunderGLabelColorSync!=='undefined')thunderGLabelColorSync?.changed();}
     // Through Gmail's own service when connected: one request, whatever the name.
-    const listed=service.online(server).find(item=>unifiedLabelKey(item.name)===unifiedLabelKey(label.path));
+    const listed=listing(server,label.path);
     if(hidden(label) || (service.remote && listed)){
       const known=new Map();
       for(const [id,folder] of ids){const number=service.number(service.locate(server,id,folder));if(number)known.set(id,number);}
@@ -118,7 +146,10 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
         for(const id of known.keys())settle(id,true);
         ids=new Map([...ids].filter(([id])=>!known.has(id)));
         if(known.size && label.folder)void update(label.folder);
-      }catch(error){if(hidden(label))throw error;/* Try with the folder below. */}
+      }catch(error){
+        // A label with a folder is tried again below.
+        if(hidden(label))await verify(server,new Map([...ids].filter(([id])=>known.has(id))),label,add,settle,error);
+      }
       if(hidden(label) || !ids.size)return;
     }
     const allMail=add?null:service.allMail(server);
@@ -127,7 +158,7 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     // The label folder may not have been read yet, or not since the last change.
     const read=()=>[...ids.keys()].every(id=>inLabel(id) && !waiting(inLabel(id)));
     if(!add && !(read() && moves(server)))await update(label.folder,()=>read() && moves(server));
-    if(!add && !moves(server))throw new Error(gmText("Gmail did not accept the label change."));
+    if(!add && !moves(server))throw refused();
     const headers=[];
     for(const [id,folder] of ids){
       const held=inLabel(id);
@@ -137,11 +168,75 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
     }
     for(const group of byFolder(headers)){
       const list=group.headers.map(header=>[header.messageId,header]);
-      await transfer(group.folder,list.map(([,header])=>header),add?label.folder:allMail,!add);
-      for(const [id] of list)settle(id,true);
+      try{
+        await transfer(group.folder,group.headers,add?label.folder:allMail,!add);
+        for(const [id] of list)settle(id,true);
+      }catch(_){
+        try{await verify(server,new Map(list.map(([id,header])=>[id,header.folder])),label,add,settle);}
+        catch(error){for(const header of group.headers)moved.delete(identity(header));throw error;}
+      }
     }
     // Read the new copies without holding back the next change.
     if(add)void update(label.folder,()=>true);
+  }
+  // "names" collects the names the label can have if this fails halfway.
+  async function relocate(server,label,to,names){
+    const from=label.path,above=parents(to).map(parent=>service.find(server,parent));
+    const parts=path=>{const at=path.lastIndexOf('/');return [path.slice(0,Math.max(at,0)),path.slice(at+1)];};
+    const join=(parent,name)=>parent?parent+'/'+name:name;
+    const [oldParent,oldName]=parts(from),[parent,name]=parts(to),stays=unifiedLabelKey(oldParent)===unifiedLabelKey(parent);
+    const missing=!stays && above.includes(null);
+    if(hidden(label) || above.some(hidden) || (missing && service.remote && service.connected(server))){
+      // A parent made now has no folder here yet, so Gmail moves the label itself.
+      if(missing)await create(server,parent);
+      await renameOnline(server,from,to);return;
+    }
+    // Thunderbird renames and moves in two steps. Each must show up here.
+    async function step(path,next,send){
+      const found=service.find(server,path);if(!found)throw refused();
+      await command((listener,window)=>send(found.folder,listener,window));
+      const shown=()=>{const now=service.find(server,next);return now && (now.path===next || now.folder!==found.folder);};
+      if(await until(shown,timeout/4))return;
+      // Thunderbird also calls a refused name done. Only a new list can tell.
+      if(!service.connected(server)){expand(server);if(await until(shown,timeout/4))return;}
+      throw unsure();
+    }
+    const rename=(path,next)=>step(path,next,(folder,listener,window)=>imap.renameLeaf(folder,parts(next)[1],listener,window));
+    const place=async(path,next)=>{
+      const above=parts(next)[0],target=above?(service.find(server,above) || await create(server,above)).folder:server.rootFolder;
+      await step(path,next,(folder,listener,window)=>imap.moveFolder(folder,target,listener,window));
+    };
+    const renamed=()=>{
+      if(service.online(server).length)service.setOnline(server,service.online(server).map(item=>
+        unifiedLabelKey(item.name)===unifiedLabelKey(from) || inside(item.name,from)?{...item,name:to+item.name.slice(from.length)}:item));
+      // After a wrong answer, Thunderbird shows both names until it lists them again.
+      if(service.find(server,from)?.folder)expand(server);
+    };
+    if(stays){await rename(from,to);renamed();return;}
+    if(oldName===name){await place(from,to);renamed();return;}
+    const between=join(oldParent,name),free=!service.find(server,between);
+    const [half,first,second]=free?[between,rename,place]:[join(parent,oldName),place,rename];
+    if(!service.find(server,half))names.push(half);
+    await first(from,half);
+    try{await second(half,to);}
+    catch(error){await first(half,from).catch(()=>{});throw error;}
+    renamed();
+  }
+  async function renameOnline(server,from,to){
+    if(!listing(server,from))await remote().list(server);
+    if(!listing(server,from))throw refused();
+    await remote().rename(server,from,to);
+  }
+  // After a failed or unclear answer, go by the names Gmail has and rename there
+  // what is left. "names" are those the label can have by now.
+  async function finish(server,names,to,error){
+    const left=path=>service.online(server).some(({name})=>(unifiedLabelKey(name)===unifiedLabelKey(path) || inside(name,path)) && name!==to+name.slice(path.length));
+    try{
+      await remote().list(server);
+      for(const path of names)if(left(path))await remote().rename(server,path,to);
+    }catch(reason){throw reason.status && error.unsure?refused():error;}
+    if(!listing(server,to))throw error.unsure?refused():error;
+    expand(server);
   }
   return {
     // One change at a time for each account, so Undo always follows its change.
@@ -159,32 +254,8 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
         const label=service.find(server,from);if(!label || label.path===to)return;
         const taken=service.find(server,to);
         if(taken && taken!==label)throw new Error(gmText("A label with that path already exists."));
-        const above=parents(to).map(parent=>service.find(server,parent));
-        if(hidden(label) || above.some(hidden)){await remote().rename(server,label.path,to);return;}
-        const parts=path=>{const at=path.lastIndexOf('/');return [path.slice(0,Math.max(at,0)),path.slice(at+1)];};
-        const join=(parent,name)=>parent?parent+'/'+name:name;
-        const [oldParent,oldName]=parts(label.path),[parent,name]=parts(to);
-        // Thunderbird renames and moves in two steps. Each must show up here.
-        async function step(path,next,send){
-          const found=service.find(server,path);if(!found)throw new Error(gmText("Gmail did not accept the label change."));
-          await command((listener,window)=>send(found.folder,listener,window));
-          if(!await until(()=>{const now=service.find(server,next);return now && (now.path===next || now.folder!==found.folder);},timeout/4))throw new Error(gmText("Gmail did not accept the label change."));
-        }
-        const rename=(path,next)=>step(path,next,(folder,listener,window)=>imap.renameLeaf(folder,parts(next)[1],listener,window));
-        const move=async(path,next)=>{
-          const above=parts(next)[0],target=above?(service.find(server,above) || await create(server,above)).folder:server.rootFolder;
-          await step(path,next,(folder,listener,window)=>imap.moveFolder(folder,target,listener,window));
-        };
-        const renamed=()=>{if(service.online(server).length)service.setOnline(server,service.online(server).map(item=>
-          unifiedLabelKey(item.name)===unifiedLabelKey(from) || inside(item.name,from)?{...item,name:to+item.name.slice(from.length)}:item));};
-        if(unifiedLabelKey(oldParent)===unifiedLabelKey(parent)){await rename(label.path,to);renamed();return;}
-        if(oldName===name){await move(label.path,to);renamed();return;}
-        const between=join(oldParent,name),free=!service.find(server,between);
-        const [half,first,second]=free?[between,rename,move]:[join(parent,oldName),move,rename],before=label.path;
-        await first(before,half);
-        try{await second(half,to);}
-        catch(error){await first(half,before).catch(()=>{});throw error;}
-        renamed();
+        const names=[label.path];
+        try{await relocate(server,label,to,names);}catch(error){await finish(server,names,to,error);}
       });
     },
     // Delete a label, never its messages. Thunderbird would delete sublabels too.
@@ -193,10 +264,15 @@ function createGmailLabelWriter(service,{copy=MailServices.copy,imap=MailService
         online();
         const label=service.find(server,path);if(!label)return;
         if(service.online(server).some(item=>inside(item.name,label.path)))throw new Error(gmText("“$1” has sublabels in Gmail. Move or remove them first.",label.path));
-        if(hidden(label)){await remote().erase(server,label);return;}
+        // Gmail may have deleted it although no answer came back.
+        const gone=async error=>{
+          try{await remote().list(server);}catch(_){throw error;}
+          if(listing(server,label.path))throw error.unsure?refused():error;
+        };
+        if(hidden(label)){await remote().erase(server,label).catch(gone);return;}
         const {folder}=label;
         if([...folder.subFolders || []].length || await hasSublabels(server,label.name))throw new Error(gmText("“$1” has sublabels in Gmail. Move or remove them first.",label.path));
-        await command((listener,window)=>imap.deleteFolder(folder,listener,window));
+        await command((listener,window)=>imap.deleteFolder(folder,listener,window)).catch(gone);
         if(service.online(server).length)service.setOnline(server,service.online(server).filter(item=>unifiedLabelKey(item.name)!==unifiedLabelKey(label.path)));
         // The server is done; forget Thunderbird's local copy of the folder.
         if(service.find(server,path))folder.parent?.propagateDelete(folder,true);

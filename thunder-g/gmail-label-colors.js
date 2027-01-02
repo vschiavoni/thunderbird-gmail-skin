@@ -73,9 +73,24 @@ function createGmailColorSync(service,{tags=MailServices.tags,prefs=Services.pre
     }while((page || seen!==edits) && !closed);
     if(!closed)service.setOnline(server,service.online(server).map(item=>item.id===id?{...item,members,synced:0}:item));
   }
+  // A label made or removed meanwhile would be missing from this list: ask again.
+  async function listLabels(login){
+    let listed,seen;do{seen=edits;listed=await request(login,'labels');}while(seen!==edits && !closed);
+    return (listed.labels || []).filter(label=>label.type==='user' && typeof label.name==='string' && !service.system?.(label.name));
+  }
+  function publishNames(server,labels){
+    const before=new Map(service.online(server).map(item=>[item.id,item]));
+    publish(server,labels.map(({id,name})=>({id,name,members:before.get(id)?.members || null,synced:before.get(id)?.synced || 0})));
+  }
   // Changes of labels without a folder. The writer keeps them in order.
   const remote={
     changed:()=>api.changed(),
+    // What Gmail has now, for a change that got no clear answer.
+    async list(server){const labels=await listLabels(await token(server,false));if(!closed)publishNames(server,labels);},
+    async members(server,label){
+      await readMembers(server,await token(server,false),label.id);
+      return service.online(server).find(item=>item.id===label.id)?.members || new Set();
+    },
     async renew(server,label){
       try{await readMembers(server,await token(server,false),label.id);}
       catch(error){console.warn('Thunder-G labels:',error.message);}
@@ -122,15 +137,12 @@ function createGmailColorSync(service,{tags=MailServices.tags,prefs=Services.pre
     for(const folder of new Set(folders))try{folder?.updateFolder?.(null);}catch(_){/* Offline: the local messages are shown. */}
   }
   async function readLabels(server,login,labels){
-    const before=new Map(service.online(server).map(item=>[item.id,item]));
-    publish(server,labels.map(({id,name})=>({id,name,members:before.get(id)?.members || null,synced:before.get(id)?.synced || 0})));
+    publishNames(server,labels);
     for(const {id,name} of labels){const label=service.find(server,name);if(!label?.folder || label.ready===false)await readMembers(server,login,id);}
   }
   async function run(server,interactive,part){
     const result={colored:0,received:0,kept:0},login=await token(server,interactive),same=labelEquivalents(tags.getAllTags());
-    // A label made or removed meanwhile would be missing from this list: ask again.
-    let listed,seen;do{seen=edits;listed=await request(login,'labels');}while(seen!==edits && !closed);
-    const labels=(listed.labels || []).filter(label=>label.type==='user' && typeof label.name==='string' && !service.system?.(label.name));
+    const labels=await listLabels(login);
     // Gmail shares only labels with "Show in IMAP" as folders; ask for the rest.
     if(closed)return result;
     if(part!=='colors')await readLabels(server,login,labels);

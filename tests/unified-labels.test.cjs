@@ -352,10 +352,12 @@ function hiddenLabels(tags=[]){
       if(path==='labels' && method==='GET'){const labels=Object.values(cloud).map(({id,name,type})=>({id,name,type}));await state.listing?.();return {labels};}
       if(path==='labels'){if(state.taken){cloud.N={id:'N',type:'user',name:change.name};has.N=new Set();throw Object.assign(new Error('taken'),{status:409});}if(/^bad/.test(change.name))throw Object.assign(new Error('HTTP 400'),{status:400});const id='N'+(cloud.N?Object.keys(cloud).length:'');cloud[id]={id,type:'user',name:change.name};has[id]=new Set();return cloud[id];}
       if(path.startsWith('messages?'))return path.includes('pageToken=2')?{messages:[]}:{messages:[...has[path.match(/labelIds=(\w+)/)[1]]].map(id=>({id})),nextPageToken:'2'};
-      if(path==='messages/batchModify'){for(const id of change.ids){for(const label of change.addLabelIds || [])has[label].add(id);for(const label of change.removeLabelIds || [])has[label].delete(id);}return {};}
+      if(path==='messages/batchModify' && state.assign==='lost')throw new Error('lost');
+      if(path==='messages/batchModify'){for(const id of change.ids){for(const label of change.addLabelIds || [])has[label].add(id);for(const label of change.removeLabelIds || [])has[label].delete(id);}if(state.assign==='late')throw new Error('late');return {};}
       const id=path.slice(7);if(method==='DELETE'){delete cloud[id];return {};}
+      if(change?.name && state.names==='no')throw Object.assign(new Error('HTTP 400'),{status:400});
       if(change)Object.assign(cloud[id],change);return cloud[id];}});
-  return {...g,g,prefs,cloud,has,sent,sync,failing:state,paths:()=>list(g.f.api.labels()).map(label=>label.path)};
+  return {...g,g,prefs,cloud,has,sent,sync,failing:state,names:()=>Object.values(cloud).map(({name})=>name).filter(name=>!/^Thunder-G/.test(name)).sort(),paths:()=>list(g.f.api.labels()).map(label=>label.path)};
 }
 
 test('labels that Gmail hides from mail programs are shown with their color and exact messages',async()=>{
@@ -434,6 +436,84 @@ test('with Gmail connected, labels are created and changed through it, whatever 
   h.failing.fail=true;await change('Shown');assert.deepEqual([h.calls,h.shown('a').includes('Shown')],[['copy a INBOX > Shown'],true]);h.failing.fail=false;
   h.failing.taken=true;await change('Made elsewhere');h.failing.taken=false;assert.ok(h.shown('a').includes('Made elsewhere'),'a label Gmail already has is used');
   await assert.rejects(change('bad'),/did not accept the label name bad/);
+});
+
+// Thunderbird's side of a change: what it does in Gmail, and what it says about it.
+function answers(h,{transfer=()=>{},rename=()=>{},remove=()=>{}}={}){
+  const fire=[],clock={setTimeout:(fn,ms)=>{if(ms>1000)fire.push(fn);else setImmediate(fn);return fn;},clearTimeout(fn){const at=fire.indexOf(fn);if(at>=0)fire.splice(at,1);}};
+  const silence=()=>setImmediate(()=>fire.splice(0).forEach(fn=>fn()));
+  h.f.api.writer=h.scope.createGmailLabelWriter(h.f.api,{copy:{copyMessages:(source,headers,target,move,listener)=>transfer({source,ids:headers.map(header=>header.messageId),target,move,answer:status=>setImmediate(()=>listener.onStopCopy(status)),silence})},
+    imap:{renameLeaf:(folder,name,listener)=>rename({folder,name,answer:status=>setImmediate(()=>listener.OnStopRunningUrl(null,status)),silence}),moveFolder:(folder,target,listener)=>rename({folder,target,answer:status=>setImmediate(()=>listener.OnStopRunningUrl(null,status)),silence}),
+      deleteFolder:(folder,listener)=>remove({folder,answer:status=>setImmediate(()=>listener.OnStopRunningUrl(null,status)),silence})},
+    subscribable:null,clock,timeout:1200,offline:()=>false,msgWindow:()=>null,imapFolder:null,imapServer:null});
+  return h.f.api.writer;
+}
+
+test('a label moves below one that Gmail does not have yet at the first try',async()=>{
+  const h=hiddenLabels(),writer=h.f.api.writer;await h.sync.sync();h.sent.length=0;
+  await writer.rename(h.server,'Shown','Job/Shown');
+  assert.deepEqual(h.names(),['Café/One','Job','Job/Shown','Trips','Trips/Rome']);
+  await writer.rename(h.server,'Trips','Far/Away/Trips');
+  assert.deepEqual(h.names(),['Café/One','Far','Far/Away','Far/Away/Trips','Far/Away/Trips/Rome','Job','Job/Shown'],'every missing parent, also for hidden labels, and sublabels follow');
+});
+
+test('Gmail is asked before a change is called refused',async()=>{
+  const connected=async()=>{const h=hiddenLabels();await h.sync.sync();h.failing.assign='lost';return h;};
+  const change=(h,writer,path,add,id='a')=>writer.change(h.server,new Map([[id,h.inbox]]),path,add);
+  // Gmail changed the message, but Thunderbird reports a failure or nothing at all.
+  for(const end of ['failure','silence']){
+    const h=await connected(),writer=answers(h,{transfer:({answer,silence})=>{h.has.L1.add('1a');end==='failure'?answer(1):silence();}});
+    await change(h,writer,'Shown',true);assert.ok(h.shown('a').includes('Shown'),end);
+    const shown=h.g.server.rootFolder.descendants.find(folder=>folder.name==='Shown');shown.ids.add('a');
+    const back=answers(h,{transfer:({target,answer,silence})=>{assert.equal(target,h.all);h.has.L1.delete('1a');end==='failure'?answer(1):silence();}}),header=shown.header('a');
+    await change(h,back,'Shown',false);assert.ok(!h.shown('a').includes('Shown'),end);assert.equal(back.removed([header]),true,'still told apart from archiving');
+  }
+  const no=await connected(),writer=answers(no,{transfer:({answer})=>answer(1)});
+  await assert.rejects(change(no,writer,'Shown',true),/did not accept/);assert.equal(no.shown('a').includes('Shown'),false);
+  // No answer from Gmail either: say that it is not known.
+  no.failing.fail=true;no.g.server.rootFolder.descendants.find(folder=>folder.name==='Shown').updateFolderWithListener=()=>{};
+  await assert.rejects(change(no,answers(no,{transfer:({silence})=>silence()}),'Shown',true),/did not confirm/);
+  // A label without a folder: the request was made, but its answer was lost.
+  const h=await connected();
+  h.failing.assign='late';await change(h,h.f.api.writer,'Trips',true,'b');assert.deepEqual([h.shown('b'),h.has.L2.has('1b')],[['Trips'],true]);
+  h.failing.assign='lost';await assert.rejects(change(h,h.f.api.writer,'Trips',false,'b'),/lost/);assert.deepEqual(h.shown('b'),['Trips']);
+});
+
+test('without Gmail’s own service, the label folder tells what was done',async()=>{
+  const g=editable({tags:[tag('home','home')]}),home=g.make('Home');g.shown('a');g.f.run();
+  answers(g,{transfer:({ids,answer})=>{for(const id of ids)home.ids.add(id);answer(1);}});
+  await g.edit('a','home',true).start();assert.deepEqual(g.shown('a'),['Home']);
+  answers(g,{transfer:({answer})=>answer(1)});await assert.rejects(g.edit('b','home',true).start(),/did not accept/);assert.deepEqual(g.shown('b'),[]);
+  home.updateFolderWithListener=(_,listener)=>listener.OnStopRunningUrl(null,1);
+  await assert.rejects(g.edit('b','home',true).start(),/did not confirm/,'the folder could not be read either');
+  // Thunderbird says done also when Gmail refused the name: list the folders again.
+  await assert.rejects(answers(g,{rename:({answer})=>answer(0)}).rename(g.server,'Home','House'),/did not confirm/);
+  await assert.rejects(answers(g,{rename:({answer})=>answer(1)}).rename(g.server,'Home','House'),/did not accept/);
+  g.server.performExpand=()=>{const all=g.server.rootFolder.descendants;all.splice(all.indexOf(home),1);g.make('House',{ids:['a']});g.f.hooks.mfn.folderAdded(all.at(-1));};
+  await answers(g,{rename:({answer})=>answer(0)}).rename(g.server,'Home','House');assert.deepEqual(list(g.f.api.labels()).map(label=>label.path),['House']);
+});
+
+test('a rename or removal that Gmail made is never called refused, and a half done one is finished',async()=>{
+  const late=({folder,answer},h,name)=>{h.cloud.L1.name=name;answer(0);};
+  for(const [to,rename,expected] of [
+    ['House',(call,h)=>late(call,h,'House'),'House'],
+    ['House',({silence},h)=>{h.cloud.L1.name='House';silence();},'House'],
+    ['House',({answer})=>answer(1),'House'],
+    ['shown',({answer})=>answer(1),'shown'],
+  ]){
+    const h=hiddenLabels();await h.sync.sync();await answers(h,{rename:call=>rename(call,h)}).rename(h.server,'Shown',to);
+    assert.equal(h.cloud.L1.name,expected);
+  }
+  // The first of two steps was made but never showed up here.
+  const half=hiddenLabels();half.make('Top');half.cloud.T={id:'T',type:'user',name:'Top'};half.has.T=new Set();await half.sync.sync();
+  await answers(half,{rename:({answer})=>{half.cloud.L1.name='New';answer(0);}}).rename(half.server,'Shown','Top/New');assert.equal(half.cloud.L1.name,'Top/New');
+  const no=hiddenLabels();await no.sync.sync();no.failing.names='no';
+  for(const status of [0,1])await assert.rejects(answers(no,{rename:({answer})=>answer(status)}).rename(no.server,'Shown','House'),/did not accept/,'Thunderbird can call a refused name done');
+  assert.equal(no.cloud.L1.name,'Shown');
+  const gone=hiddenLabels();await gone.sync.sync();
+  await answers(gone,{remove:({folder,silence})=>{const all=gone.server.rootFolder.descendants;folder.parent.propagateDelete=()=>{all.splice(all.indexOf(folder),1);gone.f.hooks.mfn.folderDeleted(folder);};delete gone.cloud.L1;silence();}}).erase(gone.server,'Shown');assert.equal(gone.paths().includes('Shown'),false);
+  const kept=hiddenLabels();await kept.sync.sync();
+  await assert.rejects(answers(kept,{remove:({answer})=>answer(1)}).erase(kept.server,'Shown'),/did not accept/);assert.ok(kept.paths().includes('Shown'));
 });
 
 test('a label created while a sync reads the list is not forgotten',async()=>{
