@@ -3188,5 +3188,17 @@
   "name_only_224e65b": {
     "message": "Tylko nazwa",
     "description": "Name only"
+  },
+  "personal_only_me": {
+    "message": "Wysłane tylko do mnie"
+  },
+  "personal_shared": {
+    "message": "Wysłane do mnie i innych osób"
+  },
+  "personal_important": {
+    "message": "Zawiera załącznik"
+  },
+  "conversation_attachment_mark": {
+    "message": "Zawiera załącznik"
   }
 }
