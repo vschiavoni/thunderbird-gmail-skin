@@ -2608,5 +2608,13 @@
   "conversation_attachment_mark": {
     "message": "Contiene un allegato",
     "description": "Has attachment"
+  },
+  "high_priority": {
+    "message": "Priorità alta",
+    "description": "High priority"
+  },
+  "compose_more_options": {
+    "message": "Altre opzioni",
+    "description": "More options"
   }
 }

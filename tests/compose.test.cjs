@@ -488,6 +488,11 @@ test('direct draft parsing restores saved fields, identity, body and attachments
   assert.equal(added.length,1);assert.equal(added[0].url,'imap://local?part=1.2');assert.equal(added[0].name,'notes.pdf');
   mime.parts=[{contentType:'text/html',body:'<p>Saved HTML<img src="cid:picture"></p>'},{contentType:'image/png',url:'imap://local?part=1.3',headers:{'content-id':['<picture>']}}];
   const html=await scope.inlineDraftParams(header,services,interfaces,classes,modules);assert.equal(html.format,2);assert.match(fields.body,/src="imap:\/\/local\?part=1.3"/);
+  assert.equal(fields.priority,undefined,'a draft without a priority stays normal');
+  for(const [saved,name] of [['1 (Highest)','Highest'],['2 (High)','High'],['3 (Normal)',''],['4 (Low)','Low'],['5 (Lowest)','Lowest']]){
+    mime.headers['x-priority']=[saved];
+    await scope.inlineDraftParams(header,services,interfaces,classes,modules);assert.equal(fields.priority,name);
+  }
   mime.isEncrypted=true;
   await assert.rejects(scope.inlineDraftParams(header,services,interfaces,classes,modules),/encrypted draft/);
 });
