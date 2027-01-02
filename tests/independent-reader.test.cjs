@@ -2390,3 +2390,50 @@ test('actions on a selected row reach every message it stands for',async()=>{
  const result=await scope.resolveSelectedConversations({gDBView:threadedView([items])},[items[3]]);
  assert.deepEqual(Array.from(result,h=>h.messageKey).sort(),[1,2,3,4]);
 });
+
+test('cached thread rejects reused keys and unrelated mail but retains a retitled direct reply',async()=>{
+  const s=context(),root=message(1,'meeting'),reply=message(2,'reply');
+  reply.mime2DecodedSubject='Updated agenda';
+  reply.numReferences=1;
+  reply.getStringReference=()=>root.messageId;
+  let live=reply;
+  reply.folder.getMsgHdr=()=>live;
+  let calls=0;
+  const cache=s.createConversationLookupCache(()=>{
+    calls++;
+    return {promise:Promise.resolve({messages:calls===1?[root,reply]:[root]})};
+  });
+  await cache.get(root).promise;
+  assert.equal(cache.get(root).cached.messages.length,2);
+  live=message(2,'notification');
+  live.mime2DecodedSubject='Citation notification';
+  const refreshed=cache.get(root);
+  assert.equal(refreshed.cached,null);
+  assert.deepEqual(Array.from((await refreshed.promise).messages),[root]);
+  assert.equal(calls,2);
+  const mixed=[root,live];
+  assert.equal(s.validCachedConversation(root,mixed,mixed.map(s.cachedMessageIdentity)),false);
+  cache.close();
+});
+
+test('a reopened row keeps its retitled messages, unless one of them is no longer the same email',async()=>{
+ for(const change of [null,'reused key','left the row']){
+  const f=readerFixture();loadInbox(f.scope);
+  const items=renamedThread(f.prepare),row=items.slice();
+  for(const item of items){item.isRead=true;item.messageSize=2000;}
+  let live=key=>items.find(item=>item.messageKey===key);
+  for(const item of items)item.folder.getMsgHdr=key=>live(key);
+  f.win.gDBView=threadedView([row]);
+  await f.reader.open(items[3]);f.loaded();const shown=f.browsers.length;
+  const keys=()=>Array.from(f.reader.getMessages(),h=>h.messageKey);
+  assert.deepEqual(keys(),[1,2,3,4]);f.reader.hide(false);
+  if(change==='reused key'){
+   const other=f.prepare(message(1,'unrelated'));other.mime2DecodedSubject='Citation notification';other.folder=items[0].folder;
+   live=key=>key===1?other:items.find(item=>item.messageKey===key);row.shift();
+  }else if(change==='left the row')row.shift();
+  await f.reader.open(items[3]);
+  assert.equal(f.browsers.length===shown,change===null,change || 'the same viewers are used again');
+  assert.deepEqual(keys(),change?[2,3,4]:[1,2,3,4],change || 'unchanged');
+  f.reader.close();
+ }
+});
