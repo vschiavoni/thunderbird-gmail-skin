@@ -24,7 +24,7 @@ an account.
 | Question | Answer |
 | --- | --- |
 | Does it work with existing accounts? | Yes. It uses accounts configured in the mail client. |
-| Are its labels Gmail server labels? | No. They are native client tags; optional Gmail import copies custom label names only. |
+| Are its labels Gmail server labels? | No. They are native client tags. An option can show Gmail's own labels beside them and change them from the same menus; optional Gmail import copies custom label names only. |
 | Is the conversation reader required? | No. The reader and in-window writing are optional experimental features. |
 | Does snooze run with the client closed? | No. Its local scheduler catches up after the client reopens online. |
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add an option to show the labels of Gmail accounts beside Thunder-G labels, in the message list, in conversations and in the sidebar. A label with the same name in both appears once and lists the messages of both. Adding, removing or creating a label on a Gmail message also changes it in Gmail, with Undo; renaming or removing it in the sidebar does too. Labels set before can be copied to Gmail, and labels or colors synced on request. Colors, and labels that Gmail hides from mail programs, can be synced with it. Off by default.
+- Hide the folders of Gmail labels in the account list, since the labels are already listed, with an option to show them. Gather everything about labels in one settings section, with pictures of the choices; label backup and Gmail import move there from Import/Export.
+- Mark emails that are still in the inbox when they are listed elsewhere, as Gmail does: in labels, searches and All Mail. A settings choice with pictures turns it off.
+- Show only the matching settings when searching in the settings, with the words highlighted and names first, instead of whole sections.
+- Find Gmail labels with `label:` when that option is on, and open one exact label with `label:/path`.
+- Apply labels chosen with `L` in the message list to every message of a row that groups several, and show a dash instead of a tick when only some of them have the label. The label button of an open conversation now covers the whole conversation too, like `L`.
+- Show separate emails with the same sender and subject in one row as Gmail does: each within twelve hours of an earlier one, also when other emails stand between them. Emails further apart keep their own row. The row shows the labels of all its emails, and deleting, moving or archiving it covers them all.
+- Fix advanced searches that found nothing after Thunder-G was updated or reloaded until Thunderbird was restarted.
+
 ## 0.38.0
 
 - Speed up label application and display updated Inbox label chips immediately, reusing bounded Sent metadata and coalescing conversation refreshes.

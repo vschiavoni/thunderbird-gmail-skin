@@ -36,10 +36,13 @@ function labelMatchesQuery(name, query) {
 function labelAssignmentState(tag, messages) {
   const count = messages.filter(message => {
     const keys = (message.getStringProperty('keywords') || '').split(/\s+/);
-    return keys.includes(tag.key) || (message.label && tag.key === `$label${message.label}`);
+    return keys.includes(tag.key) || (message.label && tag.key === `$label${message.label}`) ||
+      (typeof hasGmailLabel==='function' && hasGmailLabel(message,tag));
   }).length;
-  return {checked: messages.length > 0 && count === messages.length,
-    mixed: count > 0 && count < messages.length};
+  // Tagged everywhere, but not yet a label in Gmail: selecting it finishes the job.
+  const ready = typeof labelInPlace!=='function' || messages.every(message=>labelInPlace(message,tag));
+  return {checked: messages.length > 0 && count === messages.length && ready,
+    mixed: count > 0 && (count < messages.length || !ready)};
 }
 
 // Conversations includes messages from Sent/Archive that are absent from gDBView.
@@ -126,6 +129,26 @@ function conversationLabelScope(messages,folders=null,{requireReferences=false}=
         try{const candidate=folder.msgDatabase?.getMsgHdrForMessageID(id);if(candidate && normalize(candidate.messageId)===id)remember(candidate);}catch(_){/* Offline/unavailable summary. */}
       }
     }
+  }
+  return [...found.values()];
+}
+
+// One list row can stand for separate messages that share sender and subject. Labels
+// must read and change all of them, as the row and the opened conversation show.
+function listRowMessages(win,selected){
+  const view=win.gDBView;
+  if(typeof consecutiveConversationRows!=='function' || !view?.findIndexOfMsgHdr)return selected;
+  const rowOf=header=>view.findIndexOfMsgHdr(header,false);
+  // An expanded thread is a row of its own.
+  const expanded=index=>!!view.isContainer?.(index) && !!view.isContainerOpen?.(index);
+  const found=new Map(),seen=new Map();
+  const remember=header=>{const key=mailActionKey(header);if(!found.has(key))found.set(key,header);};
+  for(const header of selected)remember(header);
+  for(const header of selected){
+    const index=rowOf(header);
+    if(!(index>=0 && index<view.rowCount) || expanded(index))continue;
+    const folded=consecutiveConversationRows(view,header,index,MailServices.headerParser,seen).filter(other=>!expanded(rowOf(other)));
+    for(const other of [...folded,...independentRowMessages(win,folded)])remember(other);
   }
   return [...found.values()];
 }
@@ -234,19 +257,32 @@ function installConversationLabelCommands(win,activeMessage=()=>null) {
     const header=activeMessage() || (win.document?.documentURI==='about:message' && win.gMessage);
     return header?[header]:Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
   }
-  function replace(name,fn){if(typeof commands[name]!=='function')return;const original=commands[name];commands[name]=fn;saved.set(name,{original,fn});}
+  function replace(name,fn,owner=commands){if(typeof owner?.[name]!=='function')return;const original=owner[name];owner[name]=fn;saved.set(name,{owner,original,fn});}
   const editing=()=>typeof gmailComposerHasFocus==='function' && gmailComposerHasFocus(win);
   if(typeof commands._toggleMessageTagKey==='function'){
     const original=commands._toggleMessageTagKey;
-    replace('_toggleMessageTagKey',function(...args){if(!editing())return original.apply(this,args);});
+    replace('_toggleMessageTagKey',function(...args){
+      if(editing())return;
+      // Thunderbird only knows the tag: without this, the key could add a label but not remove it.
+      const tag=typeof hasGmailLabel==='function' && thunderGUnifiedLabels?MailServices.tags.getAllTags()[args[0]-1]:null,first=tag && selected()[0];
+      if(first && hasGmailLabel(first,tag))return applyMessageLabels(selected(),tag.key,false,win);
+      return original.apply(this,args);
+    });
   }
+  // Thunderbird's own key and menus archive any copy, also one that stands for a label.
+  const archive=commands._callbackCommands?.cmd_archive;
+  replace('cmd_archive',function(...args){
+    const messages=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
+    if(win.parent?.location?.href==='about:3pane' && win.parent!==win || withoutArchivedCopies(messages).length===messages.length)return archive.apply(this,args);
+    return archiveInboxSelection(win,messages);
+  },commands._callbackCommands);
   replace('_toggleMessageTag',(key,add)=>{if(!editing())return applyMessageLabels(selected(),key,add,win);});
   replace('_removeAllMessageTags',()=>{
     if(editing())return;
     const messages=selected();
     for(const tag of MailServices.tags.getAllTags())if(messages.some(header=>assignedTags(header,[tag]).length))applyMessageLabels(messages,tag.key,false,win);
   });
-  return {close(){for(const [name,{original,fn}] of saved)if(commands[name]===fn)commands[name]=original;saved.clear();}};
+  return {close(){for(const [name,{owner,original,fn}] of saved)if(owner[name]===fn)owner[name]=original;saved.clear();}};
 }
 
 // Conversation rendering deduplicates Message-IDs, but Inbox and Sent still
@@ -277,12 +313,17 @@ function conversationPhysicalMessages(messages,copyFolders=null) {
   }
   return [...physical.values()];
 }
+function withoutArchivedCopies(headers){
+  const service=typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+  return service?.archived?headers.filter(h=>!service.archived(h)):headers;
+}
 // A Thunder-G row may span multiple native threads. Dispatch explicit headers
 // so a later selection change cannot redirect the archive to a different row.
 function archiveInboxSelection(win,selected,opened=null,anchor=null){
   const inbox=h=>h.folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Inbox,false);
-  if(!selected.some(inbox))return false;
-  const selection=selected.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
+  const movable=withoutArchivedCopies(selected);
+  if(!selected.some(inbox) && movable.length===selected.length)return false;
+  const selection=movable.map(h=>({h,key:mailActionKey(h),id:h.messageId}));
   const resolved=opened?.length ? opened : resolveSelectedConversations(win,selected,anchor);
   return Promise.resolve(resolved).then(messages=>{
     if(win.closed)return;
@@ -304,6 +345,7 @@ function archiveInboxSelection(win,selected,opened=null,anchor=null){
         throw new Error(gmText('Could not complete the mail action.'));
       return live;
     });
+    if(!headers.length)return showConversationActionNotice(win,gmText('Already archived'));
     return runWithMailFeedback(win,'cmd_archive',headers,()=>archiveHeaders(win,headers));
   }).catch(error=>{
     if(!win.closed)showConversationActionNotice(win,String(error),null,'',null,true);
@@ -534,7 +576,16 @@ function applyConversationLabel(messages, key, add, win=null, refresh=null) {
 }
 
 function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResolved=false){
-  const physical = physicalResolved ? messages : conversationPhysicalMessages(messages);
+  const resolved = physicalResolved ? messages : conversationPhysicalMessages(messages);
+  const gmail = typeof gmailLabelEdit==='function' ? gmailLabelEdit(resolved,key,add) : null;
+  // Gmail messages get the label itself. A tag beside it would only be a second
+  // copy that Gmail never shows; one that exists already is removed with it.
+  let physical = gmail && add ? resolved.filter(header=>!gmail.covers(header)) : resolved;
+  if(gmail && !gmail.isTag){
+    if(!add)physical=[];
+    else if(physical.length)key=tagKeyForLabel(gmail.path);
+  }
+  const announce=()=>{if(win?.dispatchEvent && win.CustomEvent)win.dispatchEvent(new win.CustomEvent('gm-labels-written'));};
   function write(headers, adding) {
     const folders = new Map();
     for (const header of headers) {
@@ -547,9 +598,10 @@ function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResol
         else folder.removeKeywordsFromMessages(messages, key);
       }
     });
-    if(headers.length && win?.dispatchEvent && win.CustomEvent)win.dispatchEvent(new win.CustomEvent('gm-labels-written'));
+    if(headers.length)announce();
   }
   if (!win) {
+    if(gmail?.pending)gmail.start().catch(console.error);
     write(physical,add);
     if(!add)for(const header of physical)if(header.label && key===`$label${header.label}`)header.label=0;
     return;
@@ -564,20 +616,30 @@ function applyMessageLabels(messages,key,add,win=null,refresh=null,physicalResol
   }
   write(changed,add);
   for (const [header] of legacy) header.label=0;
-  if (!changed.length && !legacy.length) return;
-  const name = MailServices.tags.getAllTags().find(tag=>tag.key===key)?.tag || key;
+  if (!changed.length && !legacy.length && !gmail?.pending) return;
+  if(gmail?.pending){
+    gmail.start().catch(error=>{
+      console.error(error);refresh?.();
+      showConversationActionNotice(win,error.message,null,'',null,true);
+    });
+    announce();
+  }
+  const name = MailServices.tags.getAllTags().find(tag=>tag.key===key)?.tag || gmail?.path || key;
   showConversationLabelNotice(win,name,add,()=>{
     write(changed,!add);
     for (const [header,label] of legacy) header.label=label;
+    const undone=gmail?.pending ? gmail.undo() : null;
+    if(undone)announce();
     refresh?.();
+    return undone;
   });
 }
 
-function adjacentMessageIndex(view, index, direction) {
+function adjacentMessageIndex(view, index, direction, inside = () => false) {
   for (let next = index + direction; next >= 0 && next < view.rowCount; next += direction) {
     try {
       // Group headers do not represent messages.
-      if (!(view.getFlagsAt(next) & 0x20000000) && view.getMsgHdrAt(next)) return next;
+      if (!(view.getFlagsAt(next) & 0x20000000) && view.getMsgHdrAt(next) && !inside(next)) return next;
     } catch (_) { /* Skip invalid view rows. */ }
   }
   return -1;
@@ -760,6 +822,7 @@ function installReadingMode(win) {
     return true;
   }
   function dispatchMail(name,arg){
+    if(['cmd_deleteMessage','cmd_moveMessage','cmd_markAsJunk','cmd_markAsNotJunk'].includes(name) && typeof selectRowsInside==='function')selectRowsInside(win,tree);
     const selected=Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []);
     if(name==='cmd_archive' && archiveInboxSelection(win,selected,
       active && useIndependent ? independent?.getMessages() : null))return;
@@ -955,7 +1018,7 @@ function installReadingMode(win) {
   }
   picker.append(heading, scopeNote, searchBox, tagList, empty, footer); tagPopup.append(picker);
   let pickerMessages = [], pickerSelection = [], pickerTags = [], pickerOpen = false, returnFocus = null;
-  let pickerConversation = null, pickerMessage = null;
+  let pickerConversation = null;
   const pendingLabels=new Map();
   const pickerOptions=new Map();
   function conversationDocument() {
@@ -976,24 +1039,26 @@ function installReadingMode(win) {
     } catch (_) { return null; }
   }
   function applyPickerLabel(key, add, messages=pickerMessages) {
-    if(pickerMessage){
-      applyMessageLabels([pickerMessage],key,add,win,()=>independent.refresh());
-      independent.refresh();
-    }else if (pickerConversation) {
+    if (pickerConversation) {
       applyConversationLabel(pickerMessages, key, add, win, () => independent?.refresh?.());
       independent?.refresh?.();
     }
     else applyConversationLabel(messages, key, add, win);
   }
+  const pickerLabels=()=>typeof labelDefinitions==='function'?labelDefinitions():MailServices.tags.getAllTags();
   function sameSelection() {
     const selected = win.gDBView?.getSelectedMsgHdrs() || [];
     // A sent draft can disappear from the list or leave a successor selected.
     // The active reader’s validated native scope, not that stale row, is authoritative.
-    if(pickerMessage)return conversationDocument()===independent && sameLabelMessages([independent.getActiveMessage()].filter(Boolean),[pickerMessage]);
     if(pickerConversation && pickerConversation===independent)return conversationDocument()===independent && sameLabelMessages(independent.getMessages(),pickerMessages);
     if (!sameLabelMessages(Array.from(selected), pickerSelection)) return false;
     return !pickerConversation || (conversationDocument() === pickerConversation &&
       sameLabelMessages(resolveConversation(pickerConversation), pickerMessages));
+  }
+  function showLabelState(checkbox,tag){
+    const state=labelAssignmentState(tag,pickerMessages),pending=pendingLabels.has(tag.key);
+    checkbox.checked=pending?pendingLabels.get(tag.key):state.checked;
+    checkbox.indeterminate=!pending && state.mixed;
   }
   function renderTags() {
     pickerOptions.clear();
@@ -1003,8 +1068,7 @@ function installReadingMode(win) {
       const checkbox = doc.createElement('input'); checkbox.type = 'checkbox';
       pickerOptions.set(checkbox,tag.key);
       if(pickerOptions.size===1)row.setAttribute('data-gm-first-label','true');
-      const state = labelAssignmentState(tag, pickerMessages);
-      checkbox.checked = pendingLabels.has(tag.key)?pendingLabels.get(tag.key):state.checked; checkbox.indeterminate = !pendingLabels.has(tag.key) && state.mixed;
+      showLabelState(checkbox,tag);
       checkbox.setAttribute('aria-label', tag.tag);
       const name = doc.createElement('span'); name.textContent = tag.tag;
       row.title=tag.tag;
@@ -1017,7 +1081,7 @@ function installReadingMode(win) {
     }
     empty.hidden = tagList.childElementCount > 0;
   }
-  function showLabels(anchor,single=false) {
+  function showLabels(anchor) {
     pendingLabels.clear();
     if(!active)syncBulk();
     anchor=labelPickerAnchor(doc,toolbar,labelsButton,anchor);
@@ -1025,14 +1089,13 @@ function installReadingMode(win) {
     if (!messages.length && !(active && useIndependent)) return;
     pickerSelection = Array.from(messages);
     pickerConversation = conversationDocument();
-    pickerMessage=single && pickerConversation && pickerConversation===independent ? independent.getActiveMessage?.() : null;
-    pickerMessages = pickerMessage ? [pickerMessage] : pickerConversation ? resolveConversation(pickerConversation) : pickerSelection;
+    pickerMessages = pickerConversation ? resolveConversation(pickerConversation) : listRowMessages(win,pickerSelection);
     if (pickerConversation && pickerConversation!==independent && pickerMessages && !pickerSelection.every(selected =>
       pickerMessages.some(message => message.messageKey === selected.messageKey && message.folder.URI === selected.folder?.URI))) pickerMessages = null;
     const count = pickerMessages?.length;
     gmBindValue(heading, "textContent", () => gmText("Label as:"));
     scopeNote.hidden = true;
-    gmBindAttribute(tagPopup, 'aria-label', () => pickerConversation && !pickerMessage
+    gmBindAttribute(tagPopup, 'aria-label', () => pickerConversation
       ? gmText("Label as — entire conversation, $1 messages, includes sent replies", count ?? 'loading')
       : gmText("Label as — $1 selected messages", count));
     if (!pickerMessages) {
@@ -1042,14 +1105,14 @@ function installReadingMode(win) {
       tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false); return;
     }
     search.disabled = false; gmBindValue(empty, "textContent", () => gmText("No matching labels"));
-    pickerTags = MailServices.tags.getAllTags();
+    pickerTags = pickerLabels();
     returnFocus = doc.activeElement; search.value = ''; renderTags();
     tagPopup.openPopup(anchor, 'after_start', 0, 0, false, false);
   }
   function sentLabelScopeReady(){
     if(closed || !pickerOpen || !active || !useIndependent || pickerConversation!==independent || pickerMessages.length)return;
     const messages=independent?.getMessages();if(!messages?.length)return;
-    pickerMessages=messages;pickerTags=MailServices.tags.getAllTags();search.disabled=false;
+    pickerMessages=messages;pickerTags=pickerLabels();search.disabled=false;
     gmBindValue(empty,'textContent',()=>gmText('No matching labels'));renderTags();search.focus();
   }
   win.addEventListener('gm-conversation-messages-changed',sentLabelScopeReady);
@@ -1082,7 +1145,7 @@ function installReadingMode(win) {
   }
   function renderParents(){
     const previous=parent.value,query=parentSearch.value.trim().normalize('NFC').toLocaleLowerCase();
-    const matches=nestedLabelRows(MailServices.tags.getAllTags()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
+    const matches=nestedLabelRows(pickerLabels()).filter(entry=>entry.path.normalize('NFC').toLocaleLowerCase().includes(query));
     parent.replaceChildren();
     const placeholder=doc.createElement('option');placeholder.value='';placeholder.disabled=true;
     gmBindValue(placeholder,'textContent',()=>gmText(matches.length?'Choose a parent label':'No matching labels'));parent.append(placeholder);
@@ -1104,7 +1167,7 @@ function installReadingMode(win) {
     event.preventDefault();
     if(applyNewLabel && !sameSelection()){error.hidden=false;gmBindValue(error, "textContent", () => gmText("Message selection changed. Close this panel and try again."));return;}
     try {
-      const path=nestedLabelName(newName.value,nest.checked?parent.value:'',MailServices.tags.getAllTags());
+      const path=nestedLabelName(newName.value,nest.checked?parent.value:'',MailServices.tags.getAllTags(),pickerLabels());
       MailServices.tags.addTag(path,'','');
       if(applyNewLabel)applyPickerLabel(MailServices.tags.getKeyForTag(path),true);
       createPopup.hidePopup();
@@ -1112,7 +1175,7 @@ function installReadingMode(win) {
   });
   function createSidebarLabel(event){event.preventDefault();showNewLabel(event.detail.anchor,false);}
   win.addEventListener('gm-create-sidebar-label',createSidebarLabel);
-  const labelsButton = materialAction(gmText("Labels… (L)"), 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z', anchor=>showLabels(anchor,true));
+  const labelsButton = materialAction(gmText("Labels… (L)"), 'M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H160Zm0-80h440l180-240-180-240H160v480Zm220-240Z', showLabels);
   search.addEventListener('input', renderTags);
   tagPopup.addEventListener('popupshown', () => {
     pickerOpen = true; search.focus();
@@ -1137,9 +1200,19 @@ function installReadingMode(win) {
     const job={selection};
     // Capture failures so background preparation cannot reject unhandled;
     // Apply reports them through the existing error UI.
-    job.promise=listLabelMessages(selection,folders,win,cancelled,labelLookups)
+    job.promise=listLabelMessages(pickerMessages,folders,win,cancelled,labelLookups)
       .then(messages=>({messages}),error=>({error}));
-    pickerResolution=job;return job;
+    pickerResolution=job;
+    // Sent replies count too: a tick must mean the whole conversation.
+    job.promise.then(({messages})=>{
+      if(!messages || cancelled() || pickerResolution!==job)return;
+      pickerMessages=messages;
+      for(const [checkbox,key] of pickerOptions){
+        const tag=pickerTags.find(item=>item.key===key);
+        if(tag)showLabelState(checkbox,tag);
+      }
+    });
+    return job;
   }
   async function confirmPickerLabels(){
       if(!sameSelection()){tagPopup.hidePopup();return;}
@@ -1159,8 +1232,8 @@ function installReadingMode(win) {
           messages=result.messages;
         }
         // Resolve membership and exact physical copies once, not once per
-        // checked label. Keep single-message Tag scoped to that message.
-        const scope=pickerMessage ? [pickerMessage] : conversationLabelScope(messages);
+        // checked label.
+        const scope=conversationLabelScope(messages);
         const physical= pendingLabels.size ? conversationPhysicalMessages(scope) : [];
         runLabelUpdates(()=>{
           for(const [key,add] of pendingLabels){
@@ -1223,13 +1296,19 @@ function installReadingMode(win) {
     for(const row of doc.querySelectorAll?.('#threadTree tr.table-layout, #threadTree tr.card-layout') || [])
       row.setAttribute('data-gm-keyboard-cursor',String(keyboardCursor!=null && keyboardCursor.view===win.gDBView && row.index===keyboardCursor.index));
   }
+  // Rows shown inside another one are not stops of their own.
+  function insideAnotherRow(view){
+    const seen=new Map(),folded=new Set(Array.from(tree.querySelectorAll?.('[data-gm-folded-member]') || [],row=>row.index));
+    return index=>folded.has(index) || (typeof isRepeatedMailInside==='function' && !win.gViewWrapper?.showGroupedBySort &&
+      isRepeatedMailInside(view,index,MailServices.headerParser,seen));
+  }
   function cursorIndex(view){
     if(keyboardCursor!=null && view!=null && keyboardCursor.view===view && keyboardCursor.index>=0 && keyboardCursor.index<view.rowCount)
       return keyboardCursor.index;
     return tree.currentIndex>=0?tree.currentIndex:tree.selectedIndex>=0?tree.selectedIndex:0;
   }
   function moveKeyboardCursor(view,direction){
-    const next=adjacentMessageIndex(view,cursorIndex(view),direction);
+    const next=adjacentMessageIndex(view,cursorIndex(view),direction,insideAnotherRow(view));
     if(next<0)return;
     keyboardCursor={view,index:next};tree._gmKeyboardCursor=keyboardCursor;
     tree.scrollToIndex?.(next);syncKeyboardCursor();
@@ -1447,7 +1526,7 @@ function installReadingMode(win) {
   function navigate(direction) {
     const current = messageViewIndex(win.gDBView, previous?.message, previous?.index);
     if (current < 0) { previousButton.disabled = nextButton.disabled = true; return; }
-    const index = adjacentMessageIndex(win.gDBView, current, direction);
+    const index = adjacentMessageIndex(win.gDBView, current, direction, insideAnotherRow(win.gDBView));
     if (index < 0) return;
     tree.selectedIndex = index;
     tree.scrollToIndex?.(index);
@@ -1616,8 +1695,9 @@ function installReadingMode(win) {
     printButton.hidden = false;
     gmBindValue(printButton, "title", () => useIndependent ? gmText("Print message") : gmText("Print conversation"));
     gmBindAttribute(printButton,'aria-label',()=>printButton.title);
-    previousButton.disabled = adjacentMessageIndex(win.gDBView, row.index, -1) < 0;
-    nextButton.disabled = adjacentMessageIndex(win.gDBView, row.index, 1) < 0;
+    const inside = insideAnotherRow(win.gDBView);
+    previousButton.disabled = adjacentMessageIndex(win.gDBView, row.index, -1, inside) < 0;
+    nextButton.disabled = adjacentMessageIndex(win.gDBView, row.index, 1, inside) < 0;
     layout.classList.add('gm-reading');
     // A single click must both reveal the pane and display the selected mail.
     // Do not rely only on a splitter expansion event to refresh the reader.
@@ -1702,9 +1782,10 @@ function installReadingMode(win) {
     msgsMoveCopyCompleted(move, messages, destination) {
       const archiveFlag=Ci.nsMsgFolderFlags?.Archive;
       const pending=pendingMailActions.get(win);
-      const confirmed=move && confirmMailMove(win,messages);
-      if(pending && !confirmed)pending.before=null;
-      if(move && !confirmed && !pending && messages?.length && archiveFlag!=null &&
+      const label=move && typeof thunderGUnifiedLabels!=='undefined' && thunderGUnifiedLabels?.writer?.removed(messages);
+      const confirmed=move && !label && confirmMailMove(win,messages);
+      if(pending && !confirmed && !label)pending.before=null;
+      if(move && !label && !confirmed && !pending && messages?.length && archiveFlag!=null &&
           destination?.isSpecialFolder?.(archiveFlag,true) &&
           messages.some(message=>message.folder?.URI===win.gFolder?.URI)){
         showConversationActionNotice(win,messages.length===1?gmText("Message archived"):gmText("$1 messages archived",messages.length));

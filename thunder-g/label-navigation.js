@@ -1,13 +1,17 @@
-/* Resolve the stable native key, never Gmail's lossy slash-to-hyphen query syntax. */
-function openNativeLabelView(source,key,mail=MailServices,smart=null) {
-  const tag=mail.tags.getAllTags().find(tag=>tag.key===key);
-  if(!tag)throw new Error(gmText("This label no longer exists."));
+function labelViewPane(source) {
   const main=source.browsingContext?.topChromeWindow || source;
   const tabmail=main.document.getElementById('tabmail');
   if(!tabmail)throw new Error(gmText("The mail window is unavailable."));
   let pane=tabmail.currentAbout3Pane;
   if(!pane){const tab=tabmail.tabInfo.find(tab=>tab.chromeBrowser?.contentWindow?.document?.documentURI==='about:3pane');if(tab){tabmail.switchToTab(tab);pane=tab.chromeBrowser.contentWindow;}}
   if(!pane)throw new Error(gmText("Open a mail tab first."));
+  return {main,pane};
+}
+/* Resolve the stable native key, never Gmail's lossy slash-to-hyphen query syntax. */
+function openNativeLabelView(source,key,mail=MailServices,smart=null) {
+  const tag=mail.tags.getAllTags().find(tag=>tag.key===key);
+  if(!tag)throw new Error(gmText("This label no longer exists."));
+  const {pane}=labelViewPane(source);
   smart ||= ChromeUtils.importESModule('resource:///modules/SmartMailboxUtils.sys.mjs').SmartMailboxUtils;
   if(!pane.folderPane.activeModes.includes('tags'))pane.folderPane.activeModes=[...pane.folderPane.activeModes,'tags'];
   const folder=smart.getSmartMailbox().getTagFolder(tag);

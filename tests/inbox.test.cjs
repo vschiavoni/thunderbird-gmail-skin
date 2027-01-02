@@ -1604,7 +1604,7 @@ test('a structural rebuild fills new visible rows in the same frame before paint
  assert.equal(painted,1,'visible row content exists before the rebuild frame paints');assert.equal(frames.size,0,'no second-frame fill is left pending');close();
 });
 
-test('three consecutive HotCRP notifications paint one sender and a count of three',()=>{
+test('HotCRP notifications paint one sender and a count, also with another row between them',()=>{
   let draw;
   const headers=['HotCRP','HotCRP','HotCRP','Someone','HotCRP'].map(author=>({
     author:author+'@example.org',mime2DecodedSubject:'Update #595',folder:{URI:'inbox'}
@@ -1616,25 +1616,63 @@ test('three consecutive HotCRP notifications paint one sender and a count of thr
       querySelector:selector=>selector==='.gm-thread-count'?badge:sender,get badge(){return badge;}};
   });
   const tree={querySelectorAll:()=>rows,addEventListener(){},removeEventListener(){}};
-  const win={document:{createElement:()=>({remove(){}})},gDBView:{getMsgHdrAt:i=>headers[i]},
+  const win={document:{createElement:()=>({remove(){}})},gDBView:{rowCount:headers.length,getMsgHdrAt:i=>headers[i]},
     requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class {observe(){} disconnect(){}}};
   const saved=scope.MailServices;
   scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
   try{
     const controller=scope.installConsecutiveInboxRows(win,tree);
     controller.schedule();draw();
-    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,false]);
-    assert.equal(rows[0].badge.textContent,'3');
+    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,true]);
+    assert.equal(rows[0].badge.textContent,'4');
     headers[0].mime2DecodedSubject='Re: Update #595';
     win.gDBView.getThreadContainingIndex=i=>({numChildren:i===1?2:1,getChildHdrAt:n=>({messageKey:n})});
     controller.schedule();draw();
-    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,false]);
-    assert.equal(rows[0].badge.textContent,'4','folded roots include their native thread children');
+    assert.deepEqual(rows.map(r=>r.folded),[false,true,true,false,true]);
+    assert.equal(rows[0].badge.textContent,'5','folded roots include their native thread children');
     headers[1].mime2DecodedSubject='Different notification';
     controller.schedule();draw();
-    assert.deepEqual(rows.map(r=>r.folded),[false,false,false,false,false]);
+    assert.deepEqual(rows.map(r=>r.folded),[false,false,true,false,true]);
   }finally{scope.MailServices=saved;}
 });
+
+test('the newest row stands for the group, with the emails of rows that are not drawn',()=>{
+  let draw;
+  const headers=[20,19,15,12,-9].map((hours,i)=>({messageKey:i,messageId:'id'+i,author:(i%2?'news':'shop')+'@example.org',
+    mime2DecodedSubject:i%2?'News '+i:'Your receipt',dateInSeconds:1e6+hours*3600,folder:{URI:'inbox'}}));
+  const rows=headers.map((_,index)=>{
+    let badge;
+    const sender={append(node){badge=node;node.parentNode=sender;node.remove=()=>{badge=null;};}};
+    return {index,dataset:{},removeAttribute(){},hasAttribute:()=>false,toggleAttribute(_,value){this.folded=value;},
+      querySelector:selector=>selector==='.gm-thread-count'?badge:sender,get badge(){return badge;}};
+  });
+  let drawn=rows.slice();
+  const relabelled=[];
+  const tree={dispatchEvent:event=>relabelled.push([event.detail.index,...(event.detail._gmRowsInside?.rows || []).map(item=>item.index)].join()),querySelectorAll:()=>drawn,addEventListener(){},removeEventListener(){}};
+  const view={rowCount:headers.length,getMsgHdrAt:i=>headers[i]};
+  const win={CustomEvent:class{constructor(name,init){this.name=name;this.detail=init?.detail;}},document:{createElement:()=>({})},gDBView:view,requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class {observe(){} disconnect(){}}};
+  const saved=scope.MailServices;
+  scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
+  try{
+    const controller=scope.installConsecutiveInboxRows(win,tree),paint=()=>{controller.schedule();draw();};
+    paint();
+    assert.deepEqual(rows.map(r=>r.folded),[false,false,true,false,false]);
+    assert.equal(rows[0].badge.textContent,'2');
+    assert.deepEqual(relabelled,['0,2'],'the visible row also shows the labels of the hidden one');
+    drawn=[rows[0]];delete rows[0].dataset.gmRunCount;paint();
+    assert.equal(rows[0].badge.textContent,'2','the other row is further down the list');
+    drawn=[rows[2],rows[3]];rows[2].folded=false;paint();
+    assert.equal(rows[2].folded,true,'its conversation is the row further up');
+    headers.reverse();drawn=rows;paint();
+    assert.deepEqual(rows.map(r=>r.folded),[false,false,true,false,false],'oldest first: the newest row stays');
+    assert.equal(rows[4].badge.textContent,'2');
+    win.gViewWrapper={showGroupedBySort:true};paint();
+    assert.ok(rows.every(r=>!r.folded));
+    assert.equal(relabelled.at(-1),'4','and drops them when the rows are apart again');
+    controller.close();
+  }finally{scope.MailServices=saved;}
+});
+
 
 function preparationFixture(){
  const local=require('./localization-context.cjs').createContext({});
@@ -1868,7 +1906,7 @@ test('two folded notifications keep their count after individual lookups and sel
       querySelector:selector=>selector==='.gm-thread-count'?badge:sender,get badge(){return badge;}};
   });
   const tree={querySelectorAll:()=>rows,addEventListener(){},removeEventListener(){}};
-  const win={document:{createElement:()=>({})},gDBView:{getMsgHdrAt:i=>headers[i]},
+  const win={document:{createElement:()=>({})},gDBView:{rowCount:2,getMsgHdrAt:i=>headers[i]},
     requestAnimationFrame(fn){draw=fn;return 1;},MutationObserver:class {observe(){} disconnect(){}}};
   const saved=scope.MailServices;
   scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};

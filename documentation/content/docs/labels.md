@@ -6,7 +6,7 @@ description: "Use native Thunderbird tags as nested labels in Thunder-G. Underst
 # Labels  ![](resources/microelements/labels.svg)
 
 To move labels and their email assignments to another Thunderbird setup, use
-**Preferences → Import/Export → Export labels and assignments**. After downloading the
+**Preferences → Labels → Export labels and assignments**. After downloading the
 same mail on the new computer, preview and restore the saved file. See the
 [label backup guide](label-backup.md) for matching rules and missing messages.
 

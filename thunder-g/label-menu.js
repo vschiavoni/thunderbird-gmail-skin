@@ -341,7 +341,7 @@ function installSidebarLabelMenu(win,service,prefs) {
     }
     separator();button(bulk?gmText("Edit selected labels…"):gmText("Edit"),()=>bulk?bulkEditor():editor(false));if(bulk)return;button(gmText("Remove label"),()=>{
       const item=tag();
-      if(!Services.prompt.confirm(win.top,gmText("Remove label"),gmText("Remove “$1”? Emails and sublabels will be kept.", item.tag)))return;
+      if(!Services.prompt.confirm(win.top,gmText("Remove label"),service.inGmail?.(item)?gmText("Remove “$1”, also in Gmail? Emails will be kept.", item.tag):gmText("Remove “$1”? Emails and sublabels will be kept.", item.tag)))return;
       const custom = savedLabelColors(prefs);
       if (custom.length) prefs.setStringPref(CUSTOM_LABEL_COLORS, JSON.stringify(custom));
       service.deleteKey(currentKey);prefs.clearUserPref(LABEL_TEXT_PREF + currentKey);panel.hidePopup();

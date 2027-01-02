@@ -397,8 +397,20 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       }
     }
     const searchViews=new Map();
-    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
-    const contextMenus = new Map();
+    let messagesPerPage = 0, independentReader = false, threadGuides = true, threadExpandArrows=false, personalIndicators=false, gmailLabelIcons=false, unifiedLabelRuntime=null, gmailLabelFolders=false, inboxLabel=true, labelColorRuntime=null, gmailFolderIcons=true, gmailContextMenu=true, showNewMessageSymbol=false, coloredStars=null,previewTrimming=null;
+    const tagDefinitionObserver={observe(){labelColorRuntime?.changed();}};
+    function closeLabelColors(){
+      if(!labelColorRuntime)return;
+      Services.prefs.removeObserver('mailnews.tags.',tagDefinitionObserver);
+      labelColorRuntime.close();if(thunderGLabelColorSync===labelColorRuntime)thunderGLabelColorSync=null;labelColorRuntime=null;
+    }
+    function startLabelColors(){
+      closeLabelColors();
+      if(!unifiedLabelRuntime)return;
+      thunderGLabelColorSync=labelColorRuntime=createGmailColorSync(unifiedLabelRuntime);
+      Services.prefs.addObserver('mailnews.tags.',tagDefinitionObserver);labelColorRuntime.changed();
+    }
+    const contextMenus = new Map(), labelFolders = new Set();
     const readers = new Map();
     const tagMenus=new Map();
     const pagedDocuments = new Map(), zoomWindows = new Map();
@@ -586,9 +598,10 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       const folderSize=folderSizes.attach(doc.defaultView);
       loadSkin(doc.defaultView);
       doc.documentElement.toggleAttribute("data-gm-hide-column-headers", !showColumnHeaders);
-      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs);
+      const labels = installInlineLabels(doc.defaultView, MailServices, Services.prefs, () => inboxLabel);
       const folderIcons = installGmailFolderIcons(doc.defaultView, MailServices);
       const nestedLabels = installNestedLabelSidebar(doc.defaultView);
+      const hiddenFolders = installGmailLabelFolders(doc.defaultView,()=>gmailLabelFolders);labelFolders.add(hiddenFolders);
       doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);
       doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);
       doc.documentElement.toggleAttribute("data-gm-new-message-symbol",showNewMessageSymbol);
@@ -631,7 +644,7 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
         doc.documentElement.removeAttribute("data-gm-label-icons");
         doc.documentElement.removeAttribute("data-gm-folder-icons");
         doc.documentElement.removeAttribute("data-gm-new-message-symbol");
-        nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
+        labelFolders.delete(hiddenFolders);hiddenFolders.close();nestedLabels.close(); folderIcons.close(); conversationBrowser.close(); inbox.close(); dates.close(); reader.close(); composeMenu.close(); labels.close();
       }});
     };
     const scan = doc => {
@@ -724,6 +737,8 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       // old background may shut down after its replacement has already started.
       snoozeRuntime?.close();
       if (thunderGSnooze === snoozeRuntime) thunderGSnooze=null;
+      closeLabelColors();
+      if(unifiedLabelRuntime){thunderGLabelCopier?.close();thunderGLabelCopier=null;unifiedLabelRuntime.close();if(thunderGUnifiedLabels===unifiedLabelRuntime)thunderGUnifiedLabels=null;unifiedLabelRuntime=null;}
       gmailImporter?.close(); gmailImporter=null;
       labelBackupController?.close();labelBackupController=null;
       conversationLabelInheritance?.close();conversationLabelInheritance=null;
@@ -835,6 +850,42 @@ var inlineLabels = class extends ExtensionCommon.ExtensionAPI {
       },
       async setPreviewTrimming(value){previewTrimming=value;for(const controller of documents.values())controller.setPreviewTrimming?.(value);},
       async setColoredStars(value){coloredStars=value;for(const controller of documents.values())controller.setColoredStars?.(value);},
+      async setUnifiedLabels(enabled){
+        if(closed || (enabled===true)===Boolean(unifiedLabelRuntime))return;
+        unifiedLabelRuntime?.close();
+        unifiedLabelRuntime=enabled===true?createUnifiedLabelService(MailServices,{open:(main,pane,query)=>gmailSearchWindows.get(main)?.openLabel(query,pane)===true}):null;
+        if(unifiedLabelRuntime)unifiedLabelRuntime.writer=createGmailLabelWriter(unifiedLabelRuntime);
+        thunderGLabelCopier?.close();thunderGLabelCopier=unifiedLabelRuntime?createGmailLabelCopier(unifiedLabelRuntime):null;
+        thunderGUnifiedLabels=unifiedLabelRuntime;
+        const redraw=()=>{
+          for(const doc of documents.keys())doc.defaultView?.dispatchEvent(new doc.defaultView.CustomEvent('gm-labels-written'));
+          for(const reader of readers.values())reader.refreshLabels?.();
+        };
+        unifiedLabelRuntime?.subscribe(redraw);redraw();
+        startLabelColors();
+      },
+      async setGmailLabelFolders(enabled){gmailLabelFolders=enabled===true;for(const folders of labelFolders)folders.refresh();},
+      // Labels that exist only as Thunderbird tags on Gmail messages.
+      async missingGmailLabels(){
+        for(let wait=0;!thunderGLabelCopier && wait<30;wait++)await new Promise(resolve=>setTimeout(resolve,100));
+        await thunderGLabelColorSync?.settled();// Before Gmail has answered, labels can look missing.
+        return JSON.stringify(thunderGLabelCopier?await thunderGLabelCopier.scan():[]);
+      },
+      async copyGmailLabel(account,label){
+        if(!thunderGLabelCopier)throw new Error(gmText("Gmail did not accept the label change."));
+        return JSON.stringify(await thunderGLabelCopier.copy(account,label));
+      },
+      async gmailSyncState(){return JSON.stringify(thunderGLabelColorSync?.state() || []);},
+      // Part: labels, colors or all.
+      async syncGmailLabelColors(part='all'){
+        // The background may still be applying the option that was just turned on.
+        for(let wait=0;!thunderGLabelColorSync && wait<30;wait++)await new Promise(resolve=>setTimeout(resolve,100));
+        return JSON.stringify(thunderGLabelColorSync?await thunderGLabelColorSync.sync({interactive:true,part}):[]);
+      },
+      async setInboxLabel(enabled){
+        inboxLabel=enabled!==false;
+        for(const doc of documents.keys())doc.defaultView?.dispatchEvent(new doc.defaultView.CustomEvent('gm-labels-written'));
+      },
       async setGmailLabelIcons(enabled){gmailLabelIcons=enabled===true;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-label-icons",gmailLabelIcons);},
       async setGmailFolderIcons(enabled){gmailFolderIcons=enabled!==false;for(const doc of documents.keys())doc.documentElement.toggleAttribute("data-gm-folder-icons",gmailFolderIcons);},
       async setGmailContextMenu(enabled){gmailContextMenu=enabled!==false;for(const menu of contextMenus.values())menu.refresh?.();},

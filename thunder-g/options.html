@@ -26,8 +26,8 @@
           <a href="#recommended"><span data-i18n="settings_general">General</span></a>
           <a id="appearance-nav" href="#appearance"><span data-i18n="settings_appearance">Appearance</span></a>
           <a href="#inbox"><span data-i18n="inbox_44caf74">Inbox</span></a>
+          <a href="#labels"><span data-i18n="settings_labels">Labels</span></a>
           <a href="#conversations"><span data-i18n="conversations_07c59b4">Conversations</span></a>
-          <a href="#import-export"><span data-i18n="import_export_title">Import/Export</span></a>
           <a href="#writing"><span data-i18n="writing_2dabb83">Writing</span></a>
           <a href="#sender-logos"><span data-i18n="sender_logos_f3c497a">Sender logos</span></a>
         </nav>
@@ -37,7 +37,8 @@
       <main>
         <div class="settings-search" role="search">
           <label for="settings-search" data-i18n="settings_search">Search settings</label>
-          <input id="settings-search" type="search" autocomplete="off" data-i18n-placeholder="settings_search_placeholder" placeholder="Search settings…" aria-controls="language recommended appearance inbox conversations import-export writing sender-logos">
+          <input id="settings-search" type="search" autocomplete="off" data-i18n-placeholder="settings_search_placeholder" placeholder="Search settings…" aria-controls="language recommended appearance inbox labels conversations writing sender-logos">
+          <p id="settings-search-count" role="status"></p>
           <p id="settings-no-results" role="status" hidden data-i18n="settings_no_results">No matching settings. Try another search.</p>
         </div>
         <section id="language" aria-labelledby="language-title">
@@ -87,7 +88,7 @@
         </section>
         <section id="inbox" aria-labelledby="inbox-title">
           <div class="section-heading"><h2 id="inbox-title"><span data-i18n="inbox_44caf74">Inbox</span></h2><p><span data-i18n="a_little_more_room_for_your_messages_c21d065">A little more room for your messages.</span></p></div>
-          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/search.md" target="_blank" rel="noopener noreferrer" data-i18n="search_guide">Search guide</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/labels.md" target="_blank" rel="noopener noreferrer" data-i18n="labels_guide">Working with labels</a></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/search.md" target="_blank" rel="noopener noreferrer" data-i18n="search_guide">Search guide</a></div>
           <details id="sidebar-settings"><summary>Sidebar options</summary><div class="details-content">
             <p>Folder modes, display controls and section order previously available from the sidebar menus.</p>
             <div id="sidebar-options"></div><div id="sidebar-mode-order"></div>
@@ -167,10 +168,6 @@
             <input class="switch" id="new-message-symbol" type="checkbox" role="switch">
           </div>
           <div class="setting-row">
-            <div class="setting-copy"><label for="gmail-label-icons">Use Gmail-style label icons</label><p>Filled label shapes in the Labels sidebar, using each label’s color.</p></div>
-            <input class="switch" id="gmail-label-icons" type="checkbox" role="switch">
-          </div>
-          <div class="setting-row">
             <div class="setting-copy"><label for="gmail-folder-icons">Use Gmail-style folder icons</label><p>Monochrome outlined Gmail Material icons for Inbox, Drafts, Sent, Spam, Trash, Snoozed, All Mail, and custom folders.</p></div>
             <input class="switch" id="gmail-folder-icons" type="checkbox" role="switch">
           </div>
@@ -222,6 +219,121 @@
           <p id="in-place-search-status" role="status"></p>
           </details>
           <details><summary><span data-i18n="about_your_existing_layout_5cd284f">About your existing layout</span></summary><div class="details-content"><p><span data-i18n="your_columns_density_and_interface_font_size_stay_na_9ade245">Your columns, density and interface font size stay native. Page totals include messages inside collapsed threads; scrolling follows visible rows.</span></p><p><span data-i18n="hiding_today_pane_applies_immediately_turning_it_off_0fc7cd6">Hiding Today Pane applies immediately. Turning it off restores Thunderbird’s existing visibility setting without changing calendar preferences.</span></p></div></details>
+        </section>
+
+        <section id="labels" aria-labelledby="labels-title">
+          <div class="section-heading"><h2 id="labels-title" data-i18n="settings_labels">Labels</h2><p data-i18n="settings_labels_help">Everything about your labels and those of your Gmail accounts.</p></div>
+          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/labels.md" target="_blank" rel="noopener noreferrer" data-i18n="labels_guide">Working with labels</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/label-backup.md" target="_blank" rel="noopener noreferrer" data-i18n="backup_guide">Back up and restore labels</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/gmail-import.md" target="_blank" rel="noopener noreferrer" data-i18n="gmail_guide">Gmail import guide</a></div>
+          <div class="setting-row">
+            <div class="setting-copy"><label for="unified-labels" data-i18n="unified_labels">Use Gmail labels</label><p id="unified-labels-help" data-i18n="unified_labels_help">Shows the labels of your Gmail accounts under Labels, once per name and with the same colors. What you change here changes in Gmail too. Thunder-G uses the Google sign-in Thunderbird already has for each account to exchange label names, colors and which emails have them, never the text of your emails.</p></div>
+            <input class="switch" id="unified-labels" type="checkbox" role="switch" aria-describedby="unified-labels-help">
+          </div>
+          <fieldset class="visual-picker" id="gmail-label-folders" aria-describedby="gmail-label-folders-help">
+            <legend data-i18n="gmail_label_folders">Where Gmail labels appear in the sidebar</legend>
+            <p id="gmail-label-folders-help" data-i18n="gmail_label_folders_help">As folders, Gmail sends only the labels with Show in IMAP turned on, so one account can show many and another none. No email is moved.</p>
+            <div class="visual-choices">
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="gmail-label-folders" value="off"> <span data-i18n="gmail_label_folders_off">Only under Labels</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_account">Your account</span><span class="mini-row"><svg class="mini-icon" aria-hidden="true"><use href="#mini-inbox"/></svg><span data-i18n="mini_inbox">Inbox</span></span><span class="mini-row"><svg class="mini-icon" aria-hidden="true"><use href="#mini-sent"/></svg><span data-i18n="mini_sent">Sent</span></span><span class="mini-head" data-i18n="mini_labels">Labels</span><span class="mini-row mini-label mini-blue"><span class="mini-label-icon"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg></span><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-label mini-green"><span class="mini-label-icon"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg></span><span data-i18n="mini_bills">Bills</span></span></span></label>
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="gmail-label-folders" value="on"> <span data-i18n="gmail_label_folders_on">Also as folders</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_account">Your account</span><span class="mini-row"><svg class="mini-icon" aria-hidden="true"><use href="#mini-inbox"/></svg><span data-i18n="mini_inbox">Inbox</span></span><span class="mini-row"><svg class="mini-icon" aria-hidden="true"><use href="#mini-sent"/></svg><span data-i18n="mini_sent">Sent</span></span><span class="mini-row mini-new mini-blue"><svg class="mini-icon" aria-hidden="true"><use href="#mini-folder"/></svg><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-new mini-green"><svg class="mini-icon" aria-hidden="true"><use href="#mini-folder"/></svg><span data-i18n="mini_bills">Bills</span></span><span class="mini-head" data-i18n="mini_labels">Labels</span><span class="mini-row mini-label mini-blue"><span class="mini-label-icon"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg></span><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-label mini-green"><span class="mini-label-icon"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg></span><span data-i18n="mini_bills">Bills</span></span></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="visual-picker" id="gmail-label-icons">
+            <legend data-i18n="gmail_label_icons">Label icons</legend>
+            <div class="visual-choices">
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="gmail-label-icons" value="off"> <span data-i18n="gmail_label_icons_off">Thunderbird style</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-row mini-label mini-blue"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-label mini-green"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><span data-i18n="mini_bills">Bills</span></span><span class="mini-row mini-label mini-red"><svg class="mini-icon" aria-hidden="true"><use href="#mini-tag"/></svg><span data-i18n="mini_work">Work</span></span></span></label>
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="gmail-label-icons" value="on"> <span data-i18n="gmail_label_icons_on">Gmail style</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-row mini-label mini-blue"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_travel">Travel</span></span><span class="mini-row mini-label mini-green"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_bills">Bills</span></span><span class="mini-row mini-label mini-red"><svg class="mini-icon" aria-hidden="true"><use href="#mini-label"/></svg><span data-i18n="mini_work">Work</span></span></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="visual-picker" id="inbox-label" aria-describedby="inbox-label-help">
+            <legend data-i18n="inbox_label">Mark emails still in the inbox</legend>
+            <p id="inbox-label-help" data-i18n="inbox_label_help">In labels, searches and All Mail, Inbox appears beside the emails you have not archived yet.</p>
+            <div class="visual-choices">
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="inbox-label" value="off"> <span data-i18n="inbox_label_off">Do not mark</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_travel">Travel</span><span class="mini-row mini-mail"><span data-i18n="mini_mail_kept">Train tickets</span></span><span class="mini-row mini-mail"><span data-i18n="mini_mail_archived">Hotel booking</span></span></span></label>
+              <label class="visual-choice"><span class="visual-choice-title"><input type="radio" name="inbox-label" value="on"> <span data-i18n="inbox_label_on">Mark, like Gmail</span></span><span class="mini-preview" aria-hidden="true"><span class="mini-head" data-i18n="mini_travel">Travel</span><span class="mini-row mini-mail"><span class="mini-chip" data-i18n="mini_inbox">Inbox</span><span data-i18n="mini_mail_kept">Train tickets</span></span><span class="mini-row mini-mail"><span data-i18n="mini_mail_archived">Hotel booking</span></span></span></label>
+            </div>
+          </fieldset>
+          <div class="import-export-group" role="region" id="gmail-sync" aria-labelledby="gmail-sync-title">
+            <div class="section-heading"><h3 id="gmail-sync-title" data-i18n="gmail_sync_title">Sync with Gmail</h3><p data-i18n="gmail_sync_intro">Keep the labels of Thunder-G and of your Gmail accounts the same. It happens by itself every 15 minutes; use these buttons when you do not want to wait.</p></div>
+            <div id="gmail-sync-off" hidden>
+              <p class="notice" data-i18n="gmail_sync_off">Gmail labels are off. When on, Thunder-G uses the Google sign-in Thunderbird already has for each account to exchange label names, colors and which emails have them, never the text of your emails.</p>
+              <div class="gmail-actions"><button id="gmail-sync-enable" type="button" data-i18n="gmail_sync_enable">Use Gmail labels</button></div>
+            </div>
+            <div id="gmail-sync-on" hidden>
+              <div class="setting-row">
+                <div class="setting-copy"><strong data-i18n="gmail_sync_labels_title">Labels</strong><p data-i18n="gmail_sync_labels_help">Gets the labels of each account and the emails that have them.</p><p id="gmail-sync-labels-status" class="gmail-sync-status" role="status"></p></div>
+                <button id="gmail-sync-labels" type="button" data-i18n="gmail_sync_labels">Sync labels</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong data-i18n="gmail_sync_colors_title">Colors</strong><p data-i18n="gmail_sync_colors_help">Goes both ways: the latest choice wins. Gmail has a fixed palette, so it gets the closest color.</p><p id="gmail-sync-colors-status" class="gmail-sync-status" role="status"></p></div>
+                <button id="gmail-sync-colors" type="button" data-i18n="gmail_sync_colors">Sync colors</button>
+              </div>
+              <table id="gmail-sync-accounts" class="gmail-sync-accounts" hidden>
+                <thead><tr><th scope="col" data-i18n="gmail_sync_account">Account</th><th scope="col" data-i18n="gmail_sync_labels_title">Labels</th><th scope="col" data-i18n="gmail_sync_colors_title">Colors</th></tr></thead>
+                <tbody id="gmail-sync-rows"></tbody>
+              </table>
+              <p id="gmail-sync-none" class="section-note" hidden data-i18n="gmail_label_colors_none">No Gmail account found.</p>
+            </div>
+            <div id="gmail-label-copy" role="region" aria-labelledby="gmail-label-copy-title" hidden>
+              <p id="gmail-label-copy-title"><strong data-i18n="gmail_label_copy_title">Labels missing in Gmail</strong></p>
+              <p id="gmail-label-copy-none" class="section-note" hidden></p>
+              <p id="gmail-label-copy-help" class="section-note" data-i18n="gmail_label_copy_help">These labels are on emails of your Gmail accounts, but only in Thunderbird. Copying adds them in Gmail and removes nothing. Tick the ones you want there.</p>
+              <div id="gmail-label-copy-list" class="gmail-label-list"></div>
+              <div id="gmail-label-copy-actions" class="gmail-actions"><button id="gmail-label-copy-run" type="button" disabled>Copy to Gmail</button><button id="gmail-label-copy-all" type="button" data-i18n="select_all_913afff">Select all</button><button id="gmail-label-copy-clear" type="button" data-i18n="select_none_618cfb0">Select none</button></div>
+              <p id="gmail-label-copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+          <div id="import-export">
+          <details class="import-export-group tool-group" id="label-backup-section"><summary><h3 id="label-backup-title" data-i18n="label_backup_title">Back up labels and message assignments</h3></summary>
+            <p data-i18n="label_backup_intro">Move your Thunder-G labels to another computer after downloading your mail again.</p>
+            <p data-i18n="label_backup_contents">One file keeps label names, colors, nesting, visibility and their message assignments. Message text, attachments and account credentials are excluded.</p>
+            <div class="label-backup-account-picker"><label for="label-backup-accounts" data-i18n="label_backup_account_label">Export message assignments from</label><div class="label-backup-actions"><select id="label-backup-accounts" disabled><option value="" data-i18n="label_backup_account_placeholder">Choose an account…</option></select><button id="label-backup-load-accounts" type="button" data-i18n="label_backup_load_accounts">Show accounts</button></div></div>
+            <p class="section-note" data-i18n="label_backup_account_help">Label definitions are shared across accounts. Only message assignments from the selected account are exported.</p>
+            <div class="label-backup-actions"><button id="label-backup-export" type="button" disabled data-i18n="label_backup_export">Export labels and assignments</button></div>
+            <p class="section-note" data-i18n="label_backup_privacy">The file includes account identifiers and message identifiers so matching mail can be found on the new computer. Keep it with your personal backups.</p>
+            <div class="label-backup-import">
+              <label for="label-backup-file" data-i18n="label_backup_choose">Choose a Thunder-G label backup</label>
+              <input id="label-backup-file" type="file" accept="application/json,.json" aria-describedby="label-backup-import-help">
+              <p id="label-backup-import-help" class="section-note" data-i18n="label_backup_import_help">First connect the same accounts and let Thunderbird download the message lists. Preview finds matching messages without changing them. Maximum file size: 16 MiB.</p>
+              <div class="label-backup-actions"><button id="label-backup-preview" type="button" disabled data-i18n="label_backup_preview">Preview restore</button><button id="label-backup-apply" type="button" disabled data-i18n="label_backup_apply">Restore labels</button><button id="label-backup-cancel" type="button" disabled data-i18n="label_backup_cancel">Cancel preview</button></div>
+              <div id="label-backup-review" hidden>
+                <p id="label-backup-summary" role="status" aria-live="polite"></p>
+                <p class="section-note" data-i18n="label_backup_additive">Your existing labels and assignments are kept. Missing or ambiguous messages are skipped; you can preview the same file again after downloading more mail.</p>
+                <div class="label-backup-table-scroll"><table><caption data-i18n="label_backup_preview_caption">Labels in this backup</caption><thead><tr><th data-i18n="label_backup_label_column">Label</th><th data-i18n="label_backup_action_column">Action</th><th data-i18n="label_backup_details_column">Details</th></tr></thead><tbody id="label-backup-rows"></tbody></table></div>
+                <p id="label-backup-omitted" class="section-note"></p>
+              </div>
+            </div>
+            <p id="label-backup-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+            <ul id="label-backup-warnings" class="section-note"></ul>
+          </details>
+
+          <details class="import-export-group tool-group" id="gmail-labels"><summary><div class="heading-line"><h3 id="gmail-labels-title"><span data-i18n="import_labels_from_gmail_646acdc">Import labels from Gmail</span></h3><span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></div></summary>
+            <p><span data-i18n="optional_one_time_import_of_label_names_and_nesting__1dcd19b">Optional, one-time import of label names and nesting. No emails are downloaded or assigned labels.</span></p>
+            <p class="notice"><span data-i18n="nothing_connects_to_google_until_you_choose_connect__91a5778">Nothing connects to Google until you choose Connect. Google sign-in opens in your browser and supports 2FA. Google asks to see and edit labels; this importer only reads them. Account identity and label names are fetched directly from Google, with no intermediary server.</span></p>
+            <details id="gmail-setup"><summary><span data-i18n="optional_google_connection_setup_46786e3">Optional Google connection setup</span></summary>
+              <div class="details-content">
+                <p><span data-i18n="a_google_cloud_desktop_oauth_client_with_gmail_api_e_6dc8b88">A Google Cloud Desktop OAuth client with Gmail API enabled is required. Thunder-G does not yet ship a shared Google client. This feature is optional; other settings work without it.</span></p>
+                <p><span data-i18n="create_a_desktop_app_client_configure_its_consent_sc_1f8adb7">Create a Desktop app client, configure its consent screen and (in Testing mode) add your account as a test user. Request only OpenID email and Gmail labels. See</span> <a href="https://developers.google.com/identity/protocols/oauth2/native-app" target="_blank" rel="noopener noreferrer"><span data-i18n="google_s_desktop_oauth_setup_e14b930">Google’s Desktop OAuth setup</span></a><span data-i18n="workspace_accounts_may_require_administrator_approva_7be1375">. Workspace accounts may require administrator approval.</span></p>
+                <label for="gmail-client-file"><span data-i18n="load_downloaded_desktop_client_json_optional_384cd12">Load downloaded Desktop client JSON (optional)</span></label>
+                <input id="gmail-client-file" type="file" accept="application/json,.json">
+                <label for="gmail-client-id"><span data-i18n="google_desktop_client_id_b722762">Google Desktop client ID</span></label><input id="gmail-client-id" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com">
+                <label for="gmail-client-secret"><span data-i18n="desktop_client_secret_if_supplied_by_google_b9cf3bd">Desktop client secret (if supplied by Google)</span></label><input id="gmail-client-secret" type="password" autocomplete="off">
+                <p><span data-i18n="credentials_and_google_access_tokens_are_not_saved_t_b3ed3f7">Credentials and Google access tokens are not saved to extension storage. The downloaded configuration is used only for this connection. Import credentials are separate from your Thunderbird mail accounts.</span></p>
+              </div>
+            </details>
+            <div class="gmail-actions"><button id="gmail-connect" type="button"><span data-i18n="connect_google_account_and_fetch_labels_ec5638b">Connect Google account and fetch labels</span></button><button id="gmail-disconnect" type="button" disabled><span data-i18n="disconnect_cancel_sign_in_b90c1a2">Disconnect / cancel sign-in</span></button></div>
+            <p id="gmail-account" role="status" aria-live="polite"><span data-i18n="not_connected_8b02f3d">Not connected</span></p>
+            <div id="gmail-import-controls" hidden>
+              <label for="gmail-root"><span data-i18n="destination_parent_971732b">Destination parent</span></label><input id="gmail-root" type="text" value="GMAIL-Labels" autocomplete="off" spellcheck="false">
+              <p><span data-i18n="required_parent_tags_are_included_automatically_pare_1f23b65">Required parent tags are included automatically. Parent and child assignments remain independent. Colors and email assignments are not imported.</span></p>
+              <div class="gmail-actions"><button id="gmail-select-all" type="button"><span data-i18n="select_all_913afff">Select all</span></button><button id="gmail-select-none" type="button"><span data-i18n="select_none_618cfb0">Select none</span></button></div>
+              <div id="gmail-remote-labels" class="gmail-label-list" role="group" aria-label="Gmail labels to import" data-i18n-aria-label="gmail_labels_to_import_ed2aefe"></div>
+              <label class="gmail-dry-run"><input id="gmail-dry-run" type="checkbox" checked> <span data-i18n="dry_run_preview_only_no_local_labels_created_d5c4bda">Dry run — preview only (no local labels created)</span></label>
+              <div class="gmail-actions"><button id="gmail-preview" type="button"><span data-i18n="preview_selected_labels_9c73f64">Preview selected labels</span></button><button id="gmail-import" type="button" disabled><span data-i18n="import_selected_labels_913eacc">Import selected labels</span></button><button id="gmail-cancel" type="button"><span data-i18n="cancel_preview_6ea314a">Cancel preview</span></button></div>
+              <p id="gmail-summary" role="status" aria-live="polite"></p>
+              <div class="gmail-preview-scroll"><table id="gmail-preview-table" hidden><caption><span data-i18n="proposed_local_changes_dae99de">Proposed local changes</span></caption><thead><tr><th><span data-i18n="local_label_path_e4b1711">Local label path</span></th><th><span data-i18n="action_97c89a4">Action</span></th><th><span data-i18n="details_dc3decb">Details</span></th></tr></thead><tbody id="gmail-preview-rows"></tbody></table></div>
+            </div>
+            <p id="gmail-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+          </details>
+          </div>
         </section>
 
         <section id="conversations" aria-labelledby="conversations-title">
@@ -289,63 +401,6 @@
           <details><summary><span data-i18n="how_conversations_work_b782f81">How conversations work</span></summary><div class="details-content"><p><span data-i18n="messages_are_grouped_using_thunderbird_s_local_index_d236247">Messages are grouped using Thunderbird’s local index, with a folder-thread fallback when indexing is unavailable. Message bodies, attachments, Reply, Forward and Print use Thunderbird’s native viewer and commands.</span></p><p><span data-i18n="changing_readers_returns_to_the_list_the_conversatio_601190b">Changing readers returns to the list. The conversation toolbar acts on messages selected in the list, even when the reader finds additional messages in other folders.</span></p></div></details>
         </section>
 
-        <section id="import-export" aria-labelledby="import-export-title">
-          <div class="section-heading"><h2 id="import-export-title" data-i18n="import_export_title">Import/Export</h2></div>
-          <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/label-backup.md" target="_blank" rel="noopener noreferrer" data-i18n="backup_guide">Back up and restore labels</a><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/gmail-import.md" target="_blank" rel="noopener noreferrer" data-i18n="gmail_guide">Gmail import guide</a></div>
-          <div class="import-export-group" role="region" id="label-backup-section" aria-labelledby="label-backup-title">
-            <div class="section-heading"><h3 id="label-backup-title" data-i18n="label_backup_title">Back up labels and message assignments</h3><p data-i18n="label_backup_intro">Move your Thunder-G labels to another computer after downloading your mail again.</p></div>
-            <p data-i18n="label_backup_contents">One file keeps label names, colors, nesting, visibility and their message assignments. Message text, attachments and account credentials are excluded.</p>
-            <div class="label-backup-account-picker"><label for="label-backup-accounts" data-i18n="label_backup_account_label">Export message assignments from</label><div class="label-backup-actions"><select id="label-backup-accounts" disabled><option value="" data-i18n="label_backup_account_placeholder">Choose an account…</option></select><button id="label-backup-load-accounts" type="button" data-i18n="label_backup_load_accounts">Show accounts</button></div></div>
-            <p class="section-note" data-i18n="label_backup_account_help">Label definitions are shared across accounts. Only message assignments from the selected account are exported.</p>
-            <div class="label-backup-actions"><button id="label-backup-export" type="button" disabled data-i18n="label_backup_export">Export labels and assignments</button></div>
-            <p class="section-note" data-i18n="label_backup_privacy">The file includes account identifiers and message identifiers so matching mail can be found on the new computer. Keep it with your personal backups.</p>
-            <div class="label-backup-import">
-              <label for="label-backup-file" data-i18n="label_backup_choose">Choose a Thunder-G label backup</label>
-              <input id="label-backup-file" type="file" accept="application/json,.json" aria-describedby="label-backup-import-help">
-              <p id="label-backup-import-help" class="section-note" data-i18n="label_backup_import_help">First connect the same accounts and let Thunderbird download the message lists. Preview finds matching messages without changing them. Maximum file size: 16 MiB.</p>
-              <div class="label-backup-actions"><button id="label-backup-preview" type="button" disabled data-i18n="label_backup_preview">Preview restore</button><button id="label-backup-apply" type="button" disabled data-i18n="label_backup_apply">Restore labels</button><button id="label-backup-cancel" type="button" disabled data-i18n="label_backup_cancel">Cancel preview</button></div>
-              <div id="label-backup-review" hidden>
-                <p id="label-backup-summary" role="status" aria-live="polite"></p>
-                <p class="section-note" data-i18n="label_backup_additive">Your existing labels and assignments are kept. Missing or ambiguous messages are skipped; you can preview the same file again after downloading more mail.</p>
-                <div class="label-backup-table-scroll"><table><caption data-i18n="label_backup_preview_caption">Labels in this backup</caption><thead><tr><th data-i18n="label_backup_label_column">Label</th><th data-i18n="label_backup_action_column">Action</th><th data-i18n="label_backup_details_column">Details</th></tr></thead><tbody id="label-backup-rows"></tbody></table></div>
-                <p id="label-backup-omitted" class="section-note"></p>
-              </div>
-            </div>
-            <p id="label-backup-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-            <ul id="label-backup-warnings" class="section-note"></ul>
-          </div>
-
-          <div class="import-export-group" role="region" id="gmail-labels" aria-labelledby="gmail-labels-title">
-            <div class="section-heading"><div class="heading-line"><h3 id="gmail-labels-title"><span data-i18n="import_labels_from_gmail_646acdc">Import labels from Gmail</span></h3><span class="badge"><span data-i18n="experimental_b718f8c">Experimental</span></span></div><p><span data-i18n="optional_one_time_import_of_label_names_and_nesting__1dcd19b">Optional, one-time import of label names and nesting. No emails are downloaded or assigned labels.</span></p></div>
-            <p class="notice"><span data-i18n="nothing_connects_to_google_until_you_choose_connect__91a5778">Nothing connects to Google until you choose Connect. Google sign-in opens in your browser and supports 2FA. Google asks to see and edit labels; this importer only reads them. Account identity and label names are fetched directly from Google, with no intermediary server.</span></p>
-            <details id="gmail-setup"><summary><span data-i18n="optional_google_connection_setup_46786e3">Optional Google connection setup</span></summary>
-              <div class="details-content">
-                <p><span data-i18n="a_google_cloud_desktop_oauth_client_with_gmail_api_e_6dc8b88">A Google Cloud Desktop OAuth client with Gmail API enabled is required. Thunder-G does not yet ship a shared Google client. This feature is optional; other settings work without it.</span></p>
-                <p><span data-i18n="create_a_desktop_app_client_configure_its_consent_sc_1f8adb7">Create a Desktop app client, configure its consent screen and (in Testing mode) add your account as a test user. Request only OpenID email and Gmail labels. See</span> <a href="https://developers.google.com/identity/protocols/oauth2/native-app" target="_blank" rel="noopener noreferrer"><span data-i18n="google_s_desktop_oauth_setup_e14b930">Google’s Desktop OAuth setup</span></a><span data-i18n="workspace_accounts_may_require_administrator_approva_7be1375">. Workspace accounts may require administrator approval.</span></p>
-                <label for="gmail-client-file"><span data-i18n="load_downloaded_desktop_client_json_optional_384cd12">Load downloaded Desktop client JSON (optional)</span></label>
-                <input id="gmail-client-file" type="file" accept="application/json,.json">
-                <label for="gmail-client-id"><span data-i18n="google_desktop_client_id_b722762">Google Desktop client ID</span></label><input id="gmail-client-id" type="text" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com">
-                <label for="gmail-client-secret"><span data-i18n="desktop_client_secret_if_supplied_by_google_b9cf3bd">Desktop client secret (if supplied by Google)</span></label><input id="gmail-client-secret" type="password" autocomplete="off">
-                <p><span data-i18n="credentials_and_google_access_tokens_are_not_saved_t_b3ed3f7">Credentials and Google access tokens are not saved to extension storage. The downloaded configuration is used only for this connection. Import credentials are separate from your Thunderbird mail accounts.</span></p>
-              </div>
-            </details>
-            <div class="gmail-actions"><button id="gmail-connect" type="button"><span data-i18n="connect_google_account_and_fetch_labels_ec5638b">Connect Google account and fetch labels</span></button><button id="gmail-disconnect" type="button" disabled><span data-i18n="disconnect_cancel_sign_in_b90c1a2">Disconnect / cancel sign-in</span></button></div>
-            <p id="gmail-account" role="status" aria-live="polite"><span data-i18n="not_connected_8b02f3d">Not connected</span></p>
-            <div id="gmail-import-controls" hidden>
-              <label for="gmail-root"><span data-i18n="destination_parent_971732b">Destination parent</span></label><input id="gmail-root" type="text" value="GMAIL-Labels" autocomplete="off" spellcheck="false">
-              <p><span data-i18n="required_parent_tags_are_included_automatically_pare_1f23b65">Required parent tags are included automatically. Parent and child assignments remain independent. Colors and email assignments are not imported.</span></p>
-              <div class="gmail-actions"><button id="gmail-select-all" type="button"><span data-i18n="select_all_913afff">Select all</span></button><button id="gmail-select-none" type="button"><span data-i18n="select_none_618cfb0">Select none</span></button></div>
-              <div id="gmail-remote-labels" class="gmail-label-list" role="group" aria-label="Gmail labels to import" data-i18n-aria-label="gmail_labels_to_import_ed2aefe"></div>
-              <label class="gmail-dry-run"><input id="gmail-dry-run" type="checkbox" checked> <span data-i18n="dry_run_preview_only_no_local_labels_created_d5c4bda">Dry run — preview only (no local labels created)</span></label>
-              <div class="gmail-actions"><button id="gmail-preview" type="button"><span data-i18n="preview_selected_labels_9c73f64">Preview selected labels</span></button><button id="gmail-import" type="button" disabled><span data-i18n="import_selected_labels_913eacc">Import selected labels</span></button><button id="gmail-cancel" type="button"><span data-i18n="cancel_preview_6ea314a">Cancel preview</span></button></div>
-              <p id="gmail-summary" role="status" aria-live="polite"></p>
-              <div class="gmail-preview-scroll"><table id="gmail-preview-table" hidden><caption><span data-i18n="proposed_local_changes_dae99de">Proposed local changes</span></caption><thead><tr><th><span data-i18n="local_label_path_e4b1711">Local label path</span></th><th><span data-i18n="action_97c89a4">Action</span></th><th><span data-i18n="details_dc3decb">Details</span></th></tr></thead><tbody id="gmail-preview-rows"></tbody></table></div>
-            </div>
-            <p id="gmail-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-          </div>
-
-        </section>
-
         <section id="writing" aria-labelledby="writing-title">
           <div class="section-heading"><h2 id="writing-title"><span data-i18n="writing_2dabb83">Writing</span></h2><p><span data-i18n="your_native_composer_with_a_place_in_the_current_win_f65c26f">Your native composer, with a place in the current window.</span></p></div>
           <div class="section-guides"><a href="https://github.com/vschiavoni/thunderbird-gmail-skin/blob/main/documentation/content/docs/keyboard-shortcuts.md" target="_blank" rel="noopener noreferrer" data-i18n="shortcuts_guide">Keyboard reference</a></div>
@@ -395,6 +450,13 @@
       </main>
     </div>
   </div>
+  <svg hidden aria-hidden="true">
+    <symbol id="mini-tag" viewBox="0 0 24 24"><path d="M10 3h10v10l-9 9-9-9Z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="15.8" cy="7.8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="mini-label" viewBox="0 0 24 24"><path d="M3 4h12a2 2 0 0 1 1.6.8l4.8 6.4a1.3 1.3 0 0 1 0 1.6l-4.8 6.4A2 2 0 0 1 15 20H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="currentColor"/></symbol>
+    <symbol id="mini-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="mini-inbox" viewBox="0 0 24 24"><path d="M4 4h16v16H4Zm0 11h5a3 3 0 0 0 6 0h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="mini-sent" viewBox="0 0 24 24"><path d="M4 5l16 7-16 7v-5l7-2-7-2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  </svg>
   <script src="in-place-search-options.js"></script>
   <script src="read-timing-options.js"></script>
   <script src="default-reply-options.js"></script>

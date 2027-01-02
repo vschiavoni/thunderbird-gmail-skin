@@ -377,6 +377,79 @@
         ]
       },
       {
+        "name": "setUnifiedLabels",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "setGmailLabelFolders",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "name": "missingGmailLabels",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "copyGmailLabel",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "account",
+            "type": "string"
+          },
+          {
+            "name": "label",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "syncGmailLabelColors",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "part",
+            "type": "string",
+            "enum": ["all", "labels", "colors"],
+            "optional": true
+          }
+        ]
+      },
+      {
+        "name": "gmailSyncState",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "setInboxLabel",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "setGmailLabelIcons",
         "type": "function",
         "async": true,

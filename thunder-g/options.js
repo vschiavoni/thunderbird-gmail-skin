@@ -224,23 +224,61 @@ if (showNewMessageSymbol) {
   });
 }
 
-const gmailLabelIcons = document.getElementById('gmail-label-icons');
-if (gmailLabelIcons) {
-  gmailLabelIcons.disabled = true;
-  browser.storage.local.get({gmailLabelIcons:false}).then(settings => {
-    gmailLabelIcons.checked = settings.gmailLabelIcons === true;
-    gmailLabelIcons.disabled = false;
+const unifiedLabels = document.getElementById('unified-labels');
+if (unifiedLabels) {
+  unifiedLabels.disabled = true;
+  browser.storage.local.get({unifiedLabels:false}).then(settings => {
+    unifiedLabels.checked = settings.unifiedLabels === true;
+    unifiedLabels.disabled = false;
   }).catch(console.error);
-  gmailLabelIcons.addEventListener('change', async () => {
-    gmailLabelIcons.disabled = true;
+  browser.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.unifiedLabels) unifiedLabels.checked = changes.unifiedLabels.newValue === true;
+  });
+  unifiedLabels.addEventListener('change', async () => {
+    unifiedLabels.disabled = true;
     try {
-      await browser.storage.local.set({gmailLabelIcons:gmailLabelIcons.checked});
+      await browser.storage.local.set({unifiedLabels:unifiedLabels.checked});
     } catch (error) {
-      gmailLabelIcons.checked = !gmailLabelIcons.checked;
+      unifiedLabels.checked = !unifiedLabels.checked;
       console.error(error);
     } finally {
-      gmailLabelIcons.disabled = false;
+      unifiedLabels.disabled = false;
     }
+  });
+}
+
+// Two pictures to choose from, saved as an on/off option.
+function visualPicker(id, setting, initial = false) {
+  const picker = document.getElementById(id);
+  if (!picker?.querySelectorAll) return null;
+  const choices = [...picker.querySelectorAll('input[type="radio"]')];
+  const show = on => { for (const choice of choices) choice.checked = (choice.value === 'on') === on; };
+  let saved = false;
+  picker.disabled = true;
+  browser.storage.local.get({[setting]:initial}).then(settings => { show(saved = settings[setting] === true); }).catch(console.error);
+  picker.addEventListener('change', async event => {
+    const on = event.target.value === 'on';
+    try {
+      await browser.storage.local.set({[setting]:on});
+      saved = on;
+      reportStatus(gmText("Saved."));
+    } catch (_) {
+      show(saved);
+      reportStatus(gmText("Unable to save. Please try again."));
+    }
+  });
+  return picker;
+}
+const gmailLabelIcons = visualPicker('gmail-label-icons', 'gmailLabelIcons');
+if (gmailLabelIcons) gmailLabelIcons.disabled = false;
+const inboxLabel = visualPicker('inbox-label', 'inboxLabel', true);
+if (inboxLabel) inboxLabel.disabled = false;
+const gmailLabelFolders = visualPicker('gmail-label-folders', 'gmailLabelFolders');
+if (gmailLabelFolders) {
+  // Without Gmail labels, folders are the only way to show them.
+  browser.storage.local.get({unifiedLabels:false}).then(settings => { gmailLabelFolders.disabled = settings.unifiedLabels !== true; }).catch(console.error);
+  browser.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes.unifiedLabels) gmailLabelFolders.disabled = changes.unifiedLabels.newValue !== true;
   });
 }
 

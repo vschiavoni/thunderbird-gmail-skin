@@ -147,3 +147,66 @@ test('label views omit only the active chip and restore it in Inbox on reused ro
   assert.equal(chips().title, 'University');
   controller.close();
 });
+
+test('rows outside the inbox say what is still in the inbox, and follow archiving',async()=>{
+  const f=fixture(),INBOX=0x1000,opened=[],events=new Map();let listener=null,shown=true,copies=new Set(['kept']);
+  const Flags={nsIDOMWindowUtils:{USER_SHEET:1},nsMsgFolderFlags:{Inbox:INBOX},nsIMsgFolderNotificationService:{msgAdded:1,msgsDeleted:2,msgsMoveCopyCompleted:4}};
+  const folder=(URI,flags,server)=>({URI,server,isSpecialFolder:flag=>Boolean(flags & flag),msgDatabase:{getMsgHdrForMessageID:id=>copies.has(id)?{}:null}});
+  const server={isGMailServer:true},inbox=folder('inbox',INBOX,server),all=folder('all',0,server);server.rootFolder={getFolderWithFlags:flag=>flag===INBOX?inbox:null};
+  const other=folder('elsewhere',0,{isGMailServer:false,rootFolder:server.rootFolder});
+  let header={folder:all,messageId:'kept',getStringProperty:()=>'project'};
+  Object.assign(f.scope,{Ci:Flags,openConversationInbox:(_,target)=>opened.push(target.URI),nativeThreadMessages:()=>f.thread});
+  f.scope.MailServices.mfn={addListener(value){listener=value;},removeListener(){listener=null;}};
+  f.win.addEventListener=(name,run)=>events.set(name,run);const waiting=[],later=()=>{for(const run of waiting.splice(0))run();};f.win.setTimeout=run=>waiting.push(run);f.win.clearTimeout=()=>{};
+  f.win.gFolder=all;f.win.gDBView={getMsgHdrAt:()=>header};
+  const controller=f.scope.installInlineLabels(f.win,f.scope.MailServices,null,()=>shown);await Promise.resolve();
+  const names=()=>(f.row.line.querySelector('.gm-inline-labels')?.children || []).map(chip=>chip.textContent);
+  assert.deepEqual(names(),['Inbox','Project <A>'],'before the other labels');
+  assert.equal(f.row.line.querySelector('.gm-inline-labels').title,'Inbox, Project <A>');
+  copies.clear();listener.msgsDeleted([{folder:inbox}]);listener.msgsDeleted([{folder:inbox}]);assert.equal(waiting.length,1);later();assert.deepEqual(names(),['Project <A>'],'archived meanwhile');
+  copies.add('kept');listener.msgAdded({folder:all});assert.equal(waiting.length,0);assert.deepEqual(names(),['Project <A>'],'other folders do not matter');
+  listener.msgsMoveCopyCompleted(true,[{folder:all}],inbox);later();assert.deepEqual(names(),['Inbox','Project <A>'],'moved back');
+  shown=false;events.get('gm-labels-written')();assert.deepEqual(names(),['Project <A>'],'turned off');
+  shown=true;f.win.gFolder=inbox;controller.refresh();assert.deepEqual(names(),['Project <A>'],'never in the inbox itself');
+  f.win.gFolder=null;header={folder:other,messageId:'kept',getStringProperty:()=>''};controller.refresh();assert.deepEqual(names(),[],'elsewhere, a copy is another message');
+  header={folder:inbox,getStringProperty:()=>''};controller.refresh();assert.deepEqual(names(),['Inbox']);
+  // A closed conversation counts as a whole.
+  header={folder:all,messageId:'archived',getStringProperty:()=>''};f.thread=[header,{folder:all,messageId:'kept'}];
+  let open=true;Object.assign(f.win.gDBView,{isContainer:()=>true,isContainerOpen:()=>open});controller.refresh();assert.deepEqual(names(),[]);
+  open=false;controller.refresh();assert.deepEqual(names(),['Inbox']);
+  controller.close();assert.equal(listener,null);
+});
+
+test('an open Gmail label is not repeated on every row, and a search shows every label',async()=>{
+  const f=fixture(),events=new Map();f.setKeywords('project');
+  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../thunder-g/unified-labels.js'),'utf8'),f.scope);
+  Object.assign(f.scope,{gmailLabelColor:()=>'',testLabels:{labelsFor:()=>[{name:'Trips "one"',path:'Trips "one"'},{name:'Bills',path:'Bills'}]}});vm.runInContext('thunderGUnifiedLabels=testLabels',f.scope);
+  f.win.addEventListener=(name,run)=>events.set(name,run);
+  f.win.document.getElementById=id=>id==='folderTree'?{selectedRow:{dataset:{tagKey:'project'}}}:null;
+  const controller=f.scope.installInlineLabels();await Promise.resolve();
+  const names=()=>f.row.line.querySelector('.gm-inline-labels').children.map(chip=>chip.textContent);
+  assert.deepEqual(names(),['Trips "one"','Bills']);
+  f.win._gmSearchHistory={query:f.scope.gmailLabelQuery('Trips "one"')};events.get('gm-search-view')();
+  assert.deepEqual(names(),['Project <A>','Bills'],'the label behind it is no longer the open one');
+  f.win._gmSearchHistory.query='tickets';controller.refresh();assert.deepEqual(names(),['Project <A>','Trips "one"','Bills']);
+  controller.close();
+});
+
+test('a row that stands for hidden rows shows their labels too, and never those of another message',async()=>{
+  const f=fixture(),events=new Map();
+  const tree={addEventListener:(name,fn)=>events.set(name,fn),removeEventListener:name=>events.delete(name)};
+  f.win.document.getElementById=id=>id==='threadTree'?tree:null;
+  const of=(messageKey,keywords,label=0)=>({messageKey,label,getStringProperty:()=>keywords});
+  f.win.gDBView.getMsgHdrAt=()=>of(7,'project');
+  const controller=f.scope.installInlineLabels();await Promise.resolve();
+  const names=()=>(f.row.line.querySelector('.gm-inline-labels')?.children || []).map(chip=>chip.textContent).join();
+  const changed=value=>{f.row._gmRowsInside=value;events.get('gm-rows-inside-changed')({detail:f.row});};
+  assert.equal(names(),'Project <A>');
+  changed({messageKey:7,rows:[{index:5,header:of(5,'project institution')}]});
+  assert.equal(names(),'Project <A>,University','each label once');
+  f.row.fillRow();assert.equal(names(),'Project <A>,University');
+  changed({messageKey:7,rows:[{index:5,header:of(5,'')}]});assert.equal(names(),'Project <A>','a label removed from the hidden message');
+  changed({messageKey:8,rows:[{index:5,header:of(5,'institution')}]});assert.equal(names(),'Project <A>','left over from another message');
+  changed(null);assert.equal(names(),'Project <A>');
+  controller.close();assert.equal(events.size,0);
+});

@@ -367,7 +367,7 @@ function nativeThreadMessages(view,index) {
   }catch(_){return [];}
 }
 
-// Fold adjacent rendered rows without changing Thunderbird's message indexes.
+// Fold rendered rows without changing Thunderbird's message indexes.
 function installConsecutiveInboxRows(win,tree,updatePreview=null){
   if(!win.requestAnimationFrame)return {schedule(){},refreshUnread(){},close(){}};
   let frame=null,closed=false;
@@ -380,52 +380,52 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
     const rows=Array.from(tree.querySelectorAll('tr.table-layout, tr.card-layout')).sort((a,b)=>a.index-b.index);
     const groupedIds=new Map(),combined=new Map(),members=new Set();
     const messageId=h=>h.messageId || (h.folder?.URI && h.messageKey!=null ? independentMessageKey(h) : h);
-    let run=[],lastKey=null;
-    function finish(){
-      for(const [offset,row] of run.entries()){
-        row.toggleAttribute('data-gm-folded-member',offset>0);
-        if(offset>0)members.add(row);
-        if(offset===0 && run.length>1){
-          // Each lookup covers one root. Keep the union for the visible row,
-          // including native children while other roots are still resolving.
-          const ids=new Set(),participants=[];
-          for(const member of run){
-            const header=view.getMsgHdrAt(member.index);
-            const resolved=member._gmResolvedConversation;
-            const messages=nativeThreadMessages(view,member.index);
-            if(resolved?.some(h=>messageId(h)===messageId(header)))messages.push(...resolved);
-            for(const h of messages.length ? messages : [header]){ids.add(messageId(h));participants.push(h);}
-          }
-          groupedIds.set(row,ids);combined.set(row,participants);
-          const count=ids.size;
-          row.dataset.gmRunCount=String(count);
-          renderThreadCount(win,row,count);
-        }else if(row.dataset.gmRunCount){
-          delete row.dataset.gmRunCount;
-          renderThreadCount(win,row);
+    const seen=new Map(),drawn=new Map(rows.map(row=>[row.index,row])),inside=new Map();
+    // indexes: every list row that this one stands for, drawn or not.
+    function paint(row,indexes){
+      const member=indexes[0]!==row.index;
+      row.toggleAttribute('data-gm-folded-member',member);
+      if(member)members.add(row);
+      if(!member && indexes.length>1){
+        inside.set(row,indexes.slice(1));
+        // Each lookup covers one root. Keep the union for the visible row,
+        // including native children while other roots are still resolving.
+        const ids=new Set(),participants=[];
+        for(const index of indexes){
+          const header=view.getMsgHdrAt(index);
+          const resolved=drawn.get(index)?._gmResolvedConversation;
+          const messages=nativeThreadMessages(view,index);
+          if(resolved?.some(h=>messageId(h)===messageId(header)))messages.push(...resolved);
+          for(const h of messages.length ? messages : [header]){ids.add(messageId(h));participants.push(h);}
         }
+        groupedIds.set(row,ids);combined.set(row,participants);
+        const count=ids.size;
+        row.dataset.gmRunCount=String(count);
+        renderThreadCount(win,row,count);
+      }else if(row.dataset.gmRunCount){
+        delete row.dataset.gmRunCount;
+        renderThreadCount(win,row);
       }
-      run=[];
     }
-    for(const row of rows){
-      let key=null;
+    const groups=rows.map(row=>{
       try{
-        if(view && !row.hasAttribute('data-gm-outside-page') && !win.gViewWrapper?.showGroupedBySort && !view.getLevel?.(row.index) &&
-           !(view.getFlagsAt?.(row.index)&0x20000000) && !(view.isContainer?.(row.index) && view.isContainerOpen(row.index))){
-          const header=view.getMsgHdrAt(row.index);
-          key=consecutiveConversationKey(header,MailServices.headerParser);
+        if(view && !row.hasAttribute('data-gm-outside-page') && !win.gViewWrapper?.showGroupedBySort){
+          const group=consecutiveConversationGroup(view,row.index,MailServices.headerParser,seen);
+          if(group[0]?.key)return group.map(member=>member.index);
         }
       }catch(_){/* A recycled or non-container row may not have a header yet. */}
-      if(key && lastKey && key!==lastKey && run.length===1 && row.index===run[0].index+1 &&
-         adjacentReplyChain(view,run[0].index,row.index,MailServices.headerParser).length){
-        run.push(row);finish();lastKey=null;continue;
-      }
-      if(!key || key!==lastKey || row.index!==run.at(-1)?.index+1)finish();
-      run.push(row);lastKey=key;
+      return null;
+    });
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i],next=rows[i+1];
+      // The same person can answer from another address.
+      if(groups[i]?.length===1 && groups[i+1]?.length===1 && next.index===row.index+1 &&
+         adjacentReplyChain(view,row.index,next.index,MailServices.headerParser).length){
+        const pair=[row.index,next.index];paint(row,pair);paint(next,pair);i++;
+      }else paint(row,groups[i] || [row.index]);
     }
-    finish();
     // Resolved membership can join roots separated by other conversations.
-    const owners=new Map(),resolvedRows=new Set();
+    const owners=new Map(),resolvedRows=new Set(),folded=new Set(members);
     for(const row of rows){
       if(members.has(row))continue;
       const group=groupedIds.get(row);
@@ -438,7 +438,8 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
       const ids=group ? [...group] : messages.map(messageId);
       const owner=ids.map(id=>owners.get(id)).find(Boolean);
       if(owner){
-        row.toggleAttribute('data-gm-folded-member',true);
+        row.toggleAttribute('data-gm-folded-member',true);folded.add(row);
+        inside.set(owner,[...(inside.get(owner) || []),row.index,...(inside.get(row) || [])]);
         const union=combined.get(owner) || [...owner._gmResolvedConversation];
         union.push(...(combined.get(row) || messages));
         combined.set(owner,union);
@@ -449,6 +450,15 @@ function installConsecutiveInboxRows(win,tree,updatePreview=null){
         for(const id of ids)owners.set(id,row);
         if(!group){resolvedRows.add(row);row.dataset.gmRunCount=String(ids.length);renderThreadCount(win,row,ids.length);}
       }
+    }
+    // Like Gmail, the visible row carries the labels of the rows inside it.
+    for(const row of rows){
+      const before=row._gmRowsInside,others=folded.has(row)?null:inside.get(row);
+      row._gmRowsInside=null;
+      if(others)try{
+        row._gmRowsInside={messageKey:view.getMsgHdrAt(row.index).messageKey,rows:others.map(index=>({index,header:view.getMsgHdrAt(index)}))};
+      }catch(_){/* The list is changing; its next paint comes back here. */}
+      if(before || others)tree.dispatchEvent?.(new win.CustomEvent('gm-rows-inside-changed',{detail:row}));
     }
     // The visible row must summarize the same messages as its folded count.
     for(const row of rows){
@@ -1214,6 +1224,7 @@ function runRowAction(win, row, name, expected, reader=null) {
       }
     }
     tree.selectedIndex = row.index;
+    if(name==='cmd_deleteMessage' && typeof selectRowsInside==='function')selectRowsInside(win,tree);
     const drafts=name==='cmd_deleteMessage' && typeof gmDiscardDrafts==='function' ? Array.from(win.gDBView?.getSelectedMsgHdrs?.() || []) : null;
     const discarded=!!drafts && gmDiscardDrafts(win,drafts);
     if (!discarded && win.commandController.isCommandEnabled(name)) {

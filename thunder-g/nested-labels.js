@@ -27,10 +27,10 @@ function nestedLabelRows(tags,query='',collapsed=new Set()) {
   }
   visit(nestedLabelTree(tags));return rows;
 }
-function nestedLabelName(name,parent,tags) {
+function nestedLabelName(name,parent,tags,parents=tags) {
   name=name.trim();parent=parent || '';
   if(!name || name.split('/').some(part=>!part.trim()))throw new Error(gmText("Enter a label name without empty path segments."));
-  if(parent && !tags.some(tag=>tag.tag===parent))throw new Error(gmText("The parent label no longer exists. Choose another label."));
+  if(parent && !parents.some(tag=>tag.tag===parent))throw new Error(gmText("The parent label no longer exists. Choose another label."));
   const path=parent && !name.startsWith(parent+'/')?`${parent}/${name}`:name;
   if(tags.some(tag=>tag.tag.normalize('NFKC').toLocaleLowerCase()===path.normalize('NFKC').toLocaleLowerCase()))throw new Error(gmText("A label with this name already exists."));
   return path;
@@ -68,12 +68,14 @@ function createLabelCountCache(now=()=>Date.now(),ttl=600000) {
     },
     set(folder,stamp,facts){if(stamp!==null)folders.set(folder.URI,{...facts,stamp,expires:now()+ttl});},
     invalidate(folder){if(folder?.URI)folders.delete(folder.URI);else folders.clear();},
+    // Labels read from Gmail can change without touching a folder counter.
+    invalidateExtra(){for(const [uri,facts] of folders)if(facts.extra)folders.delete(uri);},
     retain(uris){for(const uri of folders.keys())if(!uris.has(uri))folders.delete(uri);},
     get size(){return folders.size;},
     clear(){folders.clear();keysSignature=null;},
   };
 }
-async function countUnreadLabelConversations(folders, keys, pause, isCurrent, cache=null) {
+async function countUnreadLabelConversations(folders, keys, pause, isCurrent, cache=null, extra=null) {
   const parents=new Map(), tagged=[], unreadIds=[];
   function root(id) {
     while(parents.has(id)){
@@ -105,12 +107,13 @@ async function countUnreadLabelConversations(folders, keys, pause, isCurrent, ca
       seen.add(folder.URI);
       let facts=cache?.get(folder);
       if(!facts){
-        const stamp=cache?cache.stampOf(folder):null,next={tagged:[],unread:[]};
+        const stamp=cache?cache.stampOf(folder):null,next={tagged:[],unread:[],extra:extra?.covers(folder)===true};
         for(const header of folder.messages){
           if(needsYield() && !await checkpoint())return null;
           const keywords=(header.getStringProperty('keywords') || '').split(/\s+/);
           if(header.label)keywords.push('$label'+header.label);
-          const labels=keywords.filter(key=>keys.has(key));
+          if(next.extra)keywords.push(...extra.keysOf(header));
+          const labels=[...new Set(keywords)].filter(key=>keys.has(key));
           if(!labels.length && header.isRead!==false)continue;
           const ids=independentReferenceIds(header).filter(Boolean);
           if(!ids.length)ids.push(Symbol());
@@ -150,11 +153,71 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
   const doc=win.document,tree=doc.getElementById('folderTree');
   if(!tree)return {close(){}};
   const visibilityPref='extensions.thunderg.sidebarLabelVisibility';
-  const menu=installSidebarLabelMenu(win,mailServices.tags,prefs);
+  const menu=installSidebarLabelMenu(win,typeof createLabelDefinitions==='function'?createLabelDefinitions(mailServices.tags,prefs,error=>showConversationActionNotice(win,error.message,null,'',null,true)):mailServices.tags,prefs);
   const saved=new Map(),rowStates=new Map(),vocabulary=new Map(),createButtons=new Map(),uriKeys=new Map(),unread=new Map();
   let closed=false,timer=null,definitionsDirty=true,rowsDirty=true,hierarchy=[],definitions=[],currentList=null,expanded=false,more=null,moreStyle=null;
   let countRevision=0,countTimer=null,counts=null;
   const countCache=createLabelCountCache();
+  // Labels that exist only in Gmail have rows of their own. Thunderbird's tree
+  // skips them, because no folder stands behind them.
+  const gmailRows=new Map(),extendedViews=new WeakSet();
+  let gmailSignature='';
+  const unified=()=>typeof thunderGUnifiedLabels==='undefined'?null:thunderGUnifiedLabels;
+  function gmailRow(label){
+    let row=gmailRows.get(label.key);
+    if(row){row.gmailPath=label.gmail;return row;}
+    row=doc.createElement('li');row.className='unselectable gm-gmail-label';row.dataset.tagKey=label.key;
+    const template=doc.getElementById('folderTemplate');
+    row.append(template.content.cloneNode(true));
+    const link=row.querySelector('.container'),name=row.querySelector('.name'),badge=row.querySelector('.unread-count');
+    row.childList=row.querySelector('ul');
+    row.querySelector('.icon').setAttribute('src','chrome://messenger/skin/icons/new/compact/tag.svg');
+    link.setAttribute('role','link');link.setAttribute('tabindex','0');name.removeAttribute('tabindex');
+    let path=label.tag,count=0;
+    row.gmailPath=label.gmail;
+    Object.defineProperties(row,{
+      name:{get:()=>name.textContent,set(value){name.textContent=value;}},
+      fullName:{get:()=>path,set(value){path=value;link.title=value;link.setAttribute('aria-label',value);}},
+      unreadCount:{get:()=>count,set(value){count=value;badge.textContent=value || '';badge.hidden=!value;row.classList.toggle('unread',value>0);}},
+    });
+    row.fullName=path;row.unreadCount=0;
+    // Keep the tree from selecting the parent label instead.
+    const own=event=>event.target.closest('li')===row;
+    row.addEventListener('click',event=>{
+      if(!own(event) || event.button!==0)return;
+      event.preventDefault();event.stopPropagation();
+      try{openGmailLabelView(win,row.gmailPath);}catch(error){console.error(gmText("Open label view:"),error);}
+    });
+    row.addEventListener('contextmenu',event=>{if(own(event)){event.preventDefault();event.stopPropagation();}});
+    link.addEventListener('keydown',event=>{
+      if(event.key==='Tab')return;
+      event.stopPropagation();
+      if(event.key==='Enter' || event.key===' '){event.preventDefault();link.click();}
+    });
+    gmailRows.set(label.key,row);return row;
+  }
+  function markOpenLabel(){
+    const query=win._gmSearchHistory?.query || null;let open=false;
+    for(const row of gmailRows.values()){
+      const current=query!==null && query===gmailLabelQuery(row.gmailPath);open ||= current;
+      row.classList.toggle('gm-label-open',current);
+      const link=row.querySelector('.container');
+      if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+    }
+    tree.toggleAttribute?.('data-gm-gmail-label-open',open);
+  }
+  function extendTagView(){
+    const key=uriKeys.get(win.gFolder?.URI);
+    if(!key || !unified())return;
+    try{includeGmailLabelInTagView(win,key,mailServices.tags.getAllTags(),extendedViews);}
+    catch(error){console.error(gmText("Open label view:"),error);}
+  }
+  function gmailLabelsChanged(){
+    if(closed)return;
+    const signature=(unified()?.labels() || []).map(label=>label.path+'\t'+gmailLabelColor(label.key)).join('\n');
+    if(signature!==gmailSignature){gmailSignature=signature;definitionsDirty=true;schedule();}
+    countCache.invalidateExtra();scheduleCounts();
+  }
   function showCounts(){
     if(!counts)return;
     for(const [key,row] of saved){
@@ -173,7 +236,8 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       const isCurrent=()=>!closed && revision===countRevision;
       try {
         const result=await countUnreadLabelConversations(mailServices.accounts.allFolders,
-          new Set(saved.keys()),()=>typeof yieldMessageMetadata==='function'?yieldMessageMetadata(win,isCurrent):new Promise(resolve=>win.setTimeout(resolve,0)),isCurrent,countCache);
+          new Set(saved.keys()),()=>typeof yieldMessageMetadata==='function'?yieldMessageMetadata(win,isCurrent):new Promise(resolve=>win.setTimeout(resolve,0)),isCurrent,countCache,
+          unified()?{covers:unified().covers,keysOf:(same=>header=>gmailLabelKeysOf(header,same))(labelEquivalents(mailServices.tags.getAllTags()))}:null);
         if(result && isCurrent()){counts=result;showCounts();applyVisibility();}
       }catch(_){/* Account setup can briefly make folder summaries unavailable. */}
     },200);
@@ -195,6 +259,8 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       moreStyle=doc.createElement('style');moreStyle.textContent=`
         #folderTree [data-gm-nested-label] .total-count{display:none!important}
         #folderTree .gm-sidebar-hidden{display:none!important}
+        #folderTree .gm-gmail-label > .container{cursor:pointer}
+        #folderTree .gm-gmail-label > .container:focus-visible{outline:2px solid var(--focus-outline-color,#1a73e8);outline-offset:-2px}
         .gm-sidebar-more[hidden],[data-mode=tags].collapsed > .gm-sidebar-more{display:none!important}
         .gm-sidebar-more{display:flex;align-items:center;gap:16px;width:100%;padding:6px 18px;border:0;border-radius:20px;background:transparent;color:inherit;text-align:start;font:inherit;cursor:pointer}
         .gm-sidebar-more:hover{background:var(--treeitem-background-hover,#e9eef6)}
@@ -252,28 +318,39 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
       return;
     }
     if(currentList!==list){currentList=list;rowsDirty=true;}
-    if(definitionsDirty){definitions=mailServices.tags.getAllTags();hierarchy=nestedLabelTree(definitions);definitionsDirty=false;rowsDirty=true;}
+    if(definitionsDirty){definitions=mailServices.tags.getAllTags();if(unified())definitions=[...definitions,...gmailSidebarLabels(definitions)];hierarchy=nestedLabelTree(definitions);definitionsDirty=false;rowsDirty=true;}
     if(rowsDirty){
       const previousKeys=new Set(saved.keys());
       const keys=new Set(definitions.map(tag=>tag.key));
       saved.clear();
       for(const row of list.querySelectorAll('[data-tag-key]'))saved.set(row.dataset.tagKey,row);
+      for(const key of gmailRows.keys())saved.delete(key);
+      for(const label of definitions)if(label.gmail)saved.set(label.key,gmailRow(label));
       for(const [key,row] of saved)if(!keys.has(key)){saved.delete(key);rowStates.delete(row);unread.delete(key);}
       const currentRows=new Set(saved.values());for(const [row] of rowStates)if(!currentRows.has(row))rowStates.delete(row);
       uriKeys.clear();
       for(const [key,row] of saved){if(row.uri)uriKeys.set(row.uri,key);unread.set(key,Math.max(0,row.unreadCount || 0));}
       observer.disconnect();
-      function place(nodes,container){nodes.forEach((node,index)=>{
+      // Native rows find their own depth, but only below other native rows.
+      function place(nodes,container,depth=0,belowGmail=false){
+        if(depth && belowGmail)container.style?.setProperty('--depth',depth);
+        nodes.forEach((node,index)=>{
         const row=saved.get(node.tag.key);if(!row)return;
         if(container.children[index]!==row)container.insertBefore(row,container.children[index] || null);
         const name=node.parent?node.path.slice(node.parent.path.length+1):node.path;
         if(row.name!==name)row.name=name;if(row.fullName!==node.path)row.fullName=node.path;
         if (/^#[0-9a-f]{6}$/i.test(node.tag.color || '')) row.style?.setProperty('--gm-label-color', node.tag.color);
         else row.style?.removeProperty('--gm-label-color');
-        row.dataset.gmNestedLabel='true';row.dataset.gmUncoloredLabel=String(!/^#[0-9a-f]{6}$/i.test(node.tag.color || ''));menu.decorate(row,node.tag);place(node.children,row.childList);
+        // Thunderbird colors the icon of its own rows only.
+        if(node.tag.gmail && gmailRows.has(node.tag.key))row.querySelector?.('.icon')?.style?.setProperty('--icon-color',node.tag.color || '#5f6368');
+        row.dataset.gmNestedLabel='true';row.dataset.gmUncoloredLabel=String(!/^#[0-9a-f]{6}$/i.test(node.tag.color || ''));menu.decorate(row,node.tag);place(node.children,row.childList,depth+1,belowGmail || Boolean(node.tag.gmail));
       });}
-      try{place(hierarchy,list);rowsDirty=false;}finally{observer.observe(tree,{childList:true,subtree:true});}
-      menu.prune?.();
+      try{
+        place(hierarchy,list);rowsDirty=false;
+        for(const [key,row] of gmailRows)if(!keys.has(key)){row.remove();gmailRows.delete(key);}
+        markOpenLabel();
+      }finally{observer.observe(tree,{childList:true,subtree:true});}
+      menu.prune?.();extendTagView();
       if(previousKeys.size!==saved.size || [...saved.keys()].some(key=>!previousKeys.has(key)))scheduleCounts();
     }
     ensureMore(mode);showCounts();applyVisibility();
@@ -311,10 +388,14 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
   const propertyFlag=typeof Ci==='undefined'?null:Ci.nsIMsgFolderNotificationService?.msgPropertyChanged;
   if(propertyFlag!=null)mailServices.mfn?.addListener(keywordListener,propertyFlag);
   tree.addEventListener?.('select',schedule);schedule();
+  win.addEventListener?.('gm-labels-written',gmailLabelsChanged);win.addEventListener?.('gm-search-view',markOpenLabel);win.addEventListener?.('folderURIChanged',extendTagView);
+  gmailLabelsChanged();
   return {refresh(){definitionsDirty=true;rowsDirty=true;schedule();},close(){
     closed=true;if(countTimer!==null)win.clearTimeout(countTimer);countCache.clear();observer.disconnect();menu.close();prefs.removeObserver('mailnews.tags.',prefObserver);prefs.removeObserver(visibilityPref,prefObserver);
     if(folderFlag!=null)mailServices.mailSession?.RemoveFolderListener(folderListener);
     if(propertyFlag!=null)mailServices.mfn?.removeListener(keywordListener);
+    win.removeEventListener?.('gm-labels-written',gmailLabelsChanged);win.removeEventListener?.('gm-search-view',markOpenLabel);win.removeEventListener?.('folderURIChanged',extendTagView);
+    tree.toggleAttribute?.('data-gm-gmail-label-open',false);
     tree.removeEventListener?.('select',schedule);if(timer!==null)win.clearTimeout(timer);
     more?.remove();moreStyle?.remove();
     for(const [row,state] of rowStates){row.classList.remove('gm-sidebar-hidden');row.classList.toggle('unselectable',state.unselectable);if(state.aria===null)row.removeAttribute('aria-hidden');else row.setAttribute('aria-hidden',state.aria);}
@@ -332,6 +413,8 @@ function installNestedLabelSidebar(win,mailServices=MailServices,prefs=Services.
         if (counts && row.folder)
           row.unreadCount = row.folder.getNumUnread(row.classList.contains('collapsed'));
       }
+    for(const row of gmailRows.values())row.remove();
+    gmailRows.clear();
     for(const [node,previous] of vocabulary){if(!previous.tooltip)node.textContent=previous.text;for(const [name,value] of previous.attributes){if(value===null)node.removeAttribute(name);else node.setAttribute(name,value);}}
     for(const [button,handler] of createButtons)button.removeEventListener('click',handler,true);
     createButtons.clear();vocabulary.clear();saved.clear();rowStates.clear();uriKeys.clear();unread.clear();hierarchy=[];definitions=[];

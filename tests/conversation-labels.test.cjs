@@ -168,6 +168,32 @@ test('Inbox label confirmation reaches Sent-only descendants in the selected acc
  for(const header of [foreign,unrelated])assert.ok(!header.keys.has('team'));
 });
 
+test('a list row that folds separate messages is labelled as a whole, and only that row',async()=>{
+ const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent');sent.messages=sent.headers;
+ const notice=(id,subject='Paper 100',author='Notices <notify@example.com>')=>Object.assign(f.message(inbox,id),{subject,mime2DecodedSubject:subject,author});
+ const newest=notice('d'),third=notice('c'),second=notice('b'),oldest=notice('a'),other=notice('other','Paper 200'),apart=notice('apart');
+ for(const header of [newest,third,second,oldest,other])header.dateInSeconds=1e6;
+ apart.dateInSeconds=1e6-13*3600;
+ const child=notice('child','Renamed');oldest.thread=[oldest,child];child.thread=oldest.thread;
+ f.mail.headerParser={parseEncodedHeader:value=>{const [,name,email]=value.match(/^(.*) <(.*)>$/);return [{name,email}];}};
+ f.scope.nativeThreadMessages=(view,index)=>view.rows[index].thread || [view.rows[index]];
+ const open=new Set(),rows=[newest,third,second,oldest,other,apart];
+ const view={rows,rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.includes(h)?rows.indexOf(h):0xffffffff,
+  isContainer:i=>!!rows[i].thread,isContainerOpen:i=>open.has(i)},win={gDBView:view};
+ const ids=list=>Array.from(list,h=>h.messageId).sort().join(' '),state=list=>{const {checked,mixed}=f.scope.labelAssignmentState({key:'project'},list);return [checked,mixed];};
+ newest.keys.add('project');
+ const row=f.scope.listRowMessages(win,[newest]);
+ assert.equal(ids(row),'a b c child d','the folded messages and the replies under them, never another conversation');
+ assert.deepEqual(state([newest]),[true,false]);assert.deepEqual(state(row),[false,true],'one labelled message of several is a dash, not a tick');
+ f.scope.applyConversationLabel(await f.scope.listLabelMessages(row,[sent],f.clock,()=>false),'project',true);
+ assert.deepEqual(state(row),[true,false]);assert.ok(!other.keys.has('project'));assert.ok(!apart.keys.has('project'));
+ assert.equal(ids(f.scope.listRowMessages(win,[newest,third])),'a b c child d','selected members are not counted twice');
+ assert.equal(ids(f.scope.listRowMessages(win,[child])),'child','a message without a row of its own stays alone');
+ open.add(3);
+ assert.equal(ids(f.scope.listRowMessages(win,[newest])),'b c d','an expanded thread is a separate row');
+ assert.equal(ids(f.scope.listRowMessages(win,[oldest])),'a');
+});
+
 test('native Tag reopens on each of five messages without carrying over a checkmark',()=>{
  const f=fixture(),inbox=f.folder('inbox'),sent=f.folder('sent');
  const messages=Array.from({length:5},(_,i)=>f.message(i===3?sent:inbox,String(i)));

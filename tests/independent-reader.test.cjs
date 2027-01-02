@@ -1716,23 +1716,6 @@ test('Sandra reply with repeated external warnings and German reply prefixes rem
  assert.equal(isolated.messages.length,1,'normalizing prefixes never discovers unrelated messages by subject');
 });
 
-test('consecutive same-sender subjects stop at an intervening row in either direction',async()=>{
- const f=readerFixture(),rows=[f.anchor,...[2,3,4,5].map(i=>f.prepare(message(i,String(i))))];
- for(const row of rows)row.author='sender@example.org';
- rows[2].author='different@example.org';
- f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
- f.win.gDBView={rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.indexOf(h)};
- await f.reader.open(rows[1]);
- assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2]);
- await f.reader.open(rows[3]);
- assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4,5]);
- rows[4].mime2DecodedSubject='Different subject';
- await f.reader.open(rows[3]);
- assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[4]);
- f.reader.close();
-});
-
-
 test('a headerless Re reply joins adjacent same-sender native thread and retains all children',async()=>{
  const f=readerFixture(),original=f.anchor,mine=f.prepare(message(2,'mine')),reply=f.prepare(message(3,'reply'));
  original.author=reply.author='jolan@example.org';mine.author='me@example.org';
@@ -2306,6 +2289,91 @@ test('mark unread pauses automatic reads during lookup and ignores a dismissed c
   }
 });
 
+// Four notifications about a renamed pull request, all replying to a message
+// that is not in the mailbox: one native thread, two subjects.
+function renamedThread(prepare=item=>item){
+ const items=[1,2,3,4].map(i=>prepare(references(message(i,'note-'+i),'missing')));
+ items[0].mime2DecodedSubject='Re: Add tests for 37 styles';
+ for(const item of items.slice(1))item.mime2DecodedSubject='Re: Add tests for styles';
+ return items;
+}
+function threadedView(threads){
+ const rows=threads.map(thread=>thread[0]);
+ return {rowCount:rows.length,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>threads.findIndex(thread=>thread.includes(h)),
+  getThreadContainingIndex:i=>({numChildren:threads[i].length,getChildHdrAt:n=>threads[i][n]})};
+}
+const loadInbox=scope=>vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/inbox.js'),'utf8'),scope);
+
+test('a conversation includes every message of its list row, and subjects still separate messages outside it',()=>{
+ const scope=context(),items=renamedThread(),outside=references(message(9,'outside'),'missing');
+ outside.mime2DecodedSubject='Another discussion';
+ const ids=list=>Array.from(list,h=>h.messageId);
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[0],items)),['note-1','note-2','note-3','note-4']);
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[3],items)),['note-1','note-2','note-3','note-4']);
+ const answer=references(message(5,'answer','sent'),'missing','note-1');answer.mime2DecodedSubject='Thanks';
+ assert.deepEqual(ids(scope.independentMessages([...items,answer],items[3],items)),['note-1','note-2','note-3','note-4','answer'],'a reply to a message of the row follows it');
+ assert.deepEqual(ids(scope.independentMessages([...items,outside],items[3])),['note-2','note-3','note-4'],'without a row the subject still decides');
+});
+
+test('opening a row shows all the messages it stands for, whichever one is opened',async()=>{
+ for(const opened of [0,3]){
+  const f=readerFixture();loadInbox(f.scope);
+  const items=renamedThread(f.prepare),other=f.prepare(message(8,'other'));
+  other.mime2DecodedSubject='Something else';
+  f.win.gDBView=threadedView([items,[other]]);
+  await f.reader.open(items[opened]);
+  assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1,2,3,4]);
+  f.reader.close();
+ }
+});
+
+test('rows shown as one bring all the messages of each',async()=>{
+ const f=readerFixture();loadInbox(f.scope);
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ const items=renamedThread(f.prepare),next=f.prepare(message(9,'next'));
+ next.mime2DecodedSubject=items[0].mime2DecodedSubject;
+ for(const item of [...items,next])item.author='bot@example.org';
+ f.win.gDBView=threadedView([[next],items]);
+ await f.reader.open(next);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey).sort(),[1,2,3,4,9]);
+ f.reader.close();
+});
+
+test('rows grouped by date or sender are not opened as one conversation',async()=>{
+ const f=readerFixture();loadInbox(f.scope);
+ const items=renamedThread(f.prepare);
+ f.win.gDBView=threadedView([items]);f.win.gViewWrapper={showGroupedBySort:true};
+ await f.reader.open(items[0]);
+ assert.deepEqual(Array.from(f.reader.getMessages(),h=>h.messageKey),[1]);
+ f.reader.close();
+});
+
+test('the count and the names of a row cover the whole native thread after it resolves',async()=>{
+ const scope=context();loadInbox(scope);
+ const items=renamedThread();let shown=null,drawn=null,frame;
+ scope.registerInboxRowUpdates=undefined;scope.createSentCandidateCache=()=>({invalidateFolders(){},close(){}});
+ scope.acquireConversationLookups=()=>({get:()=>({promise:Promise.resolve({messages:[items[0]]})}),close(){}});
+ scope.renderConversationParticipants=(_win,_row,messages)=>{drawn=Array.from(messages,h=>h.messageId);};
+ scope.renderThreadCount=(_win,_row,count)=>{shown=count;};
+ const row={index:0,dataset:{},querySelector:()=>null};
+ const win={gDBView:threadedView([items]),CustomEvent:class{},document:{querySelectorAll:selector=>selector.startsWith('#threadTree')?[row]:[],getElementById:()=>null},
+  setTimeout(){},clearTimeout(){},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}};
+ const ui=scope.installConversationCounts(win,{accounts:{},mfn:{addListener(){},removeListener(){}}},{nsIMsgFolderNotificationService:{}});
+ ui.render(row);await new Promise(setImmediate);frame();
+ assert.equal(shown,4);assert.deepEqual(drawn,['note-1','note-2','note-3','note-4']);
+ assert.equal(row._gmResolvedConversation.length,4);
+ ui.close();
+});
+
+test('actions on a selected row reach every message it stands for',async()=>{
+ const scope=context();loadInbox(scope);
+ scope.MailServices={headerParser:{parseDecodedHeader:email=>[{email}]}};
+ const items=renamedThread();
+ scope.acquireConversationLookups=()=>({get:h=>({promise:Promise.resolve({messages:[h]})}),close(){}});
+ const result=await scope.resolveSelectedConversations({gDBView:threadedView([items])},[items[3]]);
+ assert.deepEqual(Array.from(result,h=>h.messageKey).sort(),[1,2,3,4]);
+});
+
 test('cached thread rejects reused keys and unrelated mail but retains a retitled direct reply',async()=>{
   const s=context(),root=message(1,'meeting'),reply=message(2,'reply');
   reply.mime2DecodedSubject='Updated agenda';
@@ -2329,4 +2397,113 @@ test('cached thread rejects reused keys and unrelated mail but retains a retitle
   const mixed=[root,live];
   assert.equal(s.validCachedConversation(root,mixed,mixed.map(s.cachedMessageIdentity)),false);
   cache.close();
+});
+
+test('a reopened row keeps its retitled messages, unless one of them is no longer the same email',async()=>{
+ for(const change of [null,'reused key','left the row']){
+  const f=readerFixture();loadInbox(f.scope);
+  const items=renamedThread(f.prepare),row=items.slice();
+  for(const item of items){item.isRead=true;item.messageSize=2000;}
+  let live=key=>items.find(item=>item.messageKey===key);
+  for(const item of items)item.folder.getMsgHdr=key=>live(key);
+  f.win.gDBView=threadedView([row]);
+  await f.reader.open(items[3]);f.loaded();const shown=f.browsers.length;
+  const keys=()=>Array.from(f.reader.getMessages(),h=>h.messageKey);
+  assert.deepEqual(keys(),[1,2,3,4]);f.reader.hide(false);
+  if(change==='reused key'){
+   const other=f.prepare(message(1,'unrelated'));other.mime2DecodedSubject='Citation notification';other.folder=items[0].folder;
+   live=key=>key===1?other:items.find(item=>item.messageKey===key);row.shift();
+  }else if(change==='left the row')row.shift();
+  await f.reader.open(items[3]);
+  assert.equal(f.browsers.length===shown,change===null,change || 'the same viewers are used again');
+  assert.deepEqual(keys(),change?[2,3,4]:[1,2,3,4],change || 'unchanged');
+  f.reader.close();
+ }
+});
+
+// Hours since a fixed time, newest row first, as the list shows them.
+function repeatedView(rows){
+ const folder={URI:'inbox'},hour=3600;
+ const header=(name,hours,extra={})=>({messageKey:name,messageId:name,folder,author:'shop@example.org',mime2DecodedSubject:'Your receipt',
+  dateInSeconds:1e6+hours*hour,numReferences:extra.refs?.length || 0,getStringReference:i=>extra.refs[i],...extra});
+ const threads=rows.map(row=>(Array.isArray(row[0])?row:[row]).map(item=>header(...item)));
+ return {rowCount:threads.length,threads,getMsgHdrAt:i=>threads[i][0],getFlagsAt:()=>0,getLevel:()=>0,
+  isContainer:i=>threads[i].length>1,isContainerOpen:()=>false,findIndexOfMsgHdr:h=>threads.findIndex(thread=>thread.includes(h)),
+  getThreadContainingIndex:i=>({numChildren:threads[i].length,getChildHdrAt:n=>threads[i][n],newestMsgDate:Math.max(...threads[i].map(h=>h.dateInSeconds))})};
+}
+const addressParser={parseDecodedHeader:email=>[{email}],parseEncodedHeader:email=>[{email}]};
+function repeatedGroups(scope,view){
+ return Array.from({length:view.rowCount},(_,i)=>[view.getMsgHdrAt(i).messageKey,
+  ...Array.from(scope.consecutiveConversationRows(view,view.getMsgHdrAt(i),i,addressParser),h=>h.messageKey)].sort().join('+'));
+}
+
+test('separate emails with the same sender and subject are one conversation within half a day, whatever stands between them',()=>{
+ const scope=context(),other={author:'news@example.org',mime2DecodedSubject:'News'};
+ const view=repeatedView([['d',60],['n1',57,other],['c',50.8],['n2',50,other],['n3',48,other],['b',28],['a',5],['a0',0]]);
+ assert.deepEqual(repeatedGroups(scope,view),['c+d','n1+n2+n3','c+d','n1+n2+n3','n1+n2+n3','b','a+a0','a+a0'],'22 hours apart is another conversation');
+ // Each email counts from the one before it, as in Gmail.
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['d',30],['c',20],['b',10],['a',0]])),Array(4).fill('a+b+c+d'));
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['b',12.5],['a',0]])),['b','a'],'neighbours too far apart in time');
+ for(const extra of [{author:'else@example.org'},{mime2DecodedSubject:'Your invoice'},{folder:{URI:'archive'}}])
+  assert.deepEqual(repeatedGroups(scope,repeatedView([['b',1,extra],['a',0]])),['b','a'],JSON.stringify(extra));
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['a',0],['n',1,other],['b',2]])),['a+b','n','a+b'],'oldest first');
+});
+
+test('an email that replies to something else stays apart, and one that replies here joins',()=>{
+ const scope=context();
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['b',1,{refs:['elsewhere']}],['a',0]])),['b','a']);
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['b',1],['a',0,{refs:['elsewhere']}]])),['a+b','a+b'],'only the later email has to belong');
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['b',1,{refs:['a']}],['a',0]])),['a+b','a+b']);
+ // A later answer in the first conversation does not make room for an email sent long before it.
+ const view=repeatedView([[['a',0],['answer',40,{author:'me@example.org'}]],['b',30]]);
+ assert.deepEqual(repeatedGroups(scope,view),['a','b']);
+ assert.deepEqual(repeatedGroups(scope,repeatedView([['b',45],[['a',0],['answer',40,{author:'me@example.org'}]]])),['a+b','a+b'],'soon after the last email of the conversation');
+});
+
+test('every row of a group finds the same group, also in long runs and when the list is not in date order',()=>{
+ const scope=context();let seed=7;const random=n=>(seed=(seed*1103515245+12345)%2147483648)%n;
+ const check=(view,label)=>{
+  const groups=repeatedGroups(scope,view),names=Array.from({length:view.rowCount},(_,i)=>view.getMsgHdrAt(i).messageKey);
+  groups.forEach((group,i)=>{
+   assert.ok(group.split('+').includes(names[i]));
+   for(const name of group.split('+'))assert.equal(groups[names.indexOf(name)],group,label+' '+name);
+  });
+  return groups;
+ };
+ const long=check(repeatedView(Array.from({length:450},(_,i)=>['m'+String(i).padStart(3,'0'),450-i])),'hourly alerts');
+ assert.ok(long.every(group=>group.split('+').length<=100),'at most 100 emails, as in Gmail');
+ for(let round=0;round<60;round++){
+  const rows=Array.from({length:40},(_,i)=>['r'+i,random(200)/2,{...(random(3)?{}:{mime2DecodedSubject:'Other'}),...(random(6)?{}:{refs:['x'+random(3)]})}]);
+  if(round%2)rows.sort((a,b)=>b[1]-a[1]);
+  check(repeatedView(rows),'round '+round);
+ }
+});
+
+test('opening one of two separated rows shows both emails, and labels and archive reach both',async()=>{
+ const f=readerFixture(),hour=3600,rows=[3,2,1].map(key=>f.prepare(message(key,'id'+key)));
+ rows[0].dateInSeconds=1e6+9*hour;rows[1].dateInSeconds=1e6+5*hour;rows[2].dateInSeconds=1e6;
+ for(const row of rows){row.author='shop@example.org';row.mime2DecodedSubject='Your receipt';}
+ rows[1].author='news@example.org';rows[1].mime2DecodedSubject='News';
+ f.scope.MailServices.headerParser.parseDecodedHeader=email=>[{email}];
+ f.win.gDBView={rowCount:3,getMsgHdrAt:i=>rows[i],findIndexOfMsgHdr:h=>rows.indexOf(h)};
+ const keys=list=>Array.from(list,h=>h.messageKey).sort();
+ for(const opened of [0,2]){await f.reader.open(rows[opened]);assert.deepEqual(keys(f.reader.getMessages()),[1,3]);}
+ await f.reader.open(rows[1]);assert.deepEqual(keys(f.reader.getMessages()),[2]);
+ f.scope.acquireConversationLookups=()=>({get:h=>({promise:Promise.resolve({messages:[h]})}),close(){}});
+ assert.deepEqual(keys(await f.scope.resolveSelectedConversations(f.win,[rows[0]])),[1,3]);
+ f.reader.close();
+});
+
+test('deleting or moving a row covers the rows inside it, but never in Trash, and drafts are never hidden',()=>{
+ const scope=context(),other={author:'news@example.org',mime2DecodedSubject:'News'};
+ scope.Ci={nsMsgFolderFlags:{Drafts:0x400,Templates:0x400000,Trash:0x100}};scope.MailServices={headerParser:addressParser};
+ const view=repeatedView([['d',30],['n',29,other],['c',25],['b',3]]),win={gDBView:view};
+ const select=(indices,flag=0)=>{
+  // Like the list, drop a selection made while an action is running.
+  const tree={_gmSmartActionPending:true,chosen:indices,get selectedIndices(){return this.chosen;},set selectedIndices(value){this.chosen=this._gmSmartActionPending?[]:value;}};win.gFolder={isSpecialFolder:value=>!!(value&flag)};scope.selectRowsInside(win,tree);assert.equal(tree._gmSmartActionPending,true);return Array.from(tree.selectedIndices);};
+ assert.deepEqual(select([0]),[0,2]);assert.deepEqual(select([3,1]),[3,1],'nothing to add');assert.deepEqual(select([]),[]);
+ assert.deepEqual(select([1,2]),[0,1,2]);assert.deepEqual(select([0],0x100),[0],'permanent deletion');
+ win.gViewWrapper={showGroupedBySort:true};assert.deepEqual(select([0]),[0]);
+ view.threads[0][0].folder.isSpecialFolder=flag=>!!(flag&0x400);
+ assert.deepEqual(repeatedGroups(scope,view),['d','n','c','b']);
 });

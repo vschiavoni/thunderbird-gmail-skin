@@ -300,3 +300,34 @@ test('recent search cannot replay a deleted header after folder invalidation',as
  assert.equal(stale,false);
  pages.close();
 });
+
+test('a leading slash opens one exact label and Gmail labels match like tags',()=>{
+ const local=require('./localization-context.cjs').createContext({console,AbortController,GM_STAR_MARKERS:[]});
+ for(const file of ['addresses.js','search-query.js','search-native.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g',file),'utf8'),local);
+ const tags=[{key:'w',tag:'Work'},{key:'c',tag:'Work/Clients'},{key:'o',tag:'Other/Work'}];
+ assert.deepEqual([...local.gmailLabelKeys('/work',tags)],['w']);assert.deepEqual([...local.gmailLabelKeys('/Work/Clients',tags)],['c']);
+ assert.deepEqual([...local.gmailLabelKeys('work',tags)],['w','c','o'],'typed searches keep their meaning');
+ const paths={a:['Work'],b:['Work/Clients'],c:[]},message=id=>({messageId:id,getStringProperty:()=>''});
+ local.thunderGUnifiedLabels={labelsFor:header=>paths[header.messageId].map(path=>({path}))};
+ const hits=query=>{const match=local.compileGmailMetadataMatch(local.parseGmailSearch(query),{tags:[]});return ['a','b','c'].filter(id=>match(message(id)));};
+ assert.deepEqual(hits('label:work'),['a','b']);assert.deepEqual(hits('label:"/Work"'),['a']);assert.deepEqual(hits('-label:work'),['c']);assert.deepEqual(hits('has:userlabels'),['a','b']);
+ local.thunderGUnifiedLabels=null;assert.deepEqual(hits('label:work'),[]);
+ assert.equal(local.isGmailLabelView(local.parseGmailSearch('label:"/Work"')),true);assert.equal(local.isGmailLabelView(local.parseGmailSearch('label:"/Work" from:me')),false);
+});
+
+test('an open view gains the messages that match later, once each and without a new search',async()=>{
+  const m=id=>({messageId:id,folder:{URI:'imap://x/'+id}}),found=[m('a')],hits=[];let runs=0,hold=null;
+  const view=scope.createGmailSearchView('label:x',parse('label:x'),{AbortController,folders:[],sort:[],skip:header=>header.messageId==='copy',
+    async searchCombined(){runs++;if(hold)await hold;return found.slice();}});
+  const target={starts:0,ends:0,onNewSearch(){this.starts++;},onSearchHit(header){hits.push(header.messageId);},onSearchDone(){this.ends++;}};
+  await view.refresh();assert.equal(runs,0,'nothing is open yet');
+  await new Promise(done=>view.search(target,done));assert.deepEqual(hits,['a']);
+  found.push(m('b'),m('copy'));await view.refresh();await view.refresh();
+  assert.deepEqual(hits,['a','b']);assert.deepEqual([target.starts,target.ends],[1,1],'the list is not rebuilt');
+  const extra=m('label');view.include(extra);view.include(extra);assert.deepEqual(hits.splice(2),['label'],'one message can be added directly, once');
+  view.forget(extra);view.include(extra);assert.deepEqual(hits.splice(2),['label']);
+  let release;hold=new Promise(done=>release=done);const late=view.refresh();found.push(m('c'));view.abortSearch();release();await late;
+  assert.deepEqual(hits,['a','b'],'a closed view gets nothing');
+  hold=new Promise(done=>release=done);hits.length=0;const ended=new Promise(done=>view.search(target,done));view.refresh();const before=runs;hold=null;release();await ended;await new Promise(setImmediate);
+  assert.equal(runs,before+1,'a change during the search is looked up after it');assert.deepEqual(hits,['a','b','c']);
+});
