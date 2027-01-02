@@ -140,3 +140,17 @@ test('settings translation keys exist and duplicate English sources agree in Pol
  const scope=context();scope.gmSetLanguage('pl');
  for(const text of ['Marked as read','Moved to Trash','Mark as unread from here','Display density','Show saved formatting / attachments'])assert.notEqual(scope.gmText(text),text);
 });
+
+test('Polish snooze parsing coexists with upstream British date settings and English month aliases',()=>{
+ const scope=context();vm.runInContext(fs.readFileSync(path.join(root,'snooze-ui.js'),'utf8'),scope);
+ const locale='en-GB-u-hc-h23';
+ assert.equal(scope.snoozeParseDate('03/11/2026',locale).getMonth(),10);
+ for(const text of ['3 Sep 2026','3 Sept 2026','3 September 2026'])assert.equal(scope.snoozeParseDate(text,locale).getMonth(),8,text);
+ assert.equal(scope.snoozeParseDate('3 listopada 2026','pl').getMonth(),10);
+ scope.gmSetLanguage('en');scope.gmDateLocale=()=>locale;
+ const fixture=require('./snooze-ui-fixture.cjs')();
+ const ui=scope.installSnoozeUI(fixture.win,{list:()=>[],subscribe:()=>()=>{}});
+ ui.choose([{}]);fixture.doc.querySelector('.gm-snooze-custom').click();
+ assert.equal(fixture.doc.querySelector('.gm-snooze-weekday').textContent,'M');
+ ui.close();
+});
