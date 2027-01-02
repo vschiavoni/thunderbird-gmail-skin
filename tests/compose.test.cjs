@@ -479,6 +479,20 @@ test('reply headers keep the sender visible below the recipients and leave other
   }
 });
 
+test('leaving the recipients drops only unused Cc and Bcc lines',()=>{
+  const row=({pill=false,text='',hidden=false}={})=>({classList:{contains:name=>name==='hidden' && hidden},
+    querySelector:selector=>selector==='mail-address-pill'?(pill?{}:null):{value:text}});
+  const dropped=rows=>{
+    const calls=[];
+    scope.hideEmptyCopyRows({document:{getElementById:id=>rows[id] || null},addressRowSetVisibility:(row,show)=>calls.push([Object.keys(rows).find(id=>rows[id]===row),show])});
+    return calls;
+  };
+  assert.deepEqual(dropped({addressRowCc:row(),addressRowBcc:row({text:'  '})}),[['addressRowCc',false],['addressRowBcc',false]]);
+  assert.deepEqual(dropped({addressRowCc:row({pill:true}),addressRowBcc:row({text:'sam@exam'})}),[],'recipients and unfinished text stay');
+  assert.deepEqual(dropped({addressRowCc:row({hidden:true}),addressRowReply:row()}),[],'other lines are left alone');
+  scope.hideEmptyCopyRows({});scope.hideEmptyCopyRows(undefined);
+});
+
 test('resumed drafts scroll to the composer after layout and do not steal scroll after navigation',()=>{
   const frames=[],positions=[];
   const win={requestAnimationFrame:fn=>frames.push(fn)},panel={scrollIntoView:options=>positions.push(options)};

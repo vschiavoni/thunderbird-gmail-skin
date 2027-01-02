@@ -115,3 +115,10 @@ test('recipient pictures reuse verified logos only while BIMI is on, after conta
   assert.equal(scope.recipientPicture('news@brand.example'),null,'the logo store stays bounded');
   close();assert.equal(scope.independentBimiListeners.size,0);
 });
+
+test('Cc and Bcc lines have no remove button of their own, in replies and in new messages',()=>{
+  const scope=require('./localization-context.cjs').createContext({THUNDER_G_CATALOGS:{en,it}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../thunder-g/recipient-chips.js'),'utf8'),scope);
+  const rule=scope.RECIPIENT_CHIP_CSS.match(/^(.*)\.remove-field-button\{display:none!important\}$/m);
+  assert.equal(rule?.[1].trim(),':is(#addressRowCc,#addressRowBcc)','Reply-To and newsgroup lines keep theirs, and no composer is left out');
+});

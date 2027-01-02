@@ -4,6 +4,7 @@
 
 - Show recipients in the embedded composer as Gmail-style chips with the contact photo or an already verified BIMI logo, the contact name and a remove button; hover for the full address, and press Ctrl/Cmd+Z in the recipients to undo a removal. The pictures follow Thunderbird's own profile picture setting and the BIMI option.
 - Align in-window replies with Gmail: recipients share the line of the reply arrow without divider lines, moving to the message folds them, and unused Cc or Bcc lines disappear.
+- Remove the X beside Cc and Bcc in new messages too, as in Gmail: an unused line disappears when you move to the subject or the message.
 - Keep the sender visible in replies in a smaller size: beside the folded recipients and below the expanded ones.
 - Start in-window replies with the quoted message folded behind a “•••” button, as in Gmail; drafts and sent messages always include the full quote.
 - Add a “⋮” menu to embedded composers with Print and, for HTML messages, Plain text mode. It follows Thunderbird's own delivery format setting, and drafts reopened in the window keep the format they were saved with.

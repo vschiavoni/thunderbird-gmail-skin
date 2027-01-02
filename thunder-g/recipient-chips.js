@@ -25,6 +25,8 @@ var RECIPIENT_CHIP_CSS=`
   .gm-pill-remove{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
   .gm-pill-remove:hover{background:light-dark(#1f1f1f1f,#e3e3e333)}
   mail-address-pill[disabled] .gm-pill-remove{visibility:hidden}
+  /* Only chips have a remove button in Gmail; hideEmptyCopyRows drops the line. */
+  :is(#addressRowCc,#addressRowBcc) .remove-field-button{display:none!important}
 `;
 function recipientChipName(pill){
   return pill.displayName?.trim() || pill.emailAddress || pill.fullAddress || pill.label || '';

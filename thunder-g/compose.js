@@ -1235,7 +1235,6 @@ function inlineReplyHeaderCSS(headerGrid) {
     /* An idle input must not wrap onto a blank line of its own. */
     :root[data-gm-reply] .address-row:not(:focus-within) mail-address-pill ~ .address-input{flex:0 0 0!important;width:0!important;min-width:0!important;margin-inline-start:-6px!important;padding:0!important}
     :root[data-gm-reply] #extraAddressRowsArea{align-self:flex-start!important;height:28px!important;margin-block:6px!important;color:light-dark(#444746,#c4c7c5)!important}
-    :root[data-gm-reply] :is(#addressRowCc,#addressRowBcc) .remove-field-button{display:none!important}
     :root[data-gm-reply] #extraAddressRowsArea::before{display:none!important}
     :root[data-gm-reply] #recipientsContainer .address-row{border-bottom:0!important}
     :root[data-gm-inline-reply]:not([data-gm-collapsed-headers]) #MsgHeadersToolbar{padding:4px 16px 8px var(--gm-reply-start,60px)!important}
@@ -1250,6 +1249,16 @@ function inlineReplyHeaderCSS(headerGrid) {
       :root[data-gm-reply] #toAddrContainer{grid-column:3!important}
     `:''}
   `;
+}
+// Gmail drops an unused Cc or Bcc line once you leave the recipients. The
+// native call also brings back the button that adds the line again.
+function hideEmptyCopyRows(native) {
+  if(typeof native?.addressRowSetVisibility!=='function')return;
+  for(const id of ['addressRowCc','addressRowBcc']){
+    const row=native.document.getElementById(id);
+    if(row && !row.classList.contains('hidden') && !row.querySelector('mail-address-pill') && !row.querySelector('.address-row-input')?.value.trim())
+      native.addressRowSetVisibility(row,false);
+  }
 }
 // Wait for the embedded editor's final layout before positioning its header.
 function revealInlineDraft(win,panel,isCurrent) {
@@ -1659,22 +1668,11 @@ function createInlineCompose(win,hooks={}) {
         root.style.setProperty('--gm-reply-start',`${Math.round(start*scale)}px`);
         root.style.setProperty('--gm-reply-end',`${Math.max(0,Math.round(end*scale)-16)}px`);
       }
-      // Gmail drops an unused Cc or Bcc line once you leave the recipients. The
-      // native call also brings back the button that adds the line again.
-      function hideEmptyCopyRows(){
-        const native=browser?.contentWindow;
-        if(typeof native?.addressRowSetVisibility!=='function')return;
-        for(const id of ['addressRowCc','addressRowBcc']){
-          const row=native.document.getElementById(id);
-          if(row && !row.classList.contains('hidden') && !row.querySelector('mail-address-pill') && !row.querySelector('.address-row-input')?.value.trim())
-            native.addressRowSetVisibility(row,false);
-        }
-      }
       function setHeadersExpanded(expanded,focusId=null,select=false){
         const folding=headersExpanded && !expanded;
         headersExpanded=!!expanded;
         if(!headersExpanded)updateRecipientChip();
-        if(folding)hideEmptyCopyRows();
+        if(folding)hideEmptyCopyRows(browser?.contentWindow);
         syncHeaderChrome();
         if(expanded && focusId){
           const target=browser?.contentDocument?.getElementById(focusId);
@@ -1986,7 +1984,11 @@ function createInlineCompose(win,hooks={}) {
             // when the keyboard moves there.
             editorDoc?.defaultView?.addEventListener?.('focus', () => {
               if (compactReplyMode && headersExpanded) setHeadersExpanded(false);
+              else hideEmptyCopyRows(native);
             });
+            native.document
+              .getElementById('msgSubject')
+              ?.addEventListener('focus', () => hideEmptyCopyRows(native));
             editorDoc?.addEventListener?.(
               'mousedown',
               () => {
